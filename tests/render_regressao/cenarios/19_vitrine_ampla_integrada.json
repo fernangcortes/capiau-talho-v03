@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "id": "19_vitrine_ampla_integrada",
+  "descricao": "Vitrine ampla integrada (T1 texto D1 + V3 ajuste + V2 PiP crop/transform + V1 dissolve/speed/dip + A1 J/L-cut EQ/dinâmica + A2 cama)",
+  "marcadores": ["render_golden", "needs_browser"],
+  "fps": 24,
+  "resolucao": [640, 360],
+  "fontes": {
+    "1": "barras_a.mp4",
+    "2": "barras_b.mp4",
+    "3": "foto.png"
+  },
+  "fontes_audio_sintetico": {
+    "4": {
+      "gerador": "rajadas_eq",
+      "freqs_hz": [100.0, 1000.0, 8000.0],
+      "dbfs": -18.0,
+      "dur_cada_s": 1.0,
+      "silencio_s": 0.15
+    },
+    "5": {
+      "gerador": "seno",
+      "freq_hz": 440.0,
+      "dbfs": -24.0,
+      "duracao_s": 6.5
+    }
+  },
+  "sequencia": {
+    "version": 2,
+    "fps": 24,
+    "width": 640,
+    "height": 360,
+    "tracks": [
+      {"id": "T1", "kind": "text", "order": 0},
+      {"id": "V3", "kind": "video", "order": 1},
+      {"id": "V2", "kind": "video", "order": 2},
+      {"id": "V1", "kind": "video", "order": 3},
+      {"id": "A1", "kind": "audio", "order": 4, "volume": 1.0},
+      {"id": "A2", "kind": "audio", "order": 5, "volume": 0.55}
+    ],
+    "clips": [
+      {
+        "id": "v1_a",
+        "type": "video",
+        "track": "V1",
+        "timeline_start": 0.0,
+        "in": 0.0,
+        "out": 2.5,
+        "video_id": 1,
+        "effects": [
+          {"type": "color", "brightness": 6.0, "disabled": false},
+          {
+            "type": "crossfade",
+            "side": "out",
+            "duration_s": 0.5,
+            "transitionId": "tr_vitrine_dissolve",
+            "transitionType": "video_cross_dissolve",
+            "curve": "linear",
+            "tension": 0.0
+          }
+        ]
+      },
+      {
+        "id": "v1_b",
+        "type": "video",
+        "track": "V1",
+        "timeline_start": 2.5,
+        "in": 0.5,
+        "out": 4.5,
+        "speed": 2.0,
+        "video_id": 2,
+        "effects": [
+          {
+            "type": "crossfade",
+            "side": "in",
+            "duration_s": 0.5,
+            "transitionId": "tr_vitrine_dissolve",
+            "transitionType": "video_cross_dissolve",
+            "curve": "linear",
+            "tension": 0.0
+          },
+          {
+            "type": "crossfade",
+            "side": "out",
+            "duration_s": 0.5,
+            "transitionId": "tr_vitrine_dip",
+            "transitionType": "video_dip_black",
+            "curve": "linear",
+            "tension": 0.0
+          }
+        ]
+      },
+      {
+        "id": "v1_c",
+        "type": "video",
+        "track": "V1",
+        "timeline_start": 4.5,
+        "in": 2.0,
+        "out": 3.5,
+        "video_id": 1,
+        "effects": [
+          {
+            "type": "crossfade",
+            "side": "in",
+            "duration_s": 0.5,
+            "transitionId": "tr_vitrine_dip",
+            "transitionType": "video_dip_black",
+            "curve": "linear",
+            "tension": 0.0
+          },
+          {"type": "color", "contrast": 12.0, "disabled": false}
+        ]
+      },
+      {
+        "id": "pip_v2",
+        "type": "photo",
+        "track": "V2",
+        "timeline_start": 0.75,
+        "in": 0.0,
+        "out": 2.5,
+        "photo_id": 3,
+        "effects": [
+          {"type": "fit", "mode": "fill"},
+          {"type": "crop", "top": 10.0, "right": 10.0, "bottom": 10.0, "left": 10.0},
+          {"type": "transform", "scale": 0.35, "x": 26.0, "y": -20.0, "rotation": 0.0},
+          {"type": "color", "saturation": 115.0, "disabled": false}
+        ]
+      },
+      {
+        "id": "adj_v3",
+        "type": "adjustment",
+        "kind": "adjustment",
+        "track": "V3",
+        "timeline_start": 2.0,
+        "in": 0.0,
+        "out": 2.25,
+        "blend_mode": "soft-light",
+        "effects": [
+          {"type": "crop", "top": 5.0, "right": 5.0, "bottom": 5.0, "left": 5.0},
+          {"type": "color", "saturation": 140.0, "contrast": 10.0, "disabled": false},
+          {
+            "type": "crossfade",
+            "side": "in",
+            "duration_s": 0.5,
+            "transitionId": "",
+            "transitionType": "crossfade",
+            "curve": "s_curve",
+            "tension": 0.0
+          },
+          {
+            "type": "crossfade",
+            "side": "out",
+            "duration_s": 0.5,
+            "transitionId": "",
+            "transitionType": "crossfade",
+            "curve": "s_curve",
+            "tension": 0.0
+          }
+        ]
+      },
+      {
+        "id": "gc_vitrine",
+        "type": "text",
+        "track": "T1",
+        "timeline_start": 1.0,
+        "in": 0.0,
+        "out": 3.5,
+        "text": "Vitrine 2A-evid",
+        "fontFamily": "Inter",
+        "fontSize": 30,
+        "backgroundColor": "rgba(0,0,0,0.48)",
+        "boxPadding": 12,
+        "boxBorderRadius": 8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      {
+        "id": "a1_jcut",
+        "type": "audio",
+        "track": "A1",
+        "timeline_start": 0.25,
+        "in": 0.0,
+        "out": 3.0,
+        "video_id": 4,
+        "effects": [
+          {"type": "audio_eq", "hpf": 120.0, "low": -3.0, "mid": 1.5, "high": 3.0},
+          {"type": "audio_dynamics", "gate_db": -60.0, "comp_ratio": 3.0, "comp_thresh_db": -18.0, "makeup_db": 1.0},
+          {"type": "crossfade", "side": "in", "duration_s": 0.25, "transitionId": "", "transitionType": "audio_fade", "curve": "s_curve"},
+          {"type": "crossfade", "side": "out", "duration_s": 0.25, "transitionId": "", "transitionType": "audio_fade", "curve": "s_curve"}
+        ]
+      },
+      {
+        "id": "a1_lcut",
+        "type": "audio",
+        "track": "A1",
+        "timeline_start": 3.0,
+        "in": 0.0,
+        "out": 3.0,
+        "video_id": 5,
+        "effects": [
+          {"type": "crossfade", "side": "in", "duration_s": 0.25, "transitionId": "", "transitionType": "audio_fade", "curve": "equal_power"},
+          {"type": "crossfade", "side": "out", "duration_s": 0.25, "transitionId": "", "transitionType": "audio_fade", "curve": "equal_power"}
+        ]
+      },
+      {
+        "id": "a2_cama",
+        "type": "audio",
+        "track": "A2",
+        "timeline_start": 0.0,
+        "in": 0.0,
+        "out": 6.0,
+        "video_id": 5,
+        "effects": [
+          {"type": "crossfade", "side": "in", "duration_s": 0.5, "transitionId": "", "transitionType": "audio_fade", "curve": "linear"},
+          {"type": "crossfade", "side": "out", "duration_s": 0.5, "transitionId": "", "transitionType": "audio_fade", "curve": "linear"}
+        ]
+      }
+    ]
+  },
+  "pedido": {"kind": "master", "faixa": null, "overrides": {}, "escopo": {}},
+  "quadros_chave": [6, 30, 60, 78, 108, 132]
+}

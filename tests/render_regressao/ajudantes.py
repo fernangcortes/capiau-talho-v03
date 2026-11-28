@@ -11,7 +11,24 @@ import numpy as np
 
 from src.export.video_render import comando, midia, modelo, titulos
 
-from .fontes import garantir_midias_sinteticas, mapa_midias_sinteticas
+from .fontes import (
+    garantir_midias_sinteticas,
+    gerar_wav_degraus,
+    gerar_wav_impulso,
+    gerar_wav_rajadas_eq,
+    gerar_wav_ruido,
+    gerar_wav_seno,
+    mapa_midias_sinteticas,
+)
+
+
+_GERADORES_AUDIO = {
+    "seno": gerar_wav_seno,
+    "ruido": gerar_wav_ruido,
+    "degraus": gerar_wav_degraus,
+    "rajadas_eq": gerar_wav_rajadas_eq,
+    "impulso": gerar_wav_impulso,
+}
 
 
 def comando_intermediario(
@@ -59,9 +76,37 @@ def comando_intermediario(
     return cabeca + nova_cauda
 
 
+def preparar_fontes_audio_sintetico(
+    cenario: Dict[str, Any],
+    pasta_destino: Path,
+) -> Dict[str, Path]:
+    """Gera sob demanda os WAVs declarados em `fontes_audio_sintetico` do cenário."""
+    specs = cenario.get("fontes_audio_sintetico") or {}
+    if not specs:
+        return {}
+    destino = Path(pasta_destino)
+    destino.mkdir(parents=True, exist_ok=True)
+    gerados: Dict[str, Path] = {}
+    for chave, spec in specs.items():
+        if not isinstance(spec, dict):
+            raise ValueError(f"Spec de áudio sintético inválida para {chave!r}: {spec!r}")
+        nome_gerador = str(spec.get("gerador") or "").strip()
+        fn = _GERADORES_AUDIO.get(nome_gerador)
+        if fn is None:
+            raise ValueError(
+                f"Gerador de áudio sintético desconhecido para {chave!r}: {nome_gerador!r}"
+            )
+        params = {k: v for k, v in spec.items() if k != "gerador"}
+        arq = destino / f"audio_sintetico_{chave}.wav"
+        gerados[str(chave)] = fn(arq, **params)
+    return gerados
+
+
 def resolver_caminhos_fontes(
     cenario: Dict[str, Any],
     fontes_override: Optional[Dict[str, Path]] = None,
+    *,
+    pasta_audio_sintetico: Optional[Path] = None,
 ) -> Dict[str, Path]:
     garantir_midias_sinteticas()
     mapa_padrao = mapa_midias_sinteticas()
@@ -77,6 +122,10 @@ def resolver_caminhos_fontes(
             resolvidas[str(chave)] = mapa_padrao[str(valor)]
         else:
             raise FileNotFoundError(f"Fonte sintética desconhecida para chave {chave!r}: {valor!r}")
+    if pasta_audio_sintetico is not None and cenario.get("fontes_audio_sintetico"):
+        for chave, cam in preparar_fontes_audio_sintetico(cenario, pasta_audio_sintetico).items():
+            if not (fontes_override and chave in fontes_override):
+                resolvidas[chave] = cam
     if fontes_override:
         for chave, cam in fontes_override.items():
             resolvidas[str(chave)] = Path(cam)
@@ -140,7 +189,11 @@ def renderizar_cenario(
     seq, pedido = construir_seq_e_pedido(
         cenario, mutar_sequencia=mutar_sequencia, mutar_pedido=mutar_pedido
     )
-    mapa_fontes = resolver_caminhos_fontes(cenario, fontes_override=fontes_override)
+    mapa_fontes = resolver_caminhos_fontes(
+        cenario,
+        fontes_override=fontes_override,
+        pasta_audio_sintetico=tmp_path / "_audio_sintetico",
+    )
 
     def _buscar_midia(_tipo: str, midia_id: int) -> Optional[Dict[str, Any]]:
         cam = mapa_fontes.get(str(midia_id))
