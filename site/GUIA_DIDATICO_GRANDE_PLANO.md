@@ -499,7 +499,7 @@ Nenhuma decisão abaixo trava o trabalho imediato; cada uma ganhou um protótipo
 | ***Through Edit*, *Micro-Gap* & Palavra Cortada (`Ondas I–III`)** | *Through Edit* é um corte acidental dividindo um clipe contínuo ao meio; *Micro-Gap* é um buraco de 1–5 frames entre clipes; e *Palavra Cortada* detecta quando um corte mordeu o meio de uma palavra na fala (`transcript`). |
 | **Worktrees Simultâneas & Hotspots (`H1–H6`)** | Pasta isolada do Git para cada agente trabalhar em paralelo sem sobrescrever outro; `status_worktrees.py` avisa se dois ramos tentarem mexer no mesmo arquivo-gargalo (`player.js`, `schema.py`, etc.). |
 | **WebMCP (`3A-web`, `navigator.modelContext`)** | Tomada leve dentro da aba do Chrome Dev que deixa agentes lerem agulha, VU meter e memória de vídeo direto em JSON enxuto, sem gastar tokens lendo HTML/DOM nem substituir sua aprovação. |
-| **Vitrine de Render & Relatório Conciso (`2A-evid`)** | Teste integrado via CLI/FFmpeg (0 tokens de DOM) combinando a ferramenta nova com as antigas e entregando link do `.mp4` + prints PNG + métricas — permitindo pular o teste manual quando já estiver perfeito. |
+| **Vitrine de Render & Relatório Conciso (`2A-evid`, `✅ Concluído: bc834ec`)** | Teste integrado via CLI/FFmpeg (0 tokens de DOM) em `19_vitrine_ampla_integrada.json` e `scripts/gerar_evidencia_entrega.py`, combinando a ferramenta nova com as antigas e entregando link do `.mp4` + prints PNG + waveform/LUFS + métricas — permitindo pular o teste manual quando já estiver perfeito. |
 
 ---
 
