@@ -1,18 +1,24 @@
 ---
 always_on: true
-description: "Protocolo obrigatório de pós-implementação: roteiro de teste manual no editor, aprovação humana antes do commit, commit automático pós-aprovação, resumo do chat e consulta para registro no Plano Vivo (site/)."
+description: "Protocolo obrigatório de pós-implementação: teste amplo integrado de baixa inferência, relatório conciso de evidências (vídeo/prints/métricas sob medida), roteiro opcional de teste manual, commit pós-aprovação e consulta para registro no Plano Vivo (site/)."
 ---
 
-# Protocolo de Entrega, Teste Manual, Commit e Diário Vivo
+# Protocolo de Entrega, Teste Integrado, Relatório de Evidências, Commit e Diário Vivo
 
 Siga este fluxo em toda implementação ou correção concluída neste repositório:
 
-1. **Antes do commit — Verificação e Roteiro de Teste Manual:**
-   - Rode os testes automatizados pertinentes (`pytest`, `node tests/autoteste_*.mjs` ou lints).
-   - Quando a mudança tocar a interface, player, timeline, áudio, ingestão, busca, chat ou exportação, entregue um **passo a passo numerado e objetivo de como testar manualmente no editor CapIAu-Talho** (o que abrir, onde clicar, o que observar e o resultado esperado).
+1. **Antes do commit — Teste Integrado de Baixa Inferência, Relatório de Evidências e Aprovação:**
+   - Rode os testes automatizados pertinentes (`pytest`, `tests/render_regressao/`, `node tests/autoteste_*.mjs` ou linters) combinando a ferramenta nova com as ferramentas já existentes no CapIAu-Talho.
+   - **Baixo custo de inferência:** priorize execução direta via CLI/Python/FFmpeg ou chamadas JSON enxutas via WebMCP (`navigator.modelContext`) em vez de varreduras caras de HTML/DOM em múltiplos turnos.
+   - Entregue um **Relatório Conciso de Evidências adaptado ao caso**:
+     - **Render / Vídeo / Cor / Títulos / Legendas / Geometria:** link clicável do vídeo `.mp4` gerado + prints PNG dos quadros críticos (ou tira `referência | atual | diff ×8`) + métricas do `.receipt.json` / `ffprobe` (frames, duração, cor).
+     - **Áudio (WebAudio / FFmpeg / Ducking / Denoise / VU):** links dos arquivos de áudio/vídeo (`antes` vs `depois`) + print PNG compacto de waveform / curva de ganho / espectro + `LUFS-I`, `True Peak (dBTP)` e residual de *null test*.
+     - **UI / Timeline / Índice / Dock / Clone IA:** estado estruturado (autoteste Node ou JSON WebMCP sem dump de DOM) + 1 a 3 prints objetivos antes/depois + arquivo exportado (`.csv`/`.otio`) quando houver.
+     - **Backend / Busca / OCR / MCP:** tabela concisa de entradas reais → resultados/latência e validação de contrato.
+   - Quando a mudança tocar a interface, player, timeline, áudio, ingestão, busca, chat ou exportação, entregue junto um **roteiro curto numerado de teste manual no editor CapIAu-Talho** (o usuário pode **pular o teste manual** caso o Relatório Conciso de Evidências já comprove que ficou perfeito).
    - **Peça aprovação explícita do usuário** antes de criar o `git commit`. Nunca commite código funcional sem essa aprovação (salvo ordem explícita do usuário em contrário).
 
-2. **Após o usuário testar e aprovar — Commit e Sumário:**
+2. **Após o usuário testar (ou aprovar via relatório) — Commit e Sumário:**
    - Execute imediatamente o `git commit` das alterações aprovadas (mensagens convencionais: `feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`).
    - Apresente um **sumário conciso do chat** cobrindo:
      - **Planejado:** o objetivo original / sub-estágio do plano.

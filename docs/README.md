@@ -45,7 +45,10 @@ Cada linha diz para quem o documento serve, em que pé está e quando foi altera
 
 | Documento | Para quem | Status | Última atualização |
 | :--- | :--- | :--- | :---: |
-| [`ORDEM_DE_IMPLEMENTACAO.md`](planos/ORDEM_DE_IMPLEMENTACAO.md) | Autor e agentes (ordem de todos os planos) | Ativo; índice CSV em `ORDEM_DE_IMPLEMENTACAO_itens.csv` | 2026-10-28 |
+| [`GRANDE_PLANO_UNIFICADO_2026-11.md`](planos/GRANDE_PLANO_UNIFICADO_2026-11.md) | Autor e agentes (bússola única, estágios 0–7 e matriz multiagente) | Ativo (`0A–1C` e `2A` concluídos; Seção 6 multiagente) | 2026-11-28 |
+| [`QUADRO_WORKTREES_ATIVAS.md`](planos/QUADRO_WORKTREES_ATIVAS.md) | Autor e agentes (worktrees simultâneas e hotspots `H1–H6`) | Ativo; Trem 1 pronto para disparo | 2026-11-28 |
+| [`PLANO_INDICE_SEQUENCIA_EVOLUCAO.md`](planos/PLANO_INDICE_SEQUENCIA_EVOLUCAO.md) | Autor e desenvolvedor (evolução do Índice em 5 ondas) | Base `2A` concluída; Ondas I–V alinhadas ao Grande Plano | 2026-11-19 |
+| [`ORDEM_DE_IMPLEMENTACAO.md`](planos/ORDEM_DE_IMPLEMENTACAO.md) | Autor e agentes (ordem de todos os planos) | Superado pelo Grande Plano Unificado; índice CSV em `ORDEM_DE_IMPLEMENTACAO_itens.csv` | 2026-10-28 |
 | [`PLANO_SUITE_NLE_CLASSICO.md`](planos/PLANO_SUITE_NLE_CLASSICO.md) | Autor e desenvolvedor (suíte NLE) | Em execução: Tasks 0 a 18, 23 e 24 concluídas; 19 a 22 e 25 planejadas | 2026-10-28 |
 | [`PLANO_AUDIO_CATEGORIAS.md`](planos/PLANO_AUDIO_CATEGORIAS.md) | Desenvolvedor (áudio) | Em andamento: camadas 1 a 3 feitas; calibração pendente | 2026-10-28 |
 | [`PLANO_COR_OCIO.md`](planos/PLANO_COR_OCIO.md) | Desenvolvedor (cor) | Em andamento (Fase 0 no código) | 2026-10-28 |

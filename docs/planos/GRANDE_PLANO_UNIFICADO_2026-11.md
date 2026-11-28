@@ -1,8 +1,8 @@
 # Grande Plano Unificado CapIAu-Talho (Novembro/2026)
 
 > **Data-base da auditoria:** 16/11/2026 sobre `main` (`7e82b92`) + planos HyperFrames de `origin/ccr-a5fc9a59-3gh91p` (em *stage* no Git) + levantamentos extraídos das 5 IAs do navegador ([`NOVOS_PLANOS_IAS_2026-11.md`](./NOVOS_PLANOS_IAS_2026-11.md)).
-> **Status atualizado em 19/11/2026 (`main` @ `2cac41f`):** **Estágio 0 (`0A`, `0B`, `0C`)** e **Estágio 1 (`1A`, `1B`, `1C`)** **100% concluídos**, e **Estágio 2A** (*Índice de Sequência / Sequence Index*) **concluído** (`2cac41f`); central e HTMLs explicativos das decisões adiadas entregues em [`docs/planos/explicativos/index.html`](./explicativos/index.html) (`d2a3437`); próximo bloco da fila: **Estágio 2B** (Áudio Completo) ou **Estágio 2C** (Paridade de Viewport & Multi-Track).
-> **Como usar este documento:** Este é o **ponto de partida vivo** do planejamento. Ele substitui a ordenação anterior de 18/10 ([`ORDEM_DE_IMPLEMENTACAO.md`](./ORDEM_DE_IMPLEMENTACAO.md)) com o estado real verificado no código por 5 frentes de auditoria paralelas, colocando **Quick Wins fáceis primeiro**, fechando **Saneamento mínimo de base** e atacando suas duas prioridades declaradas (**Ferramentas NLE** e **MCP multi-harness**) sem gerar retrabalho com o HyperFrames nem com o acoplamento do estado global da timeline. A cada bloco iniciado, abra o plano detalhado correspondente na **Seção 4 (Lista Resumida Mestre)** para refinar e executar.
+> **Status atualizado em 28/11/2026 (`main` @ `20ec5fc`+):** **Estágio 0 (`0A`, `0B`, `0C`)**, **Estágio 1 (`1A`, `1B`, `1C`)** e **Estágio 2A** (*Índice de Sequência / Sequence Index*) **concluídos** (`2cac41f`); central e HTMLs explicativos em [`docs/planos/explicativos/index.html`](./explicativos/index.html) (`d2a3437`). Planejamento atualizado com **Seção 6 (Execução Multiagente, Trens de Worktrees Simultâneas, Modelos por Harness & WebMCP)** e [`QUADRO_WORKTREES_ATIVAS.md`](./QUADRO_WORKTREES_ATIVAS.md): **Trem 1** pronto para execução paralela (`2C` ∥ `2A.2` ∥ `3A + 3A-web` ∥ `4A`).
+> **Como usar este documento:** Este é o **ponto de partida vivo** do planejamento. Ele substitui a ordenação anterior de 18/10 ([`ORDEM_DE_IMPLEMENTACAO.md`](./ORDEM_DE_IMPLEMENTACAO.md)) com o estado real verificado no código por 5 frentes de auditoria paralelas, colocando **Quick Wins fáceis primeiro**, fechando **Saneamento mínimo de base** e atacando suas duas prioridades declaradas (**Ferramentas NLE** e **MCP multi-harness**) sem gerar retrabalho com o HyperFrames nem com o acoplamento do estado global da timeline. A cada bloco iniciado, abra o plano detalhado correspondente na **Seção 4 (Lista Resumida Mestre)**, confira o nível de modelo/worktree na **Seção 6** e rode `python scripts/status_worktrees.py` antes de editar.
 
 ---
 
@@ -162,6 +162,7 @@
    * Criar **`src/tools/`** como registro único Pydantic compartilhado por **UI, Chat interno, REST e MCP** (eliminando imports privados de rotas dentro de `chat_agent.py:1088, 1276`).
    * Montar servidor **MCP Streamable HTTP (`/mcp`)** **dentro do processo FastAPI** (mantém instância única do Qdrant embutido sem conflito de lock).
    * Criar **`src/mcp/stdio_bridge.py`** (ponte leve encaminhando `stdio` ↔ `http://127.0.0.1:8000/mcp` com Bearer token) + modelos de configuração prontos para **Claude Code**, **Antigravity**, **Hermes Agent**, **Cursor** e **Gemini CLI**.
+   * **Sub-bloco `3A-web` (WebMCP no Chrome Dev — `src/ui/js/webmcp.js`):** sob detecção progressiva (`if ('modelContext' in navigator)`), registrar tools client-side (`get_live_player_state`, `get_vram_cache_stats`, `get_active_selection`, `prepare_manual_test_scene`, `list_sequence_tabs`) reaproveitando schemas de `src/tools/`. **Complementar** ao `/mcp` FastAPI: permite que agentes de browser/DevTools inspecionem estado efêmero da aba sem scraping e **pré-armem a cena exata na tela** antes do freio obrigatório de teste manual (nunca substitui a aprovação humana).
 2. **Estágio 3B — Diretriz de Timeline "Clone", `D1–D6`, Bypass & UX de Revisão (`WeftCut` / `CutVoke` / `Frente H`) (~1–1,5 sem):**
    * **Diretriz definida pelo usuário:** a IA/MCP poderá editar **diretamente em uma timeline "clone"** isolada (com suporte a **múltiplas sequências fantasmas / clones** ou outro sistema de comparação/decisão na hora sobre `TimelineSequenceState` do Estágio 1A + Task 25), com validação do desenho fino de UX via **HTML explicativo** antes de iniciar os Estágios 1A/3B.
    * Corrigir `D1` (hit-test em todas as pistas para `INSERT`/`REPLACE`), `D2` (`suggestions_output`, conversão `in_s`→frames, **adicionar `SET_AV_OFFSET` e `ADD_EFFECT` ao gate `is_preview`**), `D3` (`populateRoughCutMarkers`), `D4` (`V2` padrão), `D5` (aviso claro offline), `D6` (`photo_id`/`type`/`kind` preservados fim a fim).
@@ -286,3 +287,114 @@
 3. **Política do Reverso (Estágio 2C):** usar [`politica-reverso.html`](./explicativos/politica-reverso.html) para decidir entre alinhar o Player ao Export (`out - 1` frame, padrão `modelo.py`) ou o Export ao Player.
 4. **Onda Lateral da Biblioteca (Estágio 2E):** revisar o HTML interativo já existente (`onda-lateral.html`, 20 perguntas) para decidir se entra após a Task 25 ou fica arquivada.
 5. **Ponte Banco Local × Banco de Casa (`E1.T9`, Estágio 6D):** usar [`ponte-banco-local-casa.html`](./explicativos/ponte-banco-local-casa.html) comparando os fluxos (`sync.py` corrigido vs dump/merge SQLite) antes de executar a reconciliação.
+
+
+---
+
+## 6. Matriz de Execução Multiagente, Modelos por Harness & Trens de Worktrees Simultâneas
+
+> **Objetivo operacional:** qualquer agente (Antigravity, Claude Code, DeepSeek Harness `dsh`, OpenCode, Gemini CLI, Kimi Code ou Hermes Agent) deve entrar em qualquer momento, rodar `python scripts/status_worktrees.py`, saber **exatamente** o que pode executar em paralelo sem conflito, qual modelo/raciocínio usar, mostrar apenas o plano curto ao usuário e parar no **freio obrigatório de teste manual** antes de commitar ([`AGENTS.md`](../../AGENTS.md)).
+
+### 6.1 Faixas de Dificuldade (`D1–D4`) e Roteamento por Harness (`T1–T4`)
+
+#### Níveis de Dificuldade das Tarefas
+* **`D1` (Baixa):** UI isolada, ajustes CSS/layout flat, exportadores simples, escrita de `autoteste_*.mjs` / `pytest`, linters e documentação.
+* **`D2` (Média):** Rotas ou serviços contidos em um subsistema, workers ONNX isolados, OCR/capítulos sem colisão de estado.
+* **`D3` (Alta):** Acoplamento multi-arquivo frontend+backend, WebAudio/Canvas/FFmpeg, servidor MCP + Timeline Clone, migração de embeddings.
+* **`D4` (Crítica / Arquitetural):** Paridade matemática frame/LUFS/cor Player × FFmpeg, ciclo de vida de VRAM (`ImageBitmap.close()`), schema SQLite concorrente (`PRAGMA user_version`), segurança e calibração estatística (`talho-bench` / OCIO).
+
+#### Roteamento por Família de Harness e Nível de Raciocínio
+
+| Faixa | Papel | Antigravity (só Gemini 4) | Claude Code (`v2.1.332`) | DeepSeek Harness (`dsh`) + `CENTRAL` |
+| :---: | :--- | :--- | :--- | :--- |
+| **`T1`** | **Orquestrador / Arquiteto / Juiz**<br>*(contratos, `D4`, plano, merge)* | **`Orchestrator → Gemini 4 Carbon High`**<br>(ou `Gemini 4 Carbon High` direto; `Medium` p/ `D2`) | **`Claude Opus 5.5`** (`claude-opus-5-5`)<br>Extended Thinking `high` (`ultrathink` em `D4`; `medium` em `D2`) | **`deepseek-v4-pro`** (API oficial, 1M ctx)<br>Esforço `max`/`high` *(sem visão — não auditar imagens)* |
+| **`T2`** | **Especialista de Código**<br>*(implementação core `D2–D3`)* | **`Gemini 4 Neon`**<br>`High` (*xhigh* em `audioCadeia.js`, `2D`, `3A/3B`) · `Medium` padrão · `Low` CSS/UI | **`Claude Sonnet 5.5`** (`claude-sonnet-5-5`)<br>Thinking `medium` (ou `high` em FFmpeg/SQLite) + `--worktree` | **`deepseek-flash`** (API oficial, 1M ctx, **com visão**)<br>Esforço `max`/`high` + cache de prefixo |
+| **`T3`** | **Subagente Rápido / Worker**<br>*(`D1`, testes, pesquisa, boilerplate)* | **`Gemini 4 Hydrogen`**<br>`Medium` (testes/boilerplate c/ contrato) · `Low` (lints/tabelas/busca) | **`Claude Haiku 5.5`** (`claude-haiku-5-5`)<br>Sem extended thinking (`low`) p/ `Explore`, logs e testes | **`deepseek-flash`** esforço `medium`/`low` (ou `deepseek/deepseek-v4.1-flash`) via `central.mjs dispatch --workdir <wt> --bg` |
+| **`T4`** | **Revisor Cruzado & Mídia**<br>*(segundo par de olhos / áudio / vídeo)* | **Enviar diff p/ Claude Code (`Opus 5.5`/`Sonnet 5.5`) ou `dsh` (`deepseek-v4-pro`)** | **`Gemini 4 Carbon High`** (no Antigravity) ou **`dsh`/`opencode`** revisando diff Claude | **`moonshotai/kimi-k3.1-pro`** (revisor); **`minimax/minimax-m3.1-flash`** (vídeo) e **`xiaomi/mimo-v2.6-flash`** (áudio) |
+
+> **Regra de cota e seletor no Antigravity:** **NUNCA selecione `Claude Opus 5.5` ou `Claude Sonnet 5.5` dentro do Antigravity** (cota mínima — reserve Claude exclusivamente para o **Claude Code**, fazendo revisão cruzada trocando de harness: *Claude Code ↔ Antigravity / dsh*). Evite também fixar fluxos em **`Gemini 4 Argon`** e **`Gemini 3.8 Flash`** (*Leaving Soon*), e use **`GPT-OSS 120B (Medium)`** só para rascunhos auxiliares. No topo, use **`Orchestrator → Gemini 4 Carbon High`** com subagentes em `Neon`/`Hydrogen` (`Workspace: "share"` ou `/swarm`).
+
+---
+
+### 6.2 Matriz Completa das Frentes Restantes (`2A.2` a `7D`)
+
+| Bloco | Dificuldade | Trem Paralelo | Hotspots | Topologia Recomendada | Antigravity | Claude Code | DeepSeek Harness (`dsh`) |
+| :---: | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
+| **`2A-evid`** (Vitrine Ampla & Evidências) | `D2` | **Trem 1** | Sem hotspot (`tests/render_regressao/`, `scripts/`) | `1+2` (`T2` `19_vitrine_ampla_integrada` + `T3` `scripts/gerar_evidencia_entrega.py` + testes) | `Neon Medium` + 2× `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + `flash` `low` |
+| **`2A.2`** (Onda I Índice) | `D2` | **Trem 1** | `H5` (`sequenceIndex.js`) | `1+2` (1 `T2` lógica + 1 `T3` UI/CSS + 1 `T3` `autoteste`) | `Neon Medium` + 2× `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + 2× `flash` `low` |
+| **`2C`** (Multi-Track & Reverso) | `D2/D3` | **Trem 1** | `H1` (`player.js`) | `1+2` (`T1/T2` `player.js` + `T3` crop/`autoteste`) | `Neon High` + `Hydrogen Medium` (+ `Carbon` revisão) | `Sonnet High` + `Haiku` | `v4-pro` plano + `flash` `high` |
+| **`3A` + `3A-web`** (MCP + WebMCP) | `D3` | **Trem 1** | `H4` (`src/tools/`, `src/mcp/`, `webmcp.js`) | `1+3` (`T1` contratos + `T2` `/mcp` + `T3` `stdio_bridge` + `T3` `webmcp.js`) | `Orchestrator Carbon High` + `Neon High` + 2× `Hydrogen Medium` | `Opus High` + `Sonnet Medium` + 2× `Haiku` | `v4-pro` + `flash` `max` + 2× `flash` `medium` |
+| **`4A`** (Cor Técnica `G0–G2c`) | `D4` | **Trem 1** | `src/color/`, `capacidades.py`, `cor.py` | `1+2` (`T1` `filtro_entrada` + `T2` `capacidades`/CR2 + `T3` `pytest` Nível 1) | `Carbon High` + `Neon High` + `Hydrogen Medium` | `Opus High` + `Sonnet High` + `Haiku` | `v4-pro` `max` + `flash` `high` + `flash` `low` |
+| **`2B`** (Áudio Completo + `F` + `19–21`) | `D4` | **Trem 2** | `H1` (`player.js` → `audioCadeia.js`) | `1+3` (`T1` contrato WebAudio/FFmpeg + `T2` `audioCadeia`/Task 19 + `T2` `automacao`/F4–F5 + `T3` null-tests) | `Orchestrator Carbon High` + 2× `Neon High` + `Hydrogen Medium` | `Opus High` + 2× `Sonnet High` + `Haiku` | `v4-pro` `max` + 2× `flash` `max` + `flash` `low` + `mimo-flash` |
+| **`2D`** (Task 25 Abas & Clones) | `D3` | **Trem 2** *(pós Gate `H3` + `2B.1`)* | `H2`, `H3` (`sequence`), `renderCache.js` | `1+3` (`T1` `sequence_id` + `T2` SQLite/rotas + `T2` UI abas/`renderCache` + `T3` autotestes) | `Carbon High` + 2× `Neon High` + `Hydrogen Medium` | `Opus Medium` + 2× `Sonnet Medium` + `Haiku` | `v4-pro` + 2× `flash` `high` + `flash` `low` |
+| **`4B`** (Legendas `Frente C`) | `D2/D3` | **Trem 2** | `H6` (isolado em `subtitles_export.py`) | `1+2` (`T2` motor 42×2/17 cps + `T3` rotas/UI + `T3` testes `srt/vtt/ass`) | `Neon Medium` + 2× `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + `flash` `low` |
+| **`4C`** (Parakeet + `fa-models`) | `D3` | **Trem 2** *(pós Gate `H3`)* | `sherpa_worker.py`, `dialogue_*` | `1+2` (`T2` `sherpa_worker` + `T2` `fa-models` + `T3` gate M1..M14) | `Neon High` + `Hydrogen Medium` | `Sonnet High` + `Haiku` | `flash` `high` + `flash` `medium` + `mimo-flash` |
+| **`2B-idx`** (Onda II Índice Som) | `D2` | **Trem 3** *(após `3B-idx` ou em sub-branch)* | `H5` (`sequenceIndex.js`) | `1+1` (`T2` `/index-enrich` + `T3` UI/CSV Cue Sheet) | `Neon Medium` + `Hydrogen Low` | `Sonnet Medium` + `Haiku` | `flash` `medium` + `flash` `low` |
+| **`3B` + `3B-idx`** (Clone IA + `D1–D6` + `H`) | `D4` | **Trem 3** | `H2`, `H4`, `H5` | `1+3` (`T1` UX Clone/Undo + `T2` `D1–D6`/bypass + `T2` `Changes`/`3B-idx` + `T3` Frente H visual) | `Orchestrator Carbon High` + 2× `Neon High` + `Hydrogen Medium` *(+ revisão no Claude Code)* | `Opus High` + 2× `Sonnet High` + `Haiku` | `v4-pro` `max` + 2× `flash` `max` + `flash` `medium` (visão) |
+| **`4D`** (`proofcut` + `smart cut` GOP) | `D2` | **Trem 3** | `H6` (`recibo.py` / `ffmpeg-skill`) | `1+2` (`T2` `proofcut` + `T2` smart cut GOP + `T3` fixtures) | `Neon Medium` + `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + `flash` `low` |
+| **`5A` + `5A-idx`** (Busca Qdrant + `VideoSeek`) | `D3` | **Trem 3** | `src/search/`, `intent_router.py` | `1+2` (`T2` Qdrant/`VideoSeek` + `T2` `intent_router`/UI + `T3` testes busca) | `Neon High` + `Hydrogen Medium` | `Sonnet High` + `Haiku` | `flash` `high` + `flash` `medium` |
+| **`3C`** (MASS Personas + Contratos MCP) | `D3` | **Trem 4** | `H4` (`timeline_ai.py`, `tests/`) | `1+2` (`T1` contratos MASS + `T2` Style Skills + `T3` suíte `@vexyo/core`) | `Carbon Medium` + `Neon Medium` + `Hydrogen Medium` | `Opus Medium` + `Sonnet Medium` + `Haiku` | `v4-pro` + `flash` `high` + `flash` `low` |
+| **`5B`** (OCR `PP-OCRv6` + `visual_memory`) | `D2` | **Trem 4** *(pós Gate `H3`)* | `src/vision/`, `video_ocr` | `1+2` (`T2` `rapidocr` claquete + `T3` compilador `visual_memory` + testes) | `Neon Medium` + `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + `flash` `low` |
+| **`5C` + `5C-idx`** (Capítulos + `scene_media`) | `D2/D3` | **Trem 4** *(pós Gate `H3`)* | `media_chapter`, `scene_media` | `1+2` (`T2` capitularizador + `T2` `scene_media`/OTIO + `T3` testes) | `Neon Medium` + `Hydrogen Medium` | `Sonnet Medium` + `Haiku` | `flash` `high` + `flash` `low` |
+| **`5E` + `5E-idx`** (Gemma 2 int8 + ArcFace 512-d) | `D3/D4` | **Trem 4** | `face_engine.py`, `local_backend.py` | `1+2` (`T1` migração embeddings + `T2` SCRFD/ArcFace + `T3` benchmark/CSV) | `Carbon Medium` + `Neon High` + `Hydrogen Medium` | `Opus Medium` + `Sonnet High` + `Haiku` | `v4-pro` + `flash` `max` + `flash` `low` |
+| **`5D`** (5 Visualizações + Graph) | `D2/D3` | **Trem 5** | `src/ui/js/` (novo módulo), `relation` | `1+3` (`T2` 3 vis iniciais + `T2` Matriz/Storyline + `T3` Knowledge Graph/testes) | `Neon Medium` + 2× `Hydrogen Medium` | `Sonnet Medium` + 2× `Haiku` | `flash` `high` + 2× `flash` `low` |
+| **`6A`** (`talho-bench` + HMM + MASS) | `D4` | **Trem 5** | `system1_decisao`, `prompt_registry.py` | `1+2` (`T1` `talho-bench`/HMM + `T2` torneio Bradley–Terry + `T3` rodadas) | `Carbon High` + `Neon High` + `Hydrogen Medium` | `Opus High` + `Sonnet Medium` + `Haiku` | `v4-pro` `max` + `flash` `high` + `kimi-k3.1-pro` |
+| **`6B`** (Cor Criativa `G3–G6` + OCIO) | `D4` | **Trem 5** | `src/color/`, `H1` (p/ `G6` WebGL2) | `1+2` (`T1` PCHIP/OCIO + `T2` `sugestao.py`/WebGL2 + `T3` regressão cor) | `Carbon High` + `Neon High` + `Hydrogen Medium` | `Opus High` + `Sonnet High` + `Haiku` | `v4-pro` `max` + `flash` `high` + `flash` `low` |
+| **`6C`** (WAAPI `D2` + `F6–F8` + B Nível 2) | `D3/D4` | **Trem 5** *(sequenciar `H1` pós `6B`)* | `H1`, `H6`, `dockDrag.js` | `1+3` (`T1` contratos + `T2` WAAPI + `T2` rampas `F6–F8` + `T3` B Nível 2/Dock `F6`) | `Orchestrator Carbon High` + 2× `Neon High` + `Hydrogen Medium` | `Opus High` + 2× `Sonnet High` + `Haiku` | `v4-pro` + 2× `flash` `max` + `minimax-flash` |
+| **`2E`** *(Opcional)* (Onda Lateral) | `D2` | *Sob decisão* | `panelRail.js`, `styles.css` | `1+1` (`T2` rail esquerdo + `T3` autoteste UI) | `Neon Medium` + `Hydrogen Low` | `Sonnet Medium` + `Haiku` | `flash` `medium` + `flash` `low` |
+| **`6D`** (Pós-`E1.T9` Banco Casa) | `D2/D3` | **Trem 6** | Banco local/casa + `06_gabaritos` | `1+2` (`T1` reconciliação + `T2` scripts + `T3` checagens) | `Carbon Medium` + `Neon Medium` + `Hydrogen Low` | `Opus Medium` + `Sonnet Medium` + `Haiku` | `v4-pro` + `flash` `medium` |
+| **`7A–7D`** (Nuvem, DNA, GPU, Satélites) | `D3/D4` | **Trem 6** *(4 worktrees livres)* | `s3_service.py`, `src/patterns/`, workers | 4× (`1+2` independentes por módulo) | `Carbon High` + `Neon High` + `Hydrogen` | `Opus High` + `Sonnet` + `Haiku` | `v4-pro` + `flash` |
+
+---
+
+### 6.3 Receitas Práticas de Execução ("1 Topo + 3 Subagentes" e Sessões Simultâneas)
+
+#### Exemplo A — **Estágio `2B` (Áudio Completo)** com 1 Orquestrador + 3 Subagentes
+1. **Fase 0 (`T1` — Orquestrador na worktree `wt-2b-audio`):**
+   - Antigravity: `Orchestrator → Gemini 4 Carbon High` | Claude: `Opus 5.5 (high)` | DSH: `deepseek-v4-pro (max)`.
+   - Lê `A_audio_paridade.md` + `F_audio_avancado_rampas.md`, extrai a interface pública de `src/ui/js/audioCadeia.js` e congela o formato de `clip.keyframes.volume` + `keyframes_meta.volume`. Apresenta apenas o plano curto ao usuário.
+2. **Fan-out paralelo (3 subagentes com donos exclusivos de arquivo):**
+   - **Subagente 1 (`T2` — `Neon High` / `Sonnet High` / `flash max`):** extrai `audioCadeia.js` de `player.js`, conecta `AnalyserNode` da **Task 19** (`#program-audio-meter`) e `OfflineAudioContext` para parity check.
+   - **Subagente 2 (`T2` — `Neon High` / `Sonnet High` / `flash max`):** implementa **Task 20/21** (`Frente F`: `automacaoFaixa.js`, borracha na waveform, `src/audio/automacao.py`, `asetnsamples=256` em `grafo_audio.py`, trava de auto-denoise por natureza).
+   - **Subagente 3 (`T3` — `Hydrogen Medium` / `Haiku` / `flash low`):** cria `autoteste_audio_automacao.mjs`, null-tests na suíte `tests/render_regressao/` e benchmarks opcionais de `DeepFilterNet 3`.
+3. **Fechamento & Freio Humano:** `T1`/`T4` revisa o diff integrado, roda a bateria composta multipista (`nle-parity-and-media-lifecycle.md`), **para antes do `git commit`** e entrega o roteiro numerado de teste manual no editor.
+
+#### Exemplo B — **Estágio `3A + 3A-web + 3B` (MCP Multi-Harness + WebMCP + Timeline Clone)**
+1. **Orquestrador (`T1`):** define os schemas Pydantic em `src/tools/` (contrato único de UI, Chat, REST, `/mcp` FastAPI e `webmcp.js`).
+2. **3 Subagentes simultâneos:**
+   - **Subagente 1 (`T2`):** implementa servidor Streamable HTTP `/mcp` dentro do FastAPI + `src/mcp/stdio_bridge.py` + configs prontas para os 5 harnesses.
+   - **Subagente 2 (`T2`):** implementa Timeline Clone sobre `TimelineSequenceState` + correções `D1–D6`, bypass `SET_AV_OFFSET`/`ADD_EFFECT` e revisão `Changes` / `3B-idx`.
+   - **Subagente 3 (`T3`):** cria `src/ui/js/webmcp.js` (`navigator.modelContext`) + suíte `tests/test_mcp_contracts.py`.
+3. **Revisão Cruzada (`T4` — troca de harness):** código feito no **Antigravity** (Gemini 4) → enviar o diff para o **Claude Code** (`.claude/agents/cross-reviewer.md`) ou `dsh`; código feito no **Claude Code** → enviar o diff para o **Antigravity (`Gemini 4 Carbon High`)** ou `dsh` (`kimi-k3.1-pro`) antes do relatório final.
+
+#### Disparando o **Trem 1** Hoje em Worktrees Simultâneas
+```powershell
+git worktree add ../.worktrees/wt-2a-evid     -b feat/2a-evidencia-render origin/main
+git worktree add ../.worktrees/wt-2c-viewport  -b feat/2c-viewport         origin/main
+git worktree add ../.worktrees/wt-2a2-indice   -b feat/2a2-indice-onda1    origin/main
+git worktree add ../.worktrees/wt-3a-mcp       -b feat/3a-mcp-webmcp       origin/main
+git worktree add ../.worktrees/wt-4a-cor       -b feat/4a-cor-tecnica      origin/main
+```
+
+---
+
+### 6.4 Arquitetura de Verificação de Baixa Inferência: Vitrine de Render + WebMCP + Relatório Conciso de Evidências
+
+Para evitar inspeções lentas e caras via HTML/DOM e permitir que você pule testes manuais quando o resultado visual/técnico já estiver comprovado, toda entrega segue uma pirâmide de verificação em 3 camadas:
+
+| Camada | Transporte & Custo de Inferência | O que Valida | Saída para o Relatório |
+| :--- | :--- | :--- | :--- |
+| **1. Vitrine Ampla de Render & CLI (`2A-evid` / `tests/render_regressao/`)** | Python + FFmpeg + `scripts/render_regressao.py` (**0 tokens de DOM**) | Combina a ferramenta nova com as ferramentas já prontas do Talho (`V1..V3`, dissolve, dip, ajuste, cor, crop, título HTML, `speed`, EQ/J-L cut) em um único render curto. | Vídeo `.mp4` gerado + prints PNG dos quadros-chave + tira `ref \| atual \| diff ×8` + métricas do `.receipt.json`. |
+| **2. Autotestes Node & WebMCP (`3A-web`)** | `node tests/autoteste_*.mjs` ou `navigator.modelContext` no Chrome Dev (JSON enxuto) | Lógica de timeline/índice e estado vivo da aba aberta (agulha, `AudioContext`/VU, seleção, `ImageBitmap`s na VRAM, abas/clones) sem scraping de DOM. | Resumo JSON enxuto + 1–3 prints cirúrgicos antes/depois + pré-armação da aba se você quiser testar no editor. |
+| **3. Relatório Conciso Sob Medida (Fast-Track Humano)** | Markdown enxuto antes do `git commit` | Prova fim a fim adaptada ao tipo de mudança para decisão imediata (aprovar commit direto ou abrir o editor). | Ver tabela de formato obrigatório abaixo. |
+
+#### Como deve ser o Relatório Conciso de Evidências para cada caso
+
+| Tipo de Mudança | O que o Relatório Conciso DEVE Entregar antes do `git commit` |
+| :--- | :--- |
+| **Render / Vídeo / Cor / Títulos / Legendas / Geometria** | Link clicável do **vídeo `.mp4` gerado** + **prints PNG dos quadros críticos** (ou tira `referência \| atual \| diff ×8`) + resumo do `.receipt.json` / `ffprobe` (frames, duração, perfil de cor). |
+| **Áudio (WebAudio / FFmpeg / Ducking / Denoise / VU)** | Links dos arquivos de áudio/vídeo (`antes` vs `depois`) + print PNG compacto de **waveform / curva de ganho / espectro** + `LUFS-I`, `True Peak (dBTP)` e residual de *null test*. |
+| **UI / Timeline / Índice / Dock / Clone IA** | Estado estruturado (autoteste Node ou JSON WebMCP, sem dump de DOM) + **1 a 3 prints objetivos** antes/depois + arquivo exportado (`.csv`/`.otio`) quando houver. |
+| **Backend / Busca / OCR / Banco / MCP** | Tabela concisa de **query/entrada real → top resultados e latência** + validação de contrato/schema. |
+
+> **Regra de ouro:** `src/ui/js/webmcp.js` (`3A-web`) roda sob `if ('modelContext' in navigator)` com degradação graciosa zero-erro e **nunca** auto-aprova um commit; apenas o usuário decide, diante do **Relatório Conciso de Evidências**, se aprova direto ou se executa o roteiro curto no editor.

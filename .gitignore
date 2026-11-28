@@ -59,7 +59,10 @@ TEST_READY.md
 docs/graficos/
 
 # Metadados e arquivos temporários locais
-.claude/
+.claude/*
+!.claude/agents/
+!.claude/agents/**
+.worktrees/
 .gemini/
 .agents/teamwork/
 logs/
