@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 19/11/2026 (`main` @ `6203fe9`, Estágios 0 e 1 concluídos + Estágio 2A entregue + plano de evolução em 5 ondas do Índice).
+**Data-base do acompanhamento:** 28/11/2026 (`main` @ `433111d`, Estágios 0, 1 e 2A concluídos + evolução do Índice em 5 ondas + execução multiagente em 6 trens de worktrees, WebMCP e relatório conciso de evidências).
 
 ---
 
@@ -369,6 +369,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
      1 única instância do Qdrant embutido (ZERO erro de lock!)
   ```
   - Elimina imports privados perigosos dentro de `chat_agent.py:1088, 1276`.
+  - **Sub-bloco `3A-web` (WebMCP no Chrome Dev — `src/ui/js/webmcp.js`):** sob detecção progressiva (`if ('modelContext' in navigator)`), expõe agulha, seleção, VU e cache VRAM em JSON enxuto direto da aba aberta — complementar ao `/mcp` FastAPI para inspecionar e pré-armar cenas sem raspar HTML/DOM.
 
 ### 3B — Edição da IA em Timeline "Clone", Fixes `D1–D6`, Bypass & Revisão Visual (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** **Metáfora:** Quando você pede para o assistente tentar uma montagem nova, ele **nunca** mexe na sua mesa principal: ele copia sua sequência para uma mesa ao lado ("Clone / Sequência Fantasma"), faz os cortes lá, mostra uma aba **Changes** com tudo o que mexeu e permite aceitar, comparar A/B ou desfazer o turno inteiro em um clique. Além disso, a IA passa a enxergar o que está exatamente debaixo da sua agulha e "olhar" uma foto real dos títulos antes de te entregar (**Frente H**).
@@ -496,3 +497,14 @@ Nenhuma decisão abaixo trava o trabalho imediato; cada uma ganhou um protótipo
 | **WAAPI (`6C`)** | Sistema nativo de animações dos navegadores modernos (*Web Animations API*), usado para mover títulos sem depender de bibliotecas externas com restrições de licença (como GSAP). |
 | **Índice de Sequência & *Flash Frame* (`2A`)** | Tabela viva da timeline atual que acende erros antes do render — incluindo *flash frames*, sobras acidentais de 1 a 5 quadros difíceis de enxergar no zoom distante. |
 | ***Through Edit*, *Micro-Gap* & Palavra Cortada (`Ondas I–III`)** | *Through Edit* é um corte acidental dividindo um clipe contínuo ao meio; *Micro-Gap* é um buraco de 1–5 frames entre clipes; e *Palavra Cortada* detecta quando um corte mordeu o meio de uma palavra na fala (`transcript`). |
+| **Worktrees Simultâneas & Hotspots (`H1–H6`)** | Pasta isolada do Git para cada agente trabalhar em paralelo sem sobrescrever outro; `status_worktrees.py` avisa se dois ramos tentarem mexer no mesmo arquivo-gargalo (`player.js`, `schema.py`, etc.). |
+| **WebMCP (`3A-web`, `navigator.modelContext`)** | Tomada leve dentro da aba do Chrome Dev que deixa agentes lerem agulha, VU meter e memória de vídeo direto em JSON enxuto, sem gastar tokens lendo HTML/DOM nem substituir sua aprovação. |
+| **Vitrine de Render & Relatório Conciso (`2A-evid`)** | Teste integrado via CLI/FFmpeg (0 tokens de DOM) combinando a ferramenta nova com as antigas e entregando link do `.mp4` + prints PNG + métricas — permitindo pular o teste manual quando já estiver perfeito. |
+
+---
+
+## 13. Como Aceleramos Sem Quebrar Nada: Multiagentes, Worktrees Simultâneas & Evidências
+
+1. **Cada modelo no seu lugar (e sem gastar cota errada):** no **Antigravity** rodam apenas modelos Gemini 4 (`Carbon High` no planejamento/orquestração, `Neon` na programação principal e `Hydrogen` nos testes/buscas); **Claude (`Opus 5.5` / `Sonnet 5.5` / `Haiku 5.5`)** fica exclusivo no **Claude Code**; e o **DeepSeek `dsh`** combina `deepseek-v4-pro` + `deepseek-flash`. Quando um harness implementa, outro revisa o diff (**revisão cruzada**).
+2. **6 Trens de Worktrees Simultâneas:** as 25 frentes restantes foram mapeadas por dificuldade (`D1–D4`) e agrupadas em **6 trens** em [`QUADRO_WORKTREES_ATIVAS.md`](../docs/planos/QUADRO_WORKTREES_ATIVAS.md) — começando pelo **Trem 1** (`2A-evid`, `2C`, `2A.2`, `3A + 3A-web` e `4A` em paralelo sem conflito). Toda sessão começa rodando `python scripts/status_worktrees.py` seguindo [`AGENTS.md`](../AGENTS.md) e [`CLAUDE.md`](../CLAUDE.md).
+3. **Relatório Conciso de Evidências (Fast-Track Pré-Commit):** toda entrega para antes do `git commit` com um relatório adaptado ao caso — **link do `.mp4` + prints PNG + métricas** em vídeo/cor, **waveform/LUFS/null-test** em áudio ou **JSON enxuto + 1–3 prints** em UI/WebMCP — para você validar rápido e só abrir o editor manualmente quando achar necessário.

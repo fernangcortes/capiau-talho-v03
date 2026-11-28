@@ -98,7 +98,7 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · main @ 6203fe9</span>
+                            <span class="pl-board__eyebrow">Status da obra · main @ 433111d</span>
                             <span class="pl-board__ref">E0–E1 ✅ · E2 iniciado (2A ✅)</span>
                         </div>
                         <div class="pl-stats">
@@ -108,7 +108,7 @@
                             </div>
                             <div class="pl-stat pl-stat--wip">
                                 <span class="pl-stat__val" data-count-to="0">0</span>
-                                <span class="pl-stat__lbl">em andamento (próximo: 2B/2C)</span>
+                                <span class="pl-stat__lbl">em andamento (Trem 1 pronto)</span>
                             </div>
                             <div class="pl-stat pl-stat--plan">
                                 <span class="pl-stat__val" data-count-to="24">24</span>
@@ -161,6 +161,7 @@
                 <li><a href="#diario">O que mudou (0A–2A)</a></li>
                 <li><a href="#explorador">Todos os estágios (0–7)</a></li>
                 <li><a href="#evolucao-indice">Índice em 5 ondas</a></li>
+                <li><a href="#execucao-multiagente">Multiagentes &amp; Worktrees</a></li>
                 <li><a href="#decisoes">Decisões visuais</a></li>
                 <li><a href="#tradutor">Tradutor de tecniquês</a></li>
             </ul>
@@ -422,6 +423,64 @@
                         </a>
                     </div>
                 </div>
+
+                <!-- Bloco transversal: Execução Multiagente, Worktrees Simultâneas & Fast-Track -->
+                <div class="pl-waves-wrap" id="execucao-multiagente" aria-labelledby="multi-titulo">
+                    <div class="pl-waves-head" data-reveal>
+                        <p class="eyebrow eyebrow--violet">Orquestração Multi-Harness · Cota &amp; Velocidade</p>
+                        <h3 class="section-title" id="multi-titulo">Multiagentes, <span class="text-gradient">Worktrees Simultâneas</span> &amp; Evidências</h3>
+                        <p class="lead">Cada frente do plano agora traz o nível de dificuldade (<code class="inline">D1–D4</code>), o modelo e o esforço certos para Antigravity, Claude Code e DeepSeek <code class="inline">dsh</code>, além de um relatório conciso de baixa inferência antes de cada commit.</p>
+                    </div>
+
+                    <div class="pl-waves-grid" data-reveal-stagger="60">
+                        <article class="card pl-wave-card" data-reveal data-glow>
+                            <div class="pl-wave-card__top">
+                                <span class="chip chip--violet">Roteamento T1–T4</span>
+                                <span class="pl-wave-card__stage">3 Harnesses</span>
+                            </div>
+                            <h4 class="pl-wave-card__title">Modelos por Dificuldade &amp; Revisão Cruzada</h4>
+                            <p class="pl-wave-card__text">No <strong>Antigravity</strong> rodam apenas modelos Gemini 4 (<code class="inline">Carbon High</code> → <code class="inline">Neon</code> → <code class="inline">Hydrogen</code>), sem gastar cota Claude. O <strong>Claude Code</strong> usa <code class="inline">Opus 5.5</code> / <code class="inline">Sonnet 5.5</code> / <code class="inline">Haiku 5.5</code> e o <strong><code class="inline">dsh</code></strong> usa <code class="inline">v4-pro</code> + <code class="inline">flash</code> — sempre com revisão cruzada trocando de harness.</p>
+                            <p class="pl-wave-card__foot">Antigravity ↔ Claude Code / dsh</p>
+                        </article>
+
+                        <article class="card pl-wave-card" data-reveal data-glow>
+                            <div class="pl-wave-card__top">
+                                <span class="chip chip--cyan">6 Trens Paralelos</span>
+                                <span class="pl-wave-card__stage">Hotspots H1–H6</span>
+                            </div>
+                            <h4 class="pl-wave-card__title">Worktrees Simultâneas sem Colisão</h4>
+                            <p class="pl-wave-card__text">As frentes restantes foram organizadas em <strong>6 trens paralelos</strong> isolados em <code class="inline">git worktree</code> (<code class="inline">Trem 1</code> pronto: <code class="inline">2A-evid</code>, <code class="inline">2C</code>, <code class="inline">2A.2</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A</code>). O detector <code class="inline">status_worktrees.py</code> bloqueia colisões nos 6 arquivos-gargalo e exige Gate na <code class="inline">main</code> para <code class="inline">schema.py</code>.</p>
+                            <p class="pl-wave-card__foot">1 arquivo = 1 dono · AGENTS.md + CLAUDE.md</p>
+                        </article>
+
+                        <article class="card pl-wave-card" data-reveal data-glow>
+                            <div class="pl-wave-card__top">
+                                <span class="chip chip--emerald">Dupla MCP + WebMCP</span>
+                                <span class="pl-wave-card__stage">3A + 3A-web</span>
+                            </div>
+                            <h4 class="pl-wave-card__title">Backend Sem Lock + Aba ao Vivo no Chrome Dev</h4>
+                            <p class="pl-wave-card__text">O servidor <code class="inline">/mcp</code> dentro do FastAPI atende agentes CLI sem travar o Qdrant, enquanto <code class="inline">webmcp.js</code> (<code class="inline">navigator.modelContext</code>) expõe agulha, VU meter e VRAM direto na aba para pré-armar a cena sem gastar tokens raspando HTML/DOM.</p>
+                            <p class="pl-wave-card__foot">Degradação graciosa sob feature-detection</p>
+                        </article>
+
+                        <article class="card pl-wave-card" data-reveal data-glow>
+                            <div class="pl-wave-card__top">
+                                <span class="chip chip--amber">Vitrine &amp; Fast-Track</span>
+                                <span class="pl-wave-card__stage">2A-evid · Pré-Commit</span>
+                            </div>
+                            <h4 class="pl-wave-card__title">Relatório Conciso Sob Medida (MP4 + Prints)</h4>
+                            <p class="pl-wave-card__text">Em vez de inspeções caras via DOM, roda uma vitrine ampla combinando a ferramenta nova com as já existentes em <code class="inline">tests/render_regressao/</code> e entrega <strong>vídeo <code class="inline">.mp4</code> + prints PNG + métricas</strong> — permitindo pular o teste manual quando já estiver perfeito.</p>
+                            <p class="pl-wave-card__foot">0 tokens de DOM · parada obrigatória antes do commit</p>
+                        </article>
+                    </div>
+
+                    <div class="pl-waves-link" data-reveal>
+                        <span>Quadro vivo de hotspots e comandos de worktree por trem:</span>
+                        <a class="link-arrow" href="https://github.com/fernangcortes/capiau-talho-v03/blob/main/docs/planos/QUADRO_WORKTREES_ATIVAS.md">Ver Quadro de Worktrees no GitHub
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                        </a>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -531,7 +590,7 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
                         <input id="pl-glossary-input" type="search" placeholder="Filtrar termo (ex: Qdrant, LUFS, Proxy, WAL...)">
                     </label>
-                    <span class="pl-controls__meta" id="pl-glossary-count">16 termos traduzidos</span>
+                    <span class="pl-controls__meta" id="pl-glossary-count">19 termos traduzidos</span>
                 </div>
 
                 <div class="pl-glossary-grid" id="pl-glossary-grid">

@@ -412,11 +412,11 @@
             whyOrder: "As 5 IAs externas precisam passar por uma portaria única tipada dentro do FastAPI para não baterem de frente com o Qdrant embutido.",
             whatBreaks: "Se o servidor MCP rodasse como outro processo solto no terminal, o Qdrant travaria na hora com erro de lock de arquivo enquanto a GUI estivesse aberta.",
             metaphor: "Uma portaria única com crachá para 5 assistentes externos trabalharem na mesma sala sem trancar o arquivo.",
-            practical: "Claude Code, Antigravity, Hermes Agent, Cursor e Gemini CLI ganham configs prontas para consultar acervo, transcrições e estado do editor em tempo real.",
+            practical: "Claude Code, Antigravity, Hermes Agent, Cursor e Gemini CLI ganham configs prontas para consultar acervo, transcrições e estado do editor em tempo real — complementado pelo sub-bloco 3A-web (WebMCP via navigator.modelContext no Chrome Dev) lendo agulha, VU e VRAM direto da aba sem raspar HTML/DOM.",
             importance: "Unifica todas as ferramentas em src/tools/ (Pydantic), acabando com imports privados improvisados dentro do chat_agent.py.",
             diagram: [
                 { t: "5 IAs (stdio_bridge)", s: "Claude, Antigravity, Cursor...", c: "violet" },
-                { t: "/mcp no FastAPI", s: "Streamable HTTP + Bearer", c: "cyan" },
+                { t: "/mcp + WebMCP (3A-web)", s: "FastAPI + navigator.modelContext", c: "cyan" },
                 { t: "src/tools/ + Qdrant", s: "1 único dono sem lock!", c: "emerald" },
             ],
             code: {
@@ -428,8 +428,8 @@
                     "# Para CLIs que só falam stdio: src/mcp/stdio_bridge.py repassa para http://127.0.0.1:8000/mcp",
                 ],
             },
-            files: ["src/tools/", "src/mcp/stdio_bridge.py", "src/api/server.py", "src/ai/chat_agent.py"],
-            journey: "Resolve de vez os imports privados encontrados pela auditoria em chat_agent.py:1088 e 1276.",
+            files: ["src/tools/", "src/mcp/stdio_bridge.py", "src/ui/js/webmcp.js", "src/api/server.py", "src/ai/chat_agent.py"],
+            journey: "Resolve de vez os imports privados encontrados pela auditoria em chat_agent.py:1088 e 1276, e soma a dupla /mcp FastAPI (CLIs/headless) + webmcp.js (aba ao vivo no Chrome Dev para pré-armar cenas sem raspar DOM).",
         },
         {
             id: "3B", stage: 3, track: "v1", status: "plan", statusLabel: "⏳ Planejado (Prioridade 2)",
@@ -964,6 +964,9 @@
         { term: "Timeline Clone / Sequência Fantasma", aka: "Estágios 1A, 2D e 3B", def: "Cópia isolada da sua timeline onde a IA testa edições sem tocar na sequência original. Você compara A/B, revisa a aba Changes e aceita ou desfaz tudo em 1 clique." },
         { term: "Índice de Sequência & Flash Frame", aka: "Estágio 2A · sequenceIndex.js", def: "Tabela viva com cada corte, transição e marcador da sequência ativa. Também acusa 'flash frames' — sobras minúsculas de 1 a 5 quadros deixadas por engano entre dois clipes e difíceis de enxergar no zoom aberto." },
         { term: "Through Edit, Micro-Gap & Palavra Cortada", aka: "Evolução do Índice (Ondas I–V)", def: "Through Edit é um corte acidental bem no meio de um clipe contínuo; Micro-Gap é um buraco preto de 1 a 5 quadros entre clipes; e Palavra Cortada avisa na Onda III quando a ponta de um clipe cortou no meio de uma sílaba falada." },
+        { term: "Worktrees Simultâneas & Hotspots (H1–H6)", aka: "Execução paralela · Trens 1 a 6 · status_worktrees.py", def: "Permite tocar até 4–5 frentes do plano ao mesmo tempo em pastas isoladas do Git. O script status_worktrees.py vigia os 6 arquivos-gargalo (como player.js e schema.py) para dois agentes nunca colidirem na mesma peça." },
+        { term: "WebMCP (navigator.modelContext)", aka: "Sub-bloco 3A-web · Chrome Dev", def: "Ponte leve dentro da própria aba do navegador: enxerga agulha, VU meter, seleção e ImageBitmaps em VRAM sem gastar tokens lendo HTML/DOM, deixando a cena pronta na tela para conferência." },
+        { term: "Vitrine de Render & Relatório Conciso (2A-evid)", aka: "Fast-track pré-commit · 0 tokens de DOM", def: "Roda um teste integrado combinando a ferramenta nova com as que já existem e entrega link do vídeo .mp4 + prints PNG + métricas sob medida — permitindo pular o teste manual quando o resultado já estiver comprovado." },
     ];
 
     /* ── Helpers ──────────────────────────────────────────────────────────── */
