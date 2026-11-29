@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 28/11/2026 (`main` @ `433111d`, Estágios 0, 1 e 2A concluídos + evolução do Índice em 5 ondas + execução multiagente em 6 trens de worktrees, WebMCP e relatório conciso de evidências).
+**Data-base do acompanhamento:** 28/11/2026 (Estágios `0`, `1`, `2A` e `2C` concluídos + guia de evidência visual em UI real `docs/GUIA_TESTES_EVIDENCIA_UI_E_WEBMCP.md` + evolução do Índice em 5 ondas e execução multiagente em 6 trens de worktrees).
 
 ---
 
@@ -29,7 +29,7 @@ Se tentássemos construir tudo ao mesmo tempo ou na ordem errada, um recurso que
 |---|---|---|
 | **Estágio 0 (`0A`–`0C`)** | Conserta bugs que atrapalham hoje (arraste de alças, Crop seguro, cores nos clipes, áudio mono/EQ no export, segurança XSS e preflight real). | ✅ **100% Concluído** |
 | **Estágio 1 (`1A`–`1C`)** | Prepara o chassi: transforma a timeline única em várias "bandejas" independentes, blinda o banco/sync/segurança local e entrega o navegador único, Video Receipts e a suíte de regressão do render (18 cenários). | ✅ **100% Concluído** (`1A`, `1B` e `1C`) |
-| **Estágio 2 (`2A`–`2E`)** | Fecha a **Suíte NLE Clássica**: Índice de Sequência pesquisável (`2A` ✅), VU Meter, Borracha de Volume e Auto-Ducking com som idêntico no export, composição de 3+ pistas de vídeo e **Abas de Múltiplas Timelines**. | 🟡 **Em andamento** (`2A` ✅; próximos: `2B`–`2E`) |
+| **Estágio 2 (`2A`–`2E`)** | Fecha a **Suíte NLE Clássica**: Índice de Sequência pesquisável (`2A` ✅), paridade multi-track/viewport/reverso (`2C` ✅), VU Meter, Borracha de Volume e Auto-Ducking com som idêntico no export (`2B`) e **Abas de Múltiplas Timelines** (`2D`). | 🟡 **Em andamento** (`2A` e `2C` ✅; próximos: `2B`, `2D`–`2E`) |
 | **Estágio 3 (`3A`–`3C`)** | Abre o Talho para **5 IAs externas via MCP** sem travar o banco, com a IA editando em uma **Timeline "Clone" isolada**, painel de *Changes*, *Undo* em 1 clique e revisão visual de títulos. | ⏳ **Planejado (Prioridade 2)** |
 | **Estágio 4 (`4A`–`4D`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra e prova final do vídeo (**Proofcut** + *Smart Cut*). | ⏳ **Planejado** |
 | **Estágio 5 (`5A`–`5E`)** | Busca por objetos e barras pretas corrigida, leitura de **claquetes por OCR local**, capítulos automáticos de cena, **5 mapas visuais do acervo**, busca com Gemma 2 int8 e reconhecimento facial real (**ArcFace 512-d**). | ⏳ **Planejado** |
@@ -80,7 +80,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
        Task 20/21 Frente F        para revisar
          │
          ▼
-  (2C) 3+ pistas no Program + Reverso  ──►  (4D) Proofcut (audita MP4 final) + Smart Cut GOP
+  (2C) 3+ pistas no Program + Reverso + Fit/Crop ✅ FEITO (0fbef6a..712f51f) ──► (4D) Proofcut + Smart Cut GOP
 
 [CORRENTE 3] PORTA TRANCADA, BANCO CONFIÁVEL E PORTARIA ÚNICA PARA 5 IAS (MCP)
 ----------------------------------------------------------------------------------------------
@@ -336,9 +336,9 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 📓 **Cuidado de engenharia:** As especificações antigas das Tasks 20 e 21 foram **descartadas** porque criavam som diferente no WebAudio e no FFmpeg; seguir exclusivamente a `Frente F`.
 - 🔎 **Gancho no Índice de Sequência (Onda II / `2B-idx`):** ao concluir áudio medido + rampas, abre o endpoint em lote `POST /api/timeline/index-enrich` (`audio`) com alertas `CLIPPING`, `SALTO LUFS` e `FALA SEM TRAT.` + exportação **Music Cue Sheet (`.csv`)**.
 
-### 2C — Paridade de Viewport & Multi-Track no Player (`⏳ Planejado`)
-- 🎬 **Na Sala de Corte:** **Metáfora:** Alinhar as lentes do projetor para que todas as camadas transparentes empilhadas apareçam de verdade e ninguém desapareça entre pistas. **Na prática:** Corrige o bug grave (**Defeito #8**) em que ter 3 ou mais pistas de vídeo ocupadas faz sumir a pista do meio no monitor Program; resolve o desvio de 1 frame ao rodar um clipe de trás para frente (**Defeito #6**, após você decidir no HTML [`politica-reverso.html`](../docs/planos/explicativos/politica-reverso.html)); consolida `computeContentRect()` e garante encaixe (`fit`) no Crop; e alinha o controle de volume do inspetor que hoje sobe até 200% no slider enquanto o player trava em 100%.
-- ⚙️ **Debaixo do Capô:** Ajustar laço de composição em `player.js:4131-4200` para renderizar todas as trilhas visíveis na ordem correta de Z-index/blend mode e alinhar `player.js:4539` a `modelo.py:172` (ou vice-versa conforme decisão).
+### 2C — Paridade de Viewport & Multi-Track no Player (`✅ Concluído: 0fbef6a..712f51f`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** Alinhar as lentes do projetor para que todas as camadas transparentes empilhadas apareçam de verdade e ninguém desapareça entre pistas. **Entregue:** Corrigido o **Defeito #8** (todas as pistas de vídeo visíveis agora compõem juntas no Program, incluindo ajustes intermediários); fechado o **Defeito #6** seguindo a Opção A (`out - 1` frame, sem vazar o quadro seguinte no reverso); consolidado `computeContentRect()` + paridade do Crop em modo `fit` sobre a imagem visível (não sobre as faixas pretas); e alinhado o slider de volume do inspetor a `0–100%` até o `2B`.
+- ⚙️ **Debaixo do Capô:** Pools expansíveis (`_videoPool`, `_photoPool`, `_mattePool`) + `zIndex` dinâmico em `player.js`/`renderCache.js`; `outSec - (1 / fps) - offsetSec` + enfileiramento de `_pendingSeekTarget` no ramo reverso (bug real descoberto ao capturar 4 prints diretos na interface); `filtros_crop_em_fit` em `geometria.py`/`grafo_video.py`; remoção do `xfail` `REVERSO_UM_QUADRO` (`58 passed, 1 xfailed` em `tests/render_regressao`) e documentação do fluxo de evidência em UI real em `docs/GUIA_TESTES_EVIDENCIA_UI_E_WEBMCP.md`.
 
 ### 2D — Task 25: Múltiplas Timelines em Abas (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** **Metáfora:** Poder abrir várias mesas de corte ao mesmo tempo — uma para a entrevista, outra para o trailer, outra para o corte final — e alternar entre elas com um clique. **Na prática:** Abas no topo da timeline com autosave separado por sequência e espaço livre para a IA abrir timelines paralelas ("clones"). **Por que importa:** Nenhum projeto médio ou grande vive com uma sequência só.
@@ -473,7 +473,7 @@ Nenhuma decisão abaixo trava o trabalho imediato; cada uma ganhou um protótipo
 | **Timeline Clone da IA** *(Diretriz já definida)* | Detalhar UX fina antes de `3B` | [`timeline-clone-ia.html`](../docs/planos/explicativos/timeline-clone-ia.html): Aba/Clone vs A/B Contracampo vs Sobreposição + Undo por turno. |
 | **Curva `"bezier"` vs `"s_curve"`** | Antes da `Frente F` (`2B`) | [`curvas-bezier-vs-s-curve.html`](../docs/planos/explicativos/curvas-bezier-vs-s-curve.html): implementar Bezier real no Python/JS ou padronizar em `s_curve` (Hermite Smoothstep). |
 | **Espaçamento `--space-scale`** | Antes de retomar Tema | [`espacamento-space-scale.html`](../docs/planos/explicativos/espacamento-space-scale.html): expor controle de densidade da UI na Aparência ou manter fixo. |
-| **Política do Reverso (1 frame)** | Estágio `2C` | [`politica-reverso.html`](../docs/planos/explicativos/politica-reverso.html): alinhar Player ao Export (`out - 1` quadro, padrão `modelo.py`) ou o oposto. |
+| **Política do Reverso (1 frame)** | ✅ Resolvida no `2C` (`0fbef6a`/`b4d30b5`) | [`politica-reverso.html`](../docs/planos/explicativos/politica-reverso.html): adotada Opção A — Player alinhado ao Export (`out - 1` quadro). |
 | **Onda Lateral da Biblioteca** | Estágio `2E` (opcional) | Protótipo externo `onda-lateral.html` (20 perguntas) respeitando a barra lateral esquerda sem sobrepor painéis. |
 | **Ponte Banco Local × Banco de Casa (`E1.T9`)** | Estágio `6D` | [`ponte-banco-local-casa.html`](../docs/planos/explicativos/ponte-banco-local-casa.html): `sync.py` corrigido (`1B`) vs dump/merge SQLite direto. |
 
