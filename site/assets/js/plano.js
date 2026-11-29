@@ -266,14 +266,14 @@
         },
         {
             id: "2A", stage: 2, track: "v1", status: "done", statusLabel: "✅ Concluído",
-            meta: "Commit 2cac41f",
+            meta: "Commit 2cac41f · Onda I acb8198",
             origin: "NOVOS_PLANOS_IAS_2026-11.md (§3) · PLANO_INDICE_SEQUENCIA_EVOLUCAO.md",
             title: "Índice de Sequência (Sequence Index)",
             deps: ["1A"], unlocks: ["2D"],
             whyOrder: "Precisa do TIMELINE_STATE do 1A para ler os cortes da sequência ativa em formato de tabela e já ficar pronto para trocar de aba na Task 25.",
             whatBreaks: "Se fosse ligado direto a arrays soltos antes do 1A, mostraria a lista da sequência errada ao abrir múltiplas abas.",
             metaphor: "O índice remissivo vivo de um livro gigante de edição — pesquisável, destacável e sempre apontando a página certa.",
-            practical: "Aba nativa pesquisável com todos os clipes, transições e marcadores: acende mídias offline, flash frames (≤5 quadros), trilhas mutadas/ocultas, clipes desativados e dessincronia A/V; filtra por pista, cor ou alertas; salta a agulha em 1 clique, segue a reprodução e exporta CSV.",
+            practical: "Aba nativa pesquisável com todos os clipes, transições e marcadores: acende mídias offline, flash frames (≤5 quadros), trilhas mutadas/ocultas, clipes desativados e dessincronia A/V; filtra por pista, cor ou alertas; salta a agulha em 1 clique, segue a reprodução e exporta CSV. Com a Onda I (2A.2) também acusa micro-gaps, cortes inúteis (through edits), trechos duplicados, FPS/resolução divergentes e mídia fora do projeto; seleciona várias linhas (Ctrl/Shift) e aplica cor, desativar, unir, fechar gaps ou remover em lote com 1 único Ctrl+Z; cria marcadores To-Do (T salta, Espaço conclui), revisa títulos pelas setas e soma a duração do que está filtrado.",
             importance: "Transforma a revisão técnica antes de renderizar num trabalho de segundos em vez de ficar dando zoom por dezenas de minutos.",
             diagram: [
                 { t: "TIMELINE_STATE", s: "leitura pura via fachada 1A", c: "cyan" },
@@ -292,7 +292,7 @@
                 ],
             },
             files: ["src/ui/js/sequenceIndex.js", "src/ui/js/tabPanels.js", "src/ui/js/dockModel.js", "src/ui/styles.css", "tests/autoteste_sequence_index.mjs"],
-            journey: "Entregue com leitor puro sobre TIMELINE_STATE, container query (@container seq-index), suporte a janela destacada (pop-out), modo Seguir agulha e cobertura completa por autoteste_sequence_index.mjs. Evolução futura já mapeada em 5 ondas (Onda I / 2A.2 até Onda V / 5E-idx) acopladas aos Estágios 2B–5E em PLANO_INDICE_SEQUENCIA_EVOLUCAO.md.",
+            journey: "Entregue com leitor puro sobre TIMELINE_STATE, container query (@container seq-index), suporte a janela destacada (pop-out), modo Seguir agulha e cobertura completa por autoteste_sequence_index.mjs. Evolução futura já mapeada em 5 ondas (Onda I / 2A.2 até Onda V / 5E-idx) acopladas aos Estágios 2B–5E em PLANO_INDICE_SEQUENCIA_EVOLUCAO.md. Onda I (2A.2) entregue em acb8198 (branch feat/2a2-indice-onda1, aguardando merge na main e revisão cruzada): testada no app real com 11 clipes do Making of Monstro (7 passos, prints e estado.json), o que revelou e corrigiu 4 bugs de interface que os autotestes não pegavam (Espaço no To-Do, nome espremido, popover de Colunas cortado e CSV cortado no painel estreito).",
         },
         {
             id: "2B", stage: 2, track: "v2", status: "plan", statusLabel: "⏳ Planejado (Prioridade 1)",
