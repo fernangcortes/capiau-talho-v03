@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -82,12 +83,8 @@ def test_03_velocidade_reverso_freeze_export(tmp_path: Path) -> None:
     assert ids_obtidos == ids_esp
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="REVERSO_UM_QUADRO: player.js usa out - offset enquanto export usa reverse (Estágio 2C)",
-)
 def test_03_reverso_paridade_formula_player(tmp_path: Path) -> None:
-    """Documenta divergência de 1 quadro entre formula='player' e o reverse do FFmpeg."""
+    """Fórmula do player (`out - 1/fps - offset`) bate exatamente com o `reverse` do FFmpeg (0 quadros de divergência)."""
     cenario = referencias.carregar_cenario("03_velocidade_reverso_freeze")
     res = ajudantes.renderizar_cenario(cenario, tmp_path, modo="intermediario")
     quadros = ajudantes.extrair_quadros(res["caminho"])
@@ -476,6 +473,104 @@ def test_11_geometria_escala_translacao_rotacoes_e_crop(tmp_path: Path) -> None:
     assert int(q_crop[:, :55].max()) <= 2
     assert int(q_crop[:, 265:].max()) <= 2
     assert int(q_crop[85:95, 155:165].mean()) > 100
+
+
+def test_11_crop_em_fit_midia_vertical(tmp_path: Path) -> None:
+    """Crop em modo `fit` sobre mídia vertical 90x180 em 320x180 recorta a imagem visível."""
+    video_vert = tmp_path / "vertical_90x180.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xDC28DC:s=90x180:r=24:d=0.5",
+            "-vf",
+            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "10",
+            "-pix_fmt",
+            "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
+            "-threads",
+            "1",
+            str(video_vert),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    cenario_base = {
+        "schema": 1,
+        "id": "crop_em_fit_vertical",
+        "fps": 24,
+        "resolucao": [320, 180],
+        "fontes": {"1": str(video_vert)},
+        "sequencia": {
+            "version": 2,
+            "fps": 24,
+            "width": 320,
+            "height": 180,
+            "tracks": [{"id": "V1", "kind": "video", "order": 0}],
+            "clips": [
+                {
+                    "id": "v_fit",
+                    "type": "video",
+                    "track": "V1",
+                    "timeline_start": 0.0,
+                    "in": 0.0,
+                    "out": 0.5,
+                    "video_id": 1,
+                    "effects": [{"type": "fit", "mode": "fit"}],
+                }
+            ],
+        },
+        "pedido": {"kind": "master", "overrides": {"mute_audio": True}},
+    }
+
+    res_sem = ajudantes.renderizar_cenario(
+        cenario_base, tmp_path / "sem_crop", modo="intermediario"
+    )
+    q_sem = ajudantes.extrair_quadros(res_sem["caminho"], indices=[0])[0]
+
+    # Sem crop: 90x180 centralizado em 320x180 -> x in [115, 205), pillarbox preto fora
+    assert int(q_sem[:, :113].max()) <= 4
+    assert int(q_sem[:, 207:].max()) <= 4
+    assert np.allclose(
+        q_sem[20:160, 118:202].mean(axis=(0, 1)), (220, 40, 220), atol=12.0
+    )
+
+    res_com = ajudantes.renderizar_cenario(
+        cenario_base,
+        tmp_path / "com_crop",
+        modo="intermediario",
+        mutar_sequencia=lambda s: s["clips"][0]["effects"].append(
+            {"type": "crop", "left": 20.0, "right": 10.0, "top": 0.0, "bottom": 0.0}
+        ),
+    )
+    q_com = ajudantes.extrair_quadros(res_com["caminho"], indices=[0])[0]
+
+    # Com crop left=20%, right=10%: 18px cortados à esquerda [115,133) e 9px à direita [196,205)
+    assert int(q_com[:, :131].max()) <= 4
+    assert int(q_com[:, 198:].max()) <= 4
+    assert np.allclose(
+        q_com[20:160, 136:193].mean(axis=(0, 1)), (220, 40, 220), atol=12.0
+    )
 
 
 def _distancia_marcadores_topo(quadro_rgb: np.ndarray) -> float:

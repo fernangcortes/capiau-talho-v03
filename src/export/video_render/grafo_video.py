@@ -386,6 +386,15 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
     # Sem bloco o padrao NLE e "fit" (contain), igual ao player atualizado.
     bloco_fit = clipe.efeito("fit", incluir_bypass=True) if escopo.efeito_ligado("fit") else None
     modo_fit = str((bloco_fit or {}).get("mode") or "fit")
+    crop_ativo_em_fit = (
+        modo_fit.strip().lower() == "fit"
+        and bloco_crop is not None
+        and not clipe.e_color_matte
+        and any(
+            abs(_num(bloco_crop, k, 0.0)) > 1e-9
+            for k in ("top", "right", "bottom", "left")
+        )
+    )
 
     linear: List[str] = []
     declaracoes: List[str] = []
@@ -412,7 +421,7 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
         if tpad_stop_s > _EPS_TEMPO:
             linear.append(f"tpad=stop_mode=clone:stop_duration={_n(tpad_stop_s)}")
     linear.append("format=rgba")
-    linear.extend(geometria.filtro_fit(modo_fit, w, h))
+    linear.extend(geometria.filtro_fit(modo_fit, w, h, aplicar_pad=not crop_ativo_em_fit))
     linear.extend(cor.cadeia_cor(bloco_cor))
 
     # ---- alfa -------------------------------------------------------------
@@ -441,10 +450,16 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
 
     # ---- crop ANTES do transform (ordem CSS 4 -> 5) -----------------------
     if bloco_crop:
-        linear.extend(geometria.filtros_crop(
-            _num(bloco_crop, "top", 0.0), _num(bloco_crop, "right", 0.0),
-            _num(bloco_crop, "bottom", 0.0), _num(bloco_crop, "left", 0.0), w, h,
-        ))
+        if crop_ativo_em_fit:
+            linear.extend(geometria.filtros_crop_em_fit(
+                _num(bloco_crop, "top", 0.0), _num(bloco_crop, "right", 0.0),
+                _num(bloco_crop, "bottom", 0.0), _num(bloco_crop, "left", 0.0), w, h,
+            ))
+        else:
+            linear.extend(geometria.filtros_crop(
+                _num(bloco_crop, "top", 0.0), _num(bloco_crop, "right", 0.0),
+                _num(bloco_crop, "bottom", 0.0), _num(bloco_crop, "left", 0.0), w, h,
+            ))
 
     # ---- transform / ken burns -------------------------------------------
     offset: Tuple[float, float] = (0.0, 0.0)

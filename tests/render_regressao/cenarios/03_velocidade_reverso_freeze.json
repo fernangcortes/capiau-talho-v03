@@ -20,7 +20,5 @@
     ]
   },
   "pedido": {"kind": "master", "faixa": null, "overrides": {"mute_audio": true}},
-  "conhecidas": [
-    {"codigo": "REVERSO_UM_QUADRO", "motivo": "Fórmula do player (player.js:4540) usa out - offset enquanto export começa em out - 1 (decisão no Estágio 2C)", "xfail": ["reverse_formula_player"]}
-  ]
+  "conhecidas": []
 }
