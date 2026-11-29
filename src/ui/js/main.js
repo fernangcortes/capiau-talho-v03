@@ -3105,12 +3105,10 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     const btnLeft = document.querySelector(`.sidebar-left .tab-btn[data-tab="${savedLeftTab}"]`);
     if (btnLeft && btnLeft.style.display !== "none") btnLeft.click();
-    const savedRightTab = localStorage.getItem("active-right-tab");
-    if (savedRightTab) {
-        const btn = document.querySelector(`#right-tabs .tab-btn[data-right-tab="${savedRightTab}"]`);
-        if (btn && btn.style.display !== "none") btn.click();
-    }
 
+    // O ouvinte de troca de aba precisa existir ANTES de restaurar a aba salva:
+    // o clique de restauração emite "rightTabChanged", e sem ouvinte o botão ficava
+    // ativo enquanto o container certo continuava oculto (mostrando a Transcrição).
     STATE.on("rightTabChanged", (tab) => {
         // Aba destacada numa janela (F5a): não mexe na faixa, só traz a janela para frente.
         if (rightContainers[tab]?.dataset.dockOut) {
@@ -3143,6 +3141,12 @@ window.addEventListener("DOMContentLoaded", () => {
             }
         });
     });
+
+    const savedRightTab = localStorage.getItem("active-right-tab");
+    if (savedRightTab) {
+        const btn = document.querySelector(`#right-tabs .tab-btn[data-right-tab="${savedRightTab}"]`);
+        if (btn && btn.style.display !== "none") btn.click();
+    }
 
     // Ocultar ou mostrar botão de visão baseado no tipo do vídeo ativo
     STATE.on("activeVideoChanged", (video) => {
