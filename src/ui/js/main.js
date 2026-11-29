@@ -27,6 +27,7 @@ import { carregarFontesDoProjeto } from "./fontManager.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { showPromptDialog, showConfirmModal } from "./dialogs.js";
 import { initSequenceIndex } from "./sequenceIndex.js";
+import { initWebMCP } from "./webmcp.js";
 
 // Função para destacar os termos da busca com <mark>
 function highlightTerms(text, query) {
@@ -1909,6 +1910,7 @@ window.addEventListener("DOMContentLoaded", () => {
     window.TITLES_TAB = TITLES_TAB;
     TITLES_TAB.init();
     initSequenceIndex();
+    initWebMCP();
 
     const btnToolAddText = document.getElementById("btn-tool-add-text");
     if (btnToolAddText) {

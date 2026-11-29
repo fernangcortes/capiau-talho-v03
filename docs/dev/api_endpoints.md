@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 193 rotas em 9 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 200 rotas em 10 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -492,6 +492,18 @@ Total: 193 rotas em 9 grupos. A documentação interativa completa (parâmetros 
 | GET | `/api/faces/project/{project_id}/unlabeled-faces` | Retorna rostos nao rotulados (ou placeholders) para desambiguacao rapida, ordenados cronologicamente. |
 | GET | `/api/faces/video/{video_id}/faces` | Retorna rostos do video com compatibilidade, excluindo detecções descartadas. |
 | POST | `/api/faces/video/{video_id}/frame/detect` | Executa deteccao facial Tier 0 em um frame de video. |
+
+### MCP & Tool Registry
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| POST | `/api/mcp/ui-ack` | Recebe confirmação de execução enviada pela aba do navegador após um evento mcp_command. |
+| GET | `/api/mcp/ui-events` | Stream SSE de comandos MCP ao vivo para a aba aberta do editor. |
+| GET | `/api/mcp/ui-status` | Retorna quantas abas do editor estão conectadas ao barramento SSE ao vivo. |
+| GET | `/api/tools/schemas` | Retorna os schemas JSON canônicos das ferramentas MCP e WebMCP para clientes locais. |
+| GET | `/mcp` | Abre stream SSE de escuta do protocolo Streamable HTTP MCP quando Accept inclui text/event-stream. |
+| POST | `/mcp` | Recebe requisições e notificações JSON-RPC 2.0 via Streamable HTTP MCP. |
+| DELETE | `/mcp` | Encerra explicitamente uma sessão MCP ativa via Mcp-Session-Id. |
 
 ### Media & Ingestion
 

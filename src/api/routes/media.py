@@ -47,17 +47,31 @@ from src.services.settings_service import SettingsService
 from src.nlp.prompt_registry import AUDIO_CATEGORIES, TRIAGE_CATEGORIES, normalizar_categoria
 from src.services.vision_batch import run_vision_batch
 from src.search.semantic import SemanticSearch
+from src.services.audio_render_cache import (
+    ANALISE_AUDIO_CACHE_TETO_BYTES,
+    PREVIA_AUDIO_S,
+    RE_HASH_CADEIA_AUDIO,
+    audio_cache_gravar as _audio_cache_gravar,
+    audio_cache_obter as _audio_cache_obter,
+    audio_tratado_dir,
+    corrigir_ready_sem_arquivo as _corrigir_ready_sem_arquivo,
+    diag_antes_do_cache as _diag_antes_do_cache,
+    fonte_disponivel as _fonte_disponivel,
+    garantir_envelope_momentos as _garantir_envelope_momentos,
+    hash_analise_audio as _hash_analise_audio,
+    json_seguro_para_resposta as _json_seguro_para_resposta,
+    limiares_audio as _limiares_audio,
+    parse_analysis_render as _parse_analysis_render,
+    ref_audio_tratado as _ref_audio_tratado,
+    render_cache_gravar as _render_cache_gravar,
+    render_cache_obter as _render_cache_obter,
+    tarefa_render_audio as _tarefa_render_audio,
+    task_key_render as _task_key_render,
+    wav_do_render as _wav_do_render,
+)
 
 router = APIRouter(tags=["Media & Ingestion"])
-
-
-# Teto de tamanho do analysis_json gravado no cache (audio_render.analysis_json).
-# Medido: 600 baldes de envelope + 200 momentos somam ~62 kB (o diag antigo tinha
-# ~120 bytes); 256 kB da ~4x de folga sobre esse pior caso e continua trivial para
-# o SQLite e para a resposta HTTP. Acima disso o diagnostico veio anomalo (dados
-# crescidos, versao futura com mais baldes): responde normal, mas NAO cacheia,
-# para nao engolir uma linha gigante que todo hit teria de carregar.
-ANALISE_AUDIO_CACHE_TETO_BYTES = 262144
+AUDIO_TRATADO_DIR = audio_tratado_dir()
 
 # Lado maior da miniatura de foto servida para os cards da biblioteca.
 PHOTO_THUMB_MAX_PX = 320
@@ -1886,107 +1900,7 @@ def cancel_all_analyses(project_id: Optional[int] = None):
     return {"status": "success", "count": len(cancelled_ids), "ids": cancelled_ids}
 
 
-# -- ETAPA 1 do plano de audio: pre-analise (plano de ajustes de áudio, não versionado, secao 5)
-
-def _hash_analise_audio(video_id: int, in_s: Optional[float], out_s: Optional[float]) -> str:
-    """chain_hash fixo do contrato C2 para a pre-analise pura (ETAPA 1 ainda
-    nao renderiza nada; da Etapa 3 em diante a cadeia entra no hash)."""
-    base = f"analysis|{video_id}|{in_s}|{out_s}"
-    return hashlib.sha256(base.encode("utf-8")).hexdigest()
-
-
-def _json_seguro_para_resposta(valor):
-    """Copia dicts/listas/tuplas trocando float nao-finito por None.
-
-    O ffmpeg pode reportar piso de ruido -inf e o JSON nao tem infinito: o
-    JSONResponse padrao serializa com allow_nan=False e estouraria erro 500.
-    A partir da rodada 2 as series envelope/momentos (listas de dicts dentro de
-    diag) passam pelo mesmo caminho: a recursao ja cobre listas aninhadas, e
-    tupla e tratada como lista por defensibilidade.
-    O cache em audio_render.analysis_json guarda o valor real (json.dumps/
-    json.loads do Python round-tripam -inf), so a resposta HTTP e sanitizada."""
-    if isinstance(valor, float):
-        return valor if math.isfinite(valor) else None
-    if isinstance(valor, dict):
-        return {chave: _json_seguro_para_resposta(v) for chave, v in valor.items()}
-    if isinstance(valor, (list, tuple)):
-        return [_json_seguro_para_resposta(v) for v in valor]
-    return valor
-
-
-def _garantir_envelope_momentos(diag: dict) -> dict:
-    """Garante envelope/momentos como listas em um diag vindo do cache antigo.
-
-    Linhas gravadas antes dessas chaves existirem (rodada 1) nao tem as series;
-    um hit de cache velho devolve listas vazias em vez de quebrar a UI ou forcar
-    reanalise. Se vierem como lista (modulo novo), passa intocado."""
-    if not isinstance(diag.get("envelope"), list):
-        diag["envelope"] = []
-    if not isinstance(diag.get("momentos"), list):
-        diag["momentos"] = []
-    return diag
-
-
-def _limiares_audio(project_id: Optional[int]) -> Optional[dict]:
-    """Limiares de avaliacao vindos das configuracoes audio.analise.* (contrato C4).
-    Chave ainda ausente do registro (migracao pendente) fica de fora e o avaliar
-    aplica o proprio default da secao 7 do plano; outros erros sobem normais."""
-    S = SettingsService.get_settings(project_id)
-    limiares = {}
-    for nome in ("alvo_lufs", "teto_dbtp", "clip_pct_grave", "piso_ruido_alto",
-                 "piso_ruido_medio", "lra_esmagado", "lra_amplo", "correlacao_estereo"):
-        try:
-            limiares[nome] = S.get(f"audio.analise.{nome}")
-        except KeyError:
-            continue  # chave ainda nao registrada neste banco; default cobre
-    return limiares or None
-
-
-def _audio_cache_obter(conn: sqlite3.Connection, video_id: int, chain_hash: str):
-    """Le a linha de cache na tabela audio_render (contrato C2).
-
-    A tabela pode ainda nao existir no banco (a migracao roda fora da rota):
-    ausencia de tabela = cache vazio, a analise segue. Outro erro de sqlite
-    sobe; nada engolido em silencio."""
-    try:
-        return conn.execute(
-            "SELECT analysis_json FROM audio_render WHERE video_id = ? AND chain_hash = ?",
-            (video_id, chain_hash),
-        ).fetchone()
-    except sqlite3.OperationalError as err:
-        if "no such table" in str(err).lower():
-            return None
-        raise
-
-
-def _fonte_disponivel(video: dict, video_id: int) -> Optional[str]:
-    """Origem acessivel agora, na preferencia da rota: 'original' | 'proxy' | None.
-
-    O bruto vive num HD externo que pode estar desligado; o proxy e local."""
-    if Path(video["filepath"]).exists():
-        return "original"
-    if (CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4").exists():
-        return "proxy"
-    return None
-
-
-def _audio_cache_gravar(conn: sqlite3.Connection, video_id: int, in_s: Optional[float],
-                        out_s: Optional[float], chain_hash: str, analysis_json: str) -> None:
-    """Grava o diagnostico como linha 'ready' na audio_render (contrato C2)."""
-    try:
-        conn.execute(
-            "INSERT OR REPLACE INTO audio_render "
-            "(video_id, in_s, out_s, chain_hash, chain_json, status, analysis_json) "
-            "VALUES (?, ?, ?, ?, '[]', 'ready', ?)",
-            (video_id, in_s, out_s, chain_hash, analysis_json),
-        )
-        conn.commit()
-    except sqlite3.OperationalError as err:
-        if "no such table" in str(err).lower():
-            print(f"[AudioAnalysis] Tabela audio_render ainda nao existe no banco; "
-                  f"analise do video {video_id} concluiu sem cache.")
-            return
-        raise
+# -- ETAPA 1 do plano de audio: pre-analise (helpers em src/services/audio_render_cache.py)
 
 
 @router.get("/api/video/{video_id}/audio/analysis")
@@ -2112,25 +2026,7 @@ def get_video_audio_analysis(
     }
 
 
-# -- ETAPA 3 do plano de audio: cadeia ffmpeg RENDERIZADA (contrato F2) --------
-# Tipo B do plano (plano de ajustes de áudio, não versionado, secoes 3 e 6): tratamento que
-# GERA ARQUIVO. O original nunca e tocado -- o clipe guarda um ponteiro
-# {"type":"audio_render","ref":...}, e o WAV tratado vive em
-# data/audio_tratado/<video_id>/<chain_hash>.wav. Os renders usam chain_hash do
-# contrato F1 ("render|..."), que nunca colide com o hash "analysis|..." da
-# pre-analise da ETAPA 1 acima -- mesma tabela, espacos de cache separados.
-
-RE_HASH_CADEIA_AUDIO = re.compile(r"^[0-9a-f]{64}$")
-
-AUDIO_TRATADO_DIR = CONFIG.BASE_DIR / "data" / "audio_tratado"
-
-# Duracao da previa sincrona ("Prever 15 s" do plano, secao 6).
-PREVIA_AUDIO_S = 15.0
-
-
-def _ref_audio_tratado(video_id: int, chain_hash: str) -> str:
-    """Caminho RELATIVO ao BASE_DIR no formato do contrato F3 (clip.effects.ref)."""
-    return f"data/audio_tratado/{video_id}/{chain_hash}.wav"
+# -- ETAPA 3 do plano de audio: helpers em src/services/audio_render_cache.py --
 
 
 def _exige_hash_valido(chain_hash: str) -> None:
@@ -2141,132 +2037,6 @@ def _exige_hash_valido(chain_hash: str) -> None:
             detail=("chain_hash inválido: esperado sha256 hexdigest de 64 caracteres "
                     "[0-9a-f]."),
         )
-
-
-def _wav_do_render(video_id: int, chain_hash: str) -> Path:
-    """Caminho ABSOLUTO do WAV derivado, com a guarda 2 de travessia.
-
-    O hash ja passou pelo regex antes de chegar aqui; a checagem de contencao em
-    data/audio_tratado fica como segunda barreira (defesa em profundidade) porque
-    custa nada e o erro desse tipo e leitura de arquivo arbitrario."""
-    if not RE_HASH_CADEIA_AUDIO.fullmatch(str(chain_hash)):
-        raise ValueError(f"chain_hash invalido: {chain_hash!r}")
-    base = AUDIO_TRATADO_DIR.resolve()
-    candidato = (base / str(video_id) / f"{chain_hash}.wav").resolve()
-    if not candidato.is_relative_to(base):
-        raise ValueError("caminho fora de data/audio_tratado")
-    return candidato
-
-
-def _task_key_render(video_id: int, chain_hash: str) -> str:
-    """Chave do progresso na tela de Tarefas (TaskManager) para um render."""
-    return f"audio-render-{video_id}-{chain_hash[:12]}"
-
-
-def _sem_tabela_audio_render(err: sqlite3.OperationalError) -> bool:
-    return "no such table" in str(err).lower()
-
-
-def _render_cache_obter(conn: sqlite3.Connection, video_id: int, chain_hash: str):
-    """Le a linha de render na audio_render; tabela ausente = cache vazio
-    (mesma tolerancia da _audio_cache_obter da pre-analise). Outro erro sobe."""
-    try:
-        return conn.execute(
-            "SELECT * FROM audio_render WHERE video_id = ? AND chain_hash = ?",
-            (video_id, chain_hash),
-        ).fetchone()
-    except sqlite3.OperationalError as err:
-        if _sem_tabela_audio_render(err):
-            return None
-        raise
-
-
-def _render_cache_gravar(conn: sqlite3.Connection, video_id: int, in_s: Optional[float],
-                         out_s: Optional[float], chain_hash: str, cadeia: list,
-                         path_ref: str, status: str,
-                         analysis_json: Optional[str] = None) -> None:
-    """Upsert da linha de render. O indice unico (video_id, chain_hash) garante
-    uma linha por intencao: reaplicar a mesma cadeia ATUALIZA a linha em vez de
-    duplicar ou mentir sobre o estado anterior."""
-    try:
-        conn.execute(
-            "INSERT INTO audio_render "
-            "(video_id, in_s, out_s, chain_hash, chain_json, path, status, analysis_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(video_id, chain_hash) DO UPDATE SET "
-            "in_s=excluded.in_s, out_s=excluded.out_s, chain_json=excluded.chain_json, "
-            "path=excluded.path, status=excluded.status, analysis_json=excluded.analysis_json, "
-            "created_at=CURRENT_TIMESTAMP",
-            (video_id, in_s, out_s, chain_hash, json.dumps(list(cadeia)),
-             path_ref, status, analysis_json),
-        )
-        conn.commit()
-    except sqlite3.OperationalError as err:
-        if _sem_tabela_audio_render(err):
-            print(f"[AudioRender] Tabela audio_render ainda nao existe; render do "
-                  f"video {video_id} segue sem cache persistente.")
-            return
-        raise
-
-
-def _corrigir_ready_sem_arquivo(conn: sqlite3.Connection, video_id: int, chain_hash: str) -> None:
-    """Linha dizia ready mas o WAV sumiu do disco: corrige o estado para failed
-    em vez de mentir. O cliente reaplica o POST e a linha volta a renderizar."""
-    msg = "Arquivo derivado ausente no disco; estado 'ready' corrigido para 'failed'. Aplique a cadeia novamente."
-    try:
-        conn.execute(
-            "UPDATE audio_render SET status = 'failed', analysis_json = ? "
-            "WHERE video_id = ? AND chain_hash = ?",
-            (json.dumps({"antes": None, "depois": None, "erro": msg}), video_id, chain_hash),
-        )
-        conn.commit()
-    except sqlite3.OperationalError as err:
-        if _sem_tabela_audio_render(err):
-            return
-        raise
-    print(f"[AudioRender] Video {video_id}: WAV do hash {chain_hash[:12]} sumiu; "
-          f"linha corrigida para failed.")
-
-
-def _parse_analysis_render(linha):
-    """(antes, depois, erro) vindos do analysis_json de uma linha de render.
-
-    Formato gravado nesta etapa: {"antes": diag|None, "depois": diag|None,
-    "erro": str|None, "render": {...}}. JSON corrompido estoura ValueError --
-    a rota converte para 500, mesmo trato do cache da pre-analise."""
-    bruto = linha["analysis_json"]
-    if not bruto:
-        return None, None, None
-    dados = json.loads(bruto)
-    if not isinstance(dados, dict):
-        raise ValueError("analysis_json de render nao e um objeto JSON")
-    if not ({"antes", "depois", "erro"} & set(dados)):
-        return None, dados, None  # diag puro (legado): trata como 'depois'
-    return dados.get("antes"), dados.get("depois"), dados.get("erro")
-
-
-def _diag_antes_do_cache(conn: sqlite3.Connection, video_id: int,
-                         in_s: float, out_s: Optional[float]):
-    """Reaproveita a pre-analise da ETAPA 1 como 'analise_antes' do render.
-
-    Procura a linha de analise do MESMO intervalo; as variantes com None
-    (quando a rota de analise foi chamada sem 'in'/'out') entram na busca
-    porque 0/fim-do-arquivo e o mesmo intervalo com outro spelling de hash.
-    Sem hit devolve None -- a UI mostra so a analise de depois."""
-    candidatos = [(in_s, out_s)]
-    if in_s == 0.0:
-        candidatos.append((None, out_s))
-        candidatos.append((None, None))
-    for ini, fim in candidatos:
-        linha = _audio_cache_obter(conn, video_id, _hash_analise_audio(video_id, ini, fim))
-        if linha and linha["analysis_json"]:
-            try:
-                diag = json.loads(linha["analysis_json"])
-            except ValueError:
-                continue  # cache de analise corrompido nao bloqueia o render
-            if isinstance(diag, dict):
-                return diag
-    return None
 
 
 def _resolver_cadeia(audio_chain_mod, payload) -> list:
@@ -2638,83 +2408,6 @@ def _render_previa_sincrona(conn: sqlite3.Connection, audio_chain_mod, video_id:
                          path_ref, "ready", json.dumps(analysis))
     return {"ok": True, "video_id": video_id, "chain_hash": chain_hash,
             "status": "ready", "path": path_ref, "cached": False}
-
-
-def _tarefa_render_audio(video_id: int, src_path: Path, in_s: float, out_s: float,
-                         cadeia: list, chain_hash: str, task_key: str) -> None:
-    """Render completo em segundo plano, no padrao de tarefa da casa
-    (TASK_MANAGER.executor.submit, como os proxies e miniaturas).
-
-    Por que nao worker em processo separado: o peso aqui e o FFmpeg, que ja e um
-    SUBPROCESSO propio (~90x tempo real) -- o Python do servidor nao consome o
-    GIL durante o render. O sufoco medido em 15/07 (cabecalho de worker_vision.py)
-    era processamento Python no request; submit na executor + progresso na tela
-    de Tarefas reproduz o padrao dos proxies sem criar uma nova infraestrutura.
-    """
-    from src.media.audio_chain import renderizar        # contrato F1, import local
-    from src.media.audio_analysis import analisar_intervalo
-
-    def _progresso(valor) -> None:
-        """Adaptador do callback do F1 para a tela de Tarefas; aceita 0-1 ou 0-100."""
-        try:
-            fracao = float(valor)
-        except (TypeError, ValueError):
-            return
-        if fracao > 1.0:
-            fracao /= 100.0
-        fracao = min(max(fracao, 0.0), 1.0)
-        TASK_MANAGER.update_progress(task_key, fracao * 100.0, "running", "audio")
-
-    path_ref = _ref_audio_tratado(video_id, chain_hash)
-    TASK_MANAGER.update_progress(
-        task_key, 0.0, "running", "audio", label=f"Audio tratado (video {video_id})",
-        log_message=f"Render de audio iniciado: {len(cadeia)} passo(s), {max(out_s - in_s, 0.0):.0f}s de janela.")
-
-    try:
-        dest = _wav_do_render(video_id, chain_hash)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        resultado = renderizar(src_path, dest, in_s, out_s, cadeia, progresso=_progresso)
-    except Exception as err:
-        # Deliberado: excecao que escapasse morreria calada dentro da thread e a
-        # linha ficaria 'running' para sempre -- mentir sobre o estado e pior.
-        # O erro NAO e engolido: vai para o banco, para a tela de Tarefas e para o log.
-        import traceback
-        print(f"[AudioRender] Video {video_id}: render falhou: {err}")
-        traceback.print_exc()
-        with get_db() as conn_err:
-            _render_cache_gravar(conn_err, video_id, in_s, out_s, chain_hash, cadeia,
-                                 path_ref, "failed",
-                                 json.dumps({"antes": None, "depois": None, "erro": str(err)}))
-        TASK_MANAGER.update_progress(task_key, 100.0, "failed", "audio",
-                                     log_message=f"Falha no render de audio: {err}")
-        return
-
-    if not resultado.get("ok"):
-        erro = resultado.get("erro") or "ffmpeg terminou sem sucesso e sem mensagem."
-        print(f"[AudioRender] Video {video_id}: {erro}")
-        with get_db() as conn_err:
-            _render_cache_gravar(conn_err, video_id, in_s, out_s, chain_hash, cadeia,
-                                 path_ref, "failed",
-                                 json.dumps({"antes": None, "depois": None, "erro": erro}))
-        TASK_MANAGER.update_progress(task_key, 100.0, "failed", "audio",
-                                     log_message=f"Falha no render de audio: {erro}")
-        return
-
-    diag_depois = analisar_intervalo(dest)  # analise de DEPOIS roda sobre o WAV
-    with get_db() as conn_ok:
-        analysis = {
-            "antes": _diag_antes_do_cache(conn_ok, video_id, in_s, out_s),
-            "depois": diag_depois if diag_depois.get("ok") else None,
-            "render": {"duracao_render_s": resultado.get("duracao_render_s"),
-                       "medidas_loudnorm": resultado.get("medidas_loudnorm")},
-        }
-        if not diag_depois.get("ok"):
-            analysis["aviso_analise"] = diag_depois.get("erro")
-        _render_cache_gravar(conn_ok, video_id, in_s, out_s, chain_hash, cadeia,
-                             path_ref, "ready", json.dumps(analysis))
-    TASK_MANAGER.update_progress(
-        task_key, 100.0, "finished", "audio",
-        log_message=f"WAV tratado pronto: {path_ref}")
 
 
 # -- ETAPA 4 na rota: cadeias com o passo de IA vao para o worker ---------------

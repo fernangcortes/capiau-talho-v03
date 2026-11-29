@@ -1,0 +1,13 @@
+mcp_servers:
+  capiau-talho:
+    enabled: true
+    transport: stdio
+    command: "python"
+    args:
+      - "-m"
+      - "src.mcp.stdio_bridge"
+    cwd: "<CAPIAU_REPO_ROOT>"
+    env:
+      PYTHONPATH: "<CAPIAU_REPO_ROOT>"
+      CAPIAU_MCP_URL: "http://127.0.0.1:8000/mcp"
+      CAPIAU_MCP_PROFILE: "full"

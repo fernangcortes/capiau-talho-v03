@@ -1,0 +1,1270 @@
+"""Implementações compartilhadas das ferramentas do CapIAu-Talho (Chat, MCP e REST).
+
+Todas as operações de mutação em timeline operam exclusivamente sobre uma
+`TimelineShadowCopy` em memória e retornam auditoria do gatekeeper — nunca
+gravam alterações definitivas na sequência real sem confirmação humana.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from src.config import CONFIG
+from src.db.connection import get_db
+from src.db.repositories.projects import ProjectRepository
+from src.media import audio_analysis, audio_chain
+from src.services import audio_render_cache
+from src.services.rag import RAGService
+from src.services.settings_service import SettingsService
+from src.services.timeline_ai import TimelineAIService
+
+AGENTE_ANALISE_TETO_S_PADRAO = 300.0
+FFMPEG_VEZES_TEMPO_REAL_MIN = 31.0
+FFMPEG_VEZES_TEMPO_REAL_MAX = 44.0
+DENOISE_IA_VEZES_TEMPO_REAL = 0.7
+AGENTE_MOMENTOS_EXEMPLO_MAX = 5
+
+
+def _duracao_legivel(segundos: float) -> str:
+    segundos = max(0.0, float(segundos))
+    if segundos < 120.0:
+        return f"{segundos:.0f} s"
+    return f"{segundos / 60.0:.1f}".replace(".", ",") + " min"
+
+
+AGENTE_TEXTO_PRESETS = {
+    "so_entrega": (
+        "preset 'so_entrega': ajusta o volume medio para o alvo da casa "
+        "(-16 LUFS, o quanto o som fica alto na media) e segura o pico em "
+        "-1,5 dBTP com limitador, sem mexer no timbre."
+    ),
+    "resgate_estourado": (
+        "preset 'resgate_estourado': repara o clipping (amostras cortadas no "
+        "topo da onda), tira ruido por FFT e entrega no alvo de volume com "
+        "limitador. E o caso da entrevista estourada."
+    ),
+    "ambiencia_preservada": (
+        "preset 'ambiencia_preservada': denoise leve de 6 dB (para nao matar o "
+        "som do lugar) e ajuste de volume; SEM compressor de fala e SEM "
+        "limitador. Para plano de rua/feira."
+    ),
+    "previa_rapida": (
+        "preset 'previa_rapida': so o ajuste de volume (loudnorm em 2 passes); "
+        "serve para ouvir rapidamente como fica a entrega."
+    ),
+}
+
+
+@dataclass
+class ToolExecutionContext:
+    """Contexto compartilhado entre chamadas vindas do Chat interno, MCP ou REST."""
+
+    project_id: int = 1
+    timeline_id: Optional[int] = None
+    shadow_timeline: Optional[Any] = None
+    fps: float = 24.0
+    source: str = "mcp"
+    accumulated_ops: List[Dict[str, Any]] = field(default_factory=list)
+    bulk_operations: List[Dict[str, Any]] = field(default_factory=list)
+    rough_cut_markers: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def _load_shadow_timeline(ctx: ToolExecutionContext):
+    """Garante uma `TimelineShadowCopy` carregada em memória sem mutar o banco."""
+    if ctx.shadow_timeline is not None:
+        return ctx.shadow_timeline
+
+    from src.services.chat_agent import TimelineShadowCopy
+
+    clips: List[Dict[str, Any]] = []
+    tracks: List[Dict[str, Any]] = copy.deepcopy(ProjectRepository.DEFAULT_TRACKS)
+    fps = float(ctx.fps or 24.0)
+
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if ctx.timeline_id is not None:
+                cursor.execute(
+                    "SELECT sequence_json FROM timeline WHERE id = ?",
+                    (int(ctx.timeline_id),),
+                )
+            else:
+                cursor.execute(
+                    "SELECT sequence_json FROM timeline WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+                    (int(ctx.project_id),),
+                )
+            row = cursor.fetchone()
+            if row and row["sequence_json"]:
+                seq = ProjectRepository.parse_sequence(row["sequence_json"])
+                clips = seq.get("clips") or []
+                tracks = seq.get("tracks") or tracks
+                fps = float(seq.get("fps") or fps)
+    except Exception:
+        pass
+
+    ctx.shadow_timeline = TimelineShadowCopy(clips=clips, tracks=tracks, fps=fps)
+    ctx.fps = fps
+    return ctx.shadow_timeline
+
+
+def _normalized_clips_for_context(shadow_timeline: Any) -> List[Dict[str, Any]]:
+    normalized = []
+    for c in shadow_timeline.serialize_cuts_to_frontend():
+        normalized.append(
+            {
+                "id": c["id"],
+                "video_id": c["video_id"],
+                "in_s": c["in"],
+                "out_s": c["out"],
+                "timeline_start_s": c["timeline_start"],
+                "track": c["track"],
+                "link_id": c["link_id"],
+            }
+        )
+    return normalized
+
+
+def _wrap_shadow_mutation(
+    ctx: ToolExecutionContext,
+    action: str,
+    params: Dict[str, Any],
+    res_mut: str,
+) -> str:
+    """Retorna resultado direto para o loop de chat ou envelope estruturado para MCP/REST."""
+    if ctx.source == "chat":
+        return res_mut
+
+    from src.services.chat_agent import ChatAgentService
+
+    shadow = _load_shadow_timeline(ctx)
+    ok = res_mut == "success"
+    audit_ops = []
+    if ok:
+        if action in ("INSERT", "DELETE", "REPLACE", "TRIM", "SPLIT", "MOVE", "SET_AV_OFFSET", "ADD_EFFECT"):
+            op_preview = {"action": action, "track": params.get("track") or params.get("to_track") or "V1"}
+            if "in_s" in params and params["in_s"] is not None:
+                op_preview["in_s"] = params["in_s"]
+            if "out_s" in params and params["out_s"] is not None:
+                op_preview["out_s"] = params["out_s"]
+            audit_ops.append(op_preview)
+    safety = ChatAgentService.evaluate_safety_gatekeeper(shadow, audit_ops)
+    return json.dumps(
+        {
+            "ok": ok,
+            "result": res_mut,
+            "action": action,
+            "preview_only": True,
+            "requires_human_confirmation": True,
+            "shadow_cuts_count": len(shadow.clips),
+            "safety_audit": safety,
+        },
+        ensure_ascii=False,
+    )
+
+
+# ── Helpers de áudio compartilhados (zero import de routes.media) ───────────
+
+
+def _contexto_clipe_audio(
+    project_id: int, shadow_timeline: Any, clip_id: Optional[str]
+) -> tuple:
+    if not clip_id:
+        return None, "clip_id e obrigatorio."
+    clip = shadow_timeline.encontrar_clip(str(clip_id))
+    if not clip:
+        return None, f"Clipe {clip_id} nao encontrado na timeline atual."
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, filename, filepath, duration, project_id FROM video WHERE id = ?",
+            (int(clip["video_id"]),),
+        )
+        linha = cursor.fetchone()
+    if not linha:
+        return None, (
+            f"O video {clip['video_id']} do clipe {clip_id} "
+            "nao esta mais no banco do projeto."
+        )
+    video = {chave: linha[chave] for chave in linha.keys()}
+    in_s = float(clip["in"])
+    out_s = float(clip["out"])
+    if out_s <= in_s:
+        return None, (
+            f"Janela invalida no clipe {clip_id}: "
+            f"fim ({out_s:g}s) <= inicio ({in_s:g}s)."
+        )
+    return {
+        "clip": clip,
+        "video": video,
+        "video_id": int(clip["video_id"]),
+        "in_s": in_s,
+        "out_s": out_s,
+        "duracao_s": out_s - in_s,
+        "project_id": video.get("project_id", project_id),
+    }, None
+
+
+def _teto_analise_agente(project_id: Optional[int]) -> float:
+    try:
+        return float(SettingsService.get_settings(project_id).get("audio.analise.teto_agente_s"))
+    except (KeyError, TypeError, ValueError):
+        return AGENTE_ANALISE_TETO_S_PADRAO
+
+
+def _medidas_compactas(diag: Dict[str, Any]) -> Dict[str, Any]:
+    chaves = (
+        ("lufs_i", "loudness_lufs"),
+        ("true_peak_db", "pico_real_dbtp"),
+        ("lra", "dinamica_lra"),
+        ("rms_db", "rms_db"),
+        ("peak_db", "pico_amostra_db"),
+        ("noise_floor_db", "piso_ruido_db"),
+        ("clip_pct", "clipping_pct"),
+        ("stereo_corr", "correlacao_canais"),
+        ("crest_factor", "crest_factor"),
+    )
+    return {apelido: diag.get(chave) for chave, apelido in chaves}
+
+
+def diagnostico_do_clipe(
+    project_id: int, shadow_timeline: Any, clip_id: Optional[str]
+) -> str:
+    """Mede (ou lê do cache `audio_render`) o trecho do clipe em JSON compacto."""
+    ctx, erro = _contexto_clipe_audio(project_id, shadow_timeline, clip_id)
+    if erro:
+        return f"Erro: {erro}"
+    if ctx["duracao_s"] > _teto_analise_agente(ctx["project_id"]):
+        teto = _teto_analise_agente(ctx["project_id"])
+        return (
+            f"Erro: o trecho do clipe tem {_duracao_legivel(ctx['duracao_s'])} e a analise "
+            f"dentro do chat fica limitada a {_duracao_legivel(teto)} para nao travar a "
+            f"conversa (chave audio.analise.teto_agente_s). Sugira ao usuario medir um trecho "
+            f"representativo pelo painel de Ajustes de Audio, ou divida o clipe e analise "
+            f"uma parte."
+        )
+
+    cached = False
+    with get_db() as conn:
+        chain_hash = audio_render_cache.hash_analise_audio(ctx["video_id"], ctx["in_s"], ctx["out_s"])
+        linha = audio_render_cache.audio_cache_obter(conn, ctx["video_id"], chain_hash)
+        diag = None
+        if linha and linha["analysis_json"]:
+            try:
+                diag = json.loads(linha["analysis_json"])
+                cached = True
+            except ValueError:
+                diag = None
+        fonte = (diag or {}).get("fonte")
+        if diag is None:
+            fonte = audio_render_cache.fonte_disponivel(ctx["video"], ctx["video_id"])
+            if fonte is None:
+                return (
+                    f"Erro: nem o original ({ctx['video'].get('filepath')}) nem o proxy local "
+                    f"estao acessiveis para medir o clipe {ctx['clip']['id']}. Peca ao usuario "
+                    f"ligar o HD do acervo ou gerar o proxy do video."
+                )
+            origem = (
+                Path(ctx["video"]["filepath"])
+                if fonte == "original"
+                else Path(CONFIG.PROXIES_DIR) / f"proxy_vid_{ctx['video_id']}.mp4"
+            )
+            diag_medido = audio_analysis.analisar_intervalo(origem, ctx["in_s"], ctx["out_s"])
+            if not diag_medido.get("ok"):
+                return (
+                    f"Erro: a medicao falhou: "
+                    f"{diag_medido.get('erro') or 'ffmpeg nao devolveu dados de audio'}."
+                )
+            diag_medido["fonte"] = fonte
+            analysis_json = json.dumps(diag_medido)
+            if len(analysis_json.encode("utf-8")) <= audio_render_cache.ANALISE_AUDIO_CACHE_TETO_BYTES:
+                audio_render_cache.audio_cache_gravar(
+                    conn, ctx["video_id"], ctx["in_s"], ctx["out_s"], chain_hash, analysis_json
+                )
+            diag = diag_medido
+
+    avaliacao = audio_analysis.avaliar(diag, audio_render_cache.limiares_audio(ctx["project_id"]))
+    momentos_estouro = [
+        m
+        for m in (diag.get("momentos") or [])
+        if isinstance(m, dict) and m.get("tipo") == "estouro"
+    ]
+    resposta = {
+        "ok": True,
+        "clipe": {
+            "id": ctx["clip"]["id"],
+            "video_id": ctx["video_id"],
+            "filename": ctx["video"].get("filename"),
+            "janela_s": [round(ctx["in_s"], 3), round(ctx["out_s"], 3)],
+            "duracao_s": round(ctx["duracao_s"], 3),
+        },
+        "fonte": fonte,
+        "cached": cached,
+        "medidas": _medidas_compactas(diag),
+        "avaliacao": {
+            "selos": [
+                {
+                    "metrica": s.get("metrica"),
+                    "severidade": s.get("severidade"),
+                    "texto": s.get("texto"),
+                }
+                for s in avaliacao.get("selos", [])
+            ],
+            "preset_sugerido": avaliacao.get("preset_sugerido"),
+            "cadeia_sugerida": avaliacao.get("cadeia_sugerida", []),
+        },
+        "estouros": {
+            "total": len(momentos_estouro),
+            "exemplos": momentos_estouro[:AGENTE_MOMENTOS_EXEMPLO_MAX],
+        },
+    }
+    return json.dumps(audio_render_cache.json_seguro_para_resposta(resposta), ensure_ascii=False)
+
+
+def _texto_custo_tempo(duracao_s: float, cadeia: List[str]) -> str:
+    partes = [
+        f"Tempo de processamento local: de {_duracao_legivel(duracao_s / FFMPEG_VEZES_TEMPO_REAL_MAX)} "
+        f"a {_duracao_legivel(duracao_s / FFMPEG_VEZES_TEMPO_REAL_MIN)} "
+        "(o ffmpeg roda a 31-44x o tempo do trecho)."
+    ]
+    if any(str(p).split(":")[0] == "denoise_ia" for p in cadeia):
+        partes.append(
+            f"A etapa de denoise por IA roda a ~0,7x o tempo real "
+            f"({_duracao_legivel(duracao_s / DENOISE_IA_VEZES_TEMPO_REAL)} so ela)."
+        )
+    return " ".join(partes)
+
+
+def sugerir_tratamento_audio_tool(
+    project_id: int, shadow_timeline: Any, clip_id: Optional[str]
+) -> str:
+    bruto = diagnostico_do_clipe(project_id, shadow_timeline, clip_id)
+    try:
+        dados = json.loads(bruto)
+    except ValueError:
+        return bruto
+    if not dados.get("ok"):
+        return bruto
+
+    av = dados["avaliacao"]
+    selos = av.get("selos", [])
+    graves = [s["texto"] for s in selos if s.get("severidade") == "grave"]
+    atencoes = [s["texto"] for s in selos if s.get("severidade") == "atencao"]
+    bons = [s["texto"] for s in selos if s.get("severidade") == "ok"]
+
+    linhas = []
+    if graves:
+        linhas.append("GRAVE no material: " + "; ".join(graves) + ".")
+    if atencoes:
+        linhas.append("Chama atencao: " + "; ".join(atencoes) + ".")
+    if bons and not graves and not atencoes:
+        linhas.append("Boa noticia: " + "; ".join(bons) + ". Nada urgente aqui.")
+
+    preset = av.get("preset_sugerido")
+    if preset:
+        linhas.append(
+            "O que resolve: "
+            + AGENTE_TEXTO_PRESETS.get(preset, f"preset '{preset}' (veja PRESETS_CADEIA).")
+        )
+        linhas.append(
+            _texto_custo_tempo(
+                float(dados["clipe"]["duracao_s"]), av.get("cadeia_sugerida") or []
+            )
+        )
+    else:
+        linhas.append(
+            "Nenhum tratamento necessario agora: o material ja esta dentro do alvo da casa "
+            "(-16 LUFS de loudness medio, pico abaixo de -1,5 dBTP). Se quiser conferir a "
+            "entrega mesmo assim, o 'previa_rapida' custa segundos."
+        )
+
+    limites = []
+    medidas = dados.get("medidas", {})
+    if (medidas.get("clipping_pct") or 0.0) > 0 or (medidas.get("pico_real_dbtp") or -99) > 0:
+        limites.append(
+            "o reparo de clipping reconstrui as amostras cortadas, mas distorcao forte que ja "
+            "ficou gravada no arquivo nao volta 100% - ouca a previa antes de apostar nela"
+        )
+    if (
+        medidas.get("piso_ruido_db") is not None
+        and medidas.get("piso_ruido_db") != float("-inf")
+        and medidas.get("piso_ruido_db", -99) > -35.0
+    ):
+        limites.append(
+            "o denoise classico segura cerca de 12 dB de ruido; ruido muito acima disso pede "
+            "denoise por IA (mais lento) ou nuvem"
+        )
+    if medidas.get("dinamica_lra") is not None and medidas.get("dinamica_lra") < 5.0:
+        limites.append("dinamica esmagada nao se recria; o tratamento evita comprimir ainda mais")
+    if medidas.get("correlacao_canais") is not None and medidas.get("correlacao_canais") >= 0.95:
+        limites.append("canais identicos (mono duplicado) continuam mono; nada vira estereo verdadeiro")
+    if limites:
+        linhas.append("O que o tratamento NAO resolve: " + "; ".join(limites) + ".")
+    linhas.append(
+        "Regra da casa: nenhum tratamento corta silencio ou hesitacao automaticamente "
+        "(decisao editorial do documentario) - isso segue manual."
+    )
+
+    if graves or preset == "resgate_estourado":
+        linhas.append(
+            "Para um caso assim existe tambem o motor de nuvem (Auphonic), que costuma se sair "
+            "melhor em captacao estourada/ruidosa. Mas ele gasta a cota gratuita do dono "
+            "(2 horas por mes), entao eu NAO aciono por conta propria: sugira ao usuario ligar "
+            "o radio 'Auphonic' no painel de Ajustes de Audio se quiser usar a nuvem."
+        )
+
+    linhas.append(
+        "Decisao: peca-me 'aplica a previa' (15 s, custa segundos) para ouvir o A/B; o render "
+        "completo do trecho so roda com confirmacao explicita sua."
+    )
+    return "\n".join(linhas)
+
+
+def recusa_auphonic(preset_bruto: str) -> str:
+    return (
+        f"Recusado: '{preset_bruto}' e o motor de NUVEM (Auphonic) e o agente NAO pode aciona-lo - "
+        "cada minuto enviado consome a cota gratuita do dono (2 horas por mes, que nao renovam "
+        "por uso). Recomendacao: para material estourado ou muito ruidoso o Auphonic costuma "
+        "ficar melhor que o ffmpeg local; explique isso ao usuario e peca que ELE ligue o radio "
+        "'Auphonic' no painel de Ajustes de Audio (Configuracoes > Modelos & Chaves guarda a "
+        "chave). Enquanto isso, ofereca um preset LOCAL (so_entrega, resgate_estourado, "
+        "ambiencia_preservada, previa_rapida) - nada foi enviado para a nuvem."
+    )
+
+
+def aplicar_tratamento_audio_tool(
+    project_id: int, shadow_timeline: Any, args: Dict[str, Any]
+) -> str:
+    clip_id = args.get("clip_id")
+    ctx, erro = _contexto_clipe_audio(project_id, shadow_timeline, clip_id)
+    if erro:
+        return f"Erro: {erro}"
+
+    preset_bruto = str(args.get("preset") or "").strip()
+    if preset_bruto.lower() in ("auphonic", "nuvem", "cloud"):
+        return recusa_auphonic(preset_bruto)
+    presets_validos = sorted(audio_chain.PRESETS_CADEIA)
+    if preset_bruto not in audio_chain.PRESETS_CADEIA:
+        return (
+            f"Erro: preset desconhecido '{preset_bruto}'. Validos (locais): "
+            f"{', '.join(presets_validos)}. O motor de nuvem (Auphonic) nao e opcao do agente: "
+            f"gasta a cota gratuita do dono - recomende e deixe o USUARIO acionar no painel."
+        )
+
+    previa = args.get("previa", True)
+    previa = True if previa is None else bool(previa)
+
+    fonte = audio_render_cache.fonte_disponivel(ctx["video"], ctx["video_id"])
+    if fonte is None:
+        return (
+            f"Erro: nem o original ({ctx['video'].get('filepath')}) nem o proxy local estao "
+            f"acessiveis para processar o clipe {ctx['clip']['id']}. Peca ao usuario ligar o HD "
+            f"do acervo ou gerar o proxy."
+        )
+    origem = (
+        Path(ctx["video"]["filepath"])
+        if fonte == "original"
+        else Path(CONFIG.PROXIES_DIR) / f"proxy_vid_{ctx['video_id']}.mp4"
+    )
+
+    try:
+        cadeia = audio_chain.normalizar_cadeia(dict(audio_chain.PRESETS_CADEIA[preset_bruto]))
+    except (KeyError, TypeError, ValueError) as err:
+        return f"Erro: o montador de cadeia recusou o preset '{preset_bruto}': {err}"
+
+    out_base = ctx["out_s"]
+    in_s = ctx["in_s"]
+    out_final = min(out_base, in_s + audio_render_cache.PREVIA_AUDIO_S) if previa else out_base
+
+    if not previa and not bool(args.get("confirmacao_usuario")):
+        duracao_total = out_base - in_s
+        return (
+            f"Confirmacao necessaria: o render completo de {_duracao_legivel(duracao_total)} ocupa "
+            f"a maquina por cerca de {_duracao_legivel(duracao_total / FFMPEG_VEZES_TEMPO_REAL_MAX)} "
+            f"a {_duracao_legivel(duracao_total / FFMPEG_VEZES_TEMPO_REAL_MIN)} "
+            "(ffmpeg a 31-44x o tempo do trecho). Nada foi iniciado. Se o usuario ja pediu o "
+            "render completo na conversa, reenvie com previa=false e confirmacao_usuario=true; "
+            "senao, ofereca primeiro a previa de 15 s."
+        )
+
+    chain_hash = audio_chain.hash_cadeia(ctx["video_id"], in_s, out_final, cadeia)
+    path_ref = audio_render_cache.ref_audio_tratado(ctx["video_id"], chain_hash)
+
+    with get_db() as conn:
+        linha = audio_render_cache.render_cache_obter(conn, ctx["video_id"], chain_hash)
+        if linha is not None and linha["status"] == "ready":
+            wav_ok = False
+            if linha["path"] == path_ref:
+                try:
+                    wav_ok = audio_render_cache.wav_do_render(ctx["video_id"], chain_hash).exists()
+                except ValueError:
+                    wav_ok = False
+            if wav_ok:
+                return (
+                    f"Ja estava pronto (cache): '{preset_bruto}' sobre "
+                    f"{_duracao_legivel(out_final - in_s)} do clipe {ctx['clip']['id']} -> "
+                    f"{path_ref}. Nada foi recalculado; o usuario pode ouvir o A/B pelo player."
+                )
+        elif linha is not None and linha["status"] in ("pending", "running"):
+            return (
+                f"Este render ('{preset_bruto}', hash {chain_hash[:12]}) ja esta em andamento "
+                f"(status: {linha['status']}). Nao duplicuei a fila; acompanhe pela tela de Tarefas."
+            )
+
+    if previa:
+        dest = audio_render_cache.wav_do_render(ctx["video_id"], chain_hash)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        resultado = audio_chain.renderizar(origem, dest, in_s, out_final, cadeia)
+        if not resultado.get("ok"):
+            erro_render = resultado.get("erro") or "ffmpeg terminou sem sucesso e sem mensagem."
+            with get_db() as conn:
+                audio_render_cache.render_cache_gravar(
+                    conn,
+                    ctx["video_id"],
+                    in_s,
+                    out_final,
+                    chain_hash,
+                    cadeia,
+                    path_ref,
+                    "failed",
+                    json.dumps({"antes": None, "depois": None, "erro": erro_render}),
+                )
+            return f"Erro: a previa falhou ({erro_render}). Nada foi aplicado ao projeto."
+
+        diag_depois = audio_analysis.analisar_intervalo(dest)
+        with get_db() as conn:
+            bloco = {
+                "antes": audio_render_cache.diag_antes_do_cache(conn, ctx["video_id"], in_s, out_final),
+                "depois": diag_depois if diag_depois.get("ok") else None,
+                "render": {
+                    "duracao_render_s": resultado.get("duracao_render_s"),
+                    "medidas_loudnorm": resultado.get("medidas_loudnorm"),
+                },
+            }
+            if not diag_depois.get("ok"):
+                bloco["aviso_analise"] = diag_depois.get("erro")
+            audio_render_cache.render_cache_gravar(
+                conn,
+                ctx["video_id"],
+                in_s,
+                out_final,
+                chain_hash,
+                cadeia,
+                path_ref,
+                "ready",
+                json.dumps(bloco),
+            )
+
+        antes = bloco.get("antes") or {}
+        resumo_ab = ""
+        if antes.get("lufs_i") is not None and diag_depois.get("lufs_i") is not None:
+            resumo_ab = (
+                f" A/B desta janela: loudness {antes['lufs_i']:g} LUFS -> "
+                f"{diag_depois['lufs_i']:g} LUFS; pico real "
+                f"{antes.get('true_peak_db', float('nan')):g} -> "
+                f"{diag_depois.get('true_peak_db', float('nan')):g} dBTP."
+            )
+        return (
+            f"Previa de 15 s pronta: preset '{preset_bruto}' sobre o inicio do clipe "
+            f"{ctx['clip']['id']} -> {path_ref}.{resumo_ab} O original nao foi tocado e a "
+            f"timeline nao mudou. Para o trecho inteiro, precisa do ok explicito do usuario "
+            f"(render completo) ou do botao do painel."
+        )
+
+    task_key = audio_render_cache.task_key_render(ctx["video_id"], chain_hash)
+    with get_db() as conn:
+        audio_render_cache.render_cache_gravar(
+            conn, ctx["video_id"], in_s, out_final, chain_hash, cadeia, path_ref, "pending"
+        )
+    from src.core.tasks import TASK_MANAGER
+
+    TASK_MANAGER.executor.submit(
+        audio_render_cache.tarefa_render_audio,
+        ctx["video_id"],
+        origem,
+        in_s,
+        out_final,
+        cadeia,
+        chain_hash,
+        task_key,
+    )
+    return (
+        f"Render completo ENFILEIRADO: preset '{preset_bruto}' sobre "
+        f"{_duracao_legivel(out_final - in_s)} do clipe {ctx['clip']['id']} "
+        f"(tarefa {task_key}; estimativa de "
+        f"{_duracao_legivel((out_final - in_s) / FFMPEG_VEZES_TEMPO_REAL_MAX)} a "
+        f"{_duracao_legivel((out_final - in_s) / FFMPEG_VEZES_TEMPO_REAL_MIN)}). "
+        f"Acompanhe na tela de Tarefas; o WAV sai em {path_ref}."
+    )
+
+
+# ── Handlers das 16 tools canônicas ─────────────────────────────────────────
+
+
+def handle_get_timeline_state(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    return TimelineAIService.build_timeline_context(
+        ctx.project_id,
+        _normalized_clips_for_context(shadow),
+        shadow.tracks,
+        shadow.fps,
+    )
+
+
+def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    q = args.get("query", "")
+    mtype = args.get("media_type")
+    search_meta = RAGService.search_hybrid(
+        ctx.project_id, q, media_type=mtype, limit=8, return_meta=True
+    )
+    if search_meta["index_status"] != "ok":
+        return (
+            f"Índice de busca indisponível agora ({search_meta['warning'] or 'motivo desconhecido'}). "
+            "Nenhum resultado de mídia pode ser retornado neste momento — avise o usuário."
+        )
+    simplified = []
+    for h in search_meta["results"]:
+        p = h.get("payload", {})
+        m = p.get("media_type", "video")
+        mid = p.get("photo_id") or p.get("video_id") or 0
+        simplified.append(
+            {
+                "media_type": m,
+                "id": mid,
+                "filename": p.get("filename"),
+                "start_time": p.get("start_time", 0.0),
+                "end_time": p.get("end_time", 5.0),
+                "text": p.get("text", "")[:120],
+            }
+        )
+    return json.dumps(simplified, ensure_ascii=False)
+
+
+def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    vid = int(args.get("video_id", 0))
+    s_time = args.get("start_time")
+    e_time = args.get("end_time")
+    with get_db() as conn:
+        cursor = conn.cursor()
+        if s_time is not None and e_time is not None:
+            cursor.execute(
+                "SELECT word, speaker_id, start_time FROM transcript "
+                "WHERE video_id = ? AND start_time >= ? AND end_time <= ? ORDER BY start_time",
+                (vid, s_time, e_time),
+            )
+        else:
+            cursor.execute(
+                "SELECT word, speaker_id, start_time FROM transcript "
+                "WHERE video_id = ? ORDER BY start_time LIMIT 200",
+                (vid,),
+            )
+        t_rows = cursor.fetchall()
+
+    lines_grouped = []
+    last_spk = None
+    curr_words: List[str] = []
+    for tr in t_rows:
+        spk = tr["speaker_id"]
+        w = tr["word"]
+        ts = tr["start_time"]
+        if last_spk != spk:
+            if curr_words:
+                lines_grouped.append(f"{last_spk}: {''.join(curr_words)}")
+            last_spk = spk
+            curr_words = [f" [{ts:.1f}s] {w}"]
+        else:
+            curr_words.append(w if w in [".", ",", "!", "?", ";"] else " " + w)
+    if curr_words:
+        lines_grouped.append(f"{last_spk}: {''.join(curr_words)}")
+    return "\n".join(lines_grouped) if lines_grouped else "(nenhuma transcrição encontrada)"
+
+
+def handle_analyze_coverage(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    curr_clips = _normalized_clips_for_context(shadow)
+    speech_spans = []
+    coverage_spans = []
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        for clip in curr_clips:
+            if shadow.get_track_kind(clip["track"]) != "video":
+                continue
+            vid = clip["video_id"]
+            cursor.execute("SELECT video_type FROM video WHERE id = ?", (vid,))
+            r = cursor.fetchone()
+            vtype = r["video_type"] if r else "unknown"
+            dur = clip["out_s"] - clip["in_s"]
+            tl_start = clip["timeline_start_s"]
+            tl_end = tl_start + dur
+            if vtype == "interview":
+                speech_spans.append((tl_start, tl_end))
+            else:
+                coverage_spans.append((tl_start, tl_end))
+
+    gaps = []
+    for s_start, s_end in speech_spans:
+        cursor_pos = s_start
+        for c_start, c_end in sorted(coverage_spans):
+            if c_end <= cursor_pos or c_start >= s_end:
+                continue
+            if c_start > cursor_pos:
+                gaps.append((cursor_pos, min(c_start, s_end)))
+            cursor_pos = max(cursor_pos, c_end)
+        if cursor_pos < s_end:
+            gaps.append((cursor_pos, s_end))
+
+    min_gap_s = SettingsService.get_settings(ctx.project_id).get("timeline.min_gap_s")
+    significant = [g for g in gaps if (g[1] - g[0]) >= min_gap_s]
+    return json.dumps(
+        [{"start_s": g[0], "end_s": g[1], "duration_s": g[1] - g[0]} for g in significant],
+        ensure_ascii=False,
+    )
+
+
+def handle_insert_clip(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    in_s = float(args.get("in_s") if args.get("in_s") is not None else 0.0)
+    out_s = args.get("out_s")
+    if out_s is None:
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT duration FROM video WHERE id = ?", (int(args["video_id"]),)
+            ).fetchone()
+            max_dur = float(row["duration"]) if (row and row["duration"]) else (in_s + 5.0)
+        out_s = max(in_s + 0.5, max_dur)
+    res_mut = shadow.insert_clip(
+        project_id=ctx.project_id,
+        track=args["track"],
+        video_id=int(args["video_id"]),
+        in_s=in_s,
+        out_s=float(out_s),
+        timeline_start=args.get("timeline_start"),
+        mode=args.get("mode", "insert"),
+        alternatives=args.get("alternatives"),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "INSERT", "params": args})
+    return _wrap_shadow_mutation(ctx, "INSERT", {**args, "in_s": in_s, "out_s": float(out_s)}, res_mut)
+
+
+def handle_move_clip(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.move_clip(
+        clip_id=args["clip_id"],
+        to_track=args["to_track"],
+        to_s=float(args["to_s"]),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "MOVE", "params": args})
+    return _wrap_shadow_mutation(ctx, "MOVE", args, res_mut)
+
+
+def handle_delete_clip(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.delete_clip(
+        clip_id=args["clip_id"],
+        delete_partner=bool(args.get("delete_partner", True)),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "DELETE", "params": args})
+    return _wrap_shadow_mutation(ctx, "DELETE", args, res_mut)
+
+
+def handle_trim_clip(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.trim_clip(
+        clip_id=args["clip_id"],
+        edge=args["edge"],
+        delta_s=float(args["delta_s"]),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "TRIM", "params": args})
+    return _wrap_shadow_mutation(ctx, "TRIM", args, res_mut)
+
+
+def handle_split_clip(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.split_clip(
+        clip_id=args["clip_id"],
+        at_s=float(args["at_s"]),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "SPLIT", "params": args})
+    return _wrap_shadow_mutation(ctx, "SPLIT", args, res_mut)
+
+
+def handle_set_av_offset(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.set_av_offset(
+        clip_id=args["clip_id"],
+        audio_lead_s=float(args["audio_lead_s"]),
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "SET_AV_OFFSET", "params": args})
+    return _wrap_shadow_mutation(ctx, "SET_AV_OFFSET", args, res_mut)
+
+
+def handle_add_effect(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    res_mut = shadow.add_effect(
+        clip_id=args["clip_id"],
+        effect_name=args["effect_name"],
+        params=args["params"],
+    )
+    if res_mut == "success":
+        ctx.accumulated_ops.append({"action": "ADD_EFFECT", "params": args})
+    return _wrap_shadow_mutation(ctx, "ADD_EFFECT", args, res_mut)
+
+
+def handle_propose_bulk_edit(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    ops = [dict(op) for op in (args.get("operations") or [])]
+    rationale = args.get("rationale", "")
+    accepted_ops: List[Dict[str, Any]] = []
+    op_errors: List[str] = []
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        for op_idx, op in enumerate(ops):
+            action = (op.get("action") or "INSERT").upper()
+            op["action"] = action
+
+            if action in ("DELETE", "REPLACE"):
+                target_id = op.get("target_clip_id")
+                target = next((c for c in shadow.clips if c["id"] == target_id), None)
+                if not target:
+                    op_errors.append(
+                        f"op {op_idx} ({action}): target_clip_id ausente ou inexistente "
+                        f"('{target_id}') — use os ids exatos do get_timeline_state"
+                    )
+                    continue
+                op.setdefault("track", target["track"])
+                if op.get("timeline_start") is None:
+                    op["timeline_start"] = target["timeline_start"]
+                if action == "DELETE":
+                    op["in_s"] = target["in"]
+                    op["out_s"] = target["out"]
+                    op["video_id"] = target["video_id"]
+                    accepted_ops.append(op)
+                    continue
+
+            vid_id = op.get("video_id")
+            if not vid_id:
+                op_errors.append(f"op {op_idx} ({action}): video_id é obrigatório")
+                continue
+            cursor.execute("SELECT duration FROM video WHERE id = ?", (vid_id,))
+            vrow = cursor.fetchone()
+            if not vrow:
+                op_errors.append(f"op {op_idx} ({action}): video_id {vid_id} não existe no projeto")
+                continue
+            max_dur = float(vrow["duration"] or 10000.0)
+
+            in_s = max(0.0, float(op.get("in_s") or 0.0))
+            out_s = float(op.get("out_s") or 0.0)
+            if out_s <= in_s:
+                out_s = min(max_dur, in_s + 5.0)
+            out_s = min(max_dur, out_s)
+            if out_s - in_s < 0.5:
+                op_errors.append(f"op {op_idx} ({action}): trecho fonte inválido ({in_s}s-{out_s}s)")
+                continue
+            op["in_s"] = in_s
+            op["out_s"] = out_s
+
+            if action == "INSERT" and op.get("timeline_start") is None:
+                op_errors.append(
+                    f"op {op_idx} (INSERT): timeline_start é obrigatório "
+                    "(posição absoluta em segundos na timeline)"
+                )
+                continue
+
+            accepted_ops.append(op)
+
+    ctx.bulk_operations.extend(accepted_ops)
+    if ctx.source == "chat":
+        msg = f"{len(accepted_ops)} edições aceitas como sugestões (preview) para o usuário."
+        if op_errors:
+            msg += (
+                " OPERAÇÕES REJEITADAS: "
+                + "; ".join(op_errors)
+                + ". Corrija os campos e reenvie SOMENTE as operações rejeitadas."
+            )
+        return msg
+
+    from src.services.chat_agent import ChatAgentService
+
+    safety = ChatAgentService.evaluate_safety_gatekeeper(shadow, accepted_ops)
+    return json.dumps(
+        {
+            "ok": len(op_errors) == 0,
+            "preview_only": True,
+            "requires_human_confirmation": True,
+            "accepted_count": len(accepted_ops),
+            "rejected_errors": op_errors,
+            "operations": accepted_ops,
+            "rationale": rationale,
+            "safety_audit": safety,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_propose_rough_cut(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    from src.services.chat_agent import ChatAgentService
+
+    shadow = _load_shadow_timeline(ctx)
+    editorial_theme = args.get("editorial_theme", "Rough Cut Preliminar")
+    sequence = args.get("sequence", [])
+    raw_markers = args.get("markers", [])
+
+    accepted_ops, generated_markers = ChatAgentService.build_rough_cut_operations(
+        ctx.project_id, sequence, raw_markers, shadow, editorial_theme
+    )
+    ctx.bulk_operations.extend(accepted_ops)
+    ctx.rough_cut_markers.extend(generated_markers)
+
+    if ctx.source == "chat":
+        return (
+            f"Primeiro corte ('{editorial_theme}') estruturado com sucesso: "
+            f"{len(accepted_ops)} cortes ordenados e {len(generated_markers)} marcadores dramáticos gerados."
+        )
+
+    safety = ChatAgentService.evaluate_safety_gatekeeper(shadow, accepted_ops)
+    return json.dumps(
+        {
+            "ok": True,
+            "preview_only": True,
+            "requires_human_confirmation": True,
+            "editorial_theme": editorial_theme,
+            "operations": accepted_ops,
+            "markers": generated_markers,
+            "safety_audit": safety,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_analisar_audio(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    return diagnostico_do_clipe(ctx.project_id, shadow, args.get("clip_id"))
+
+
+def handle_sugerir_tratamento_audio(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    return sugerir_tratamento_audio_tool(ctx.project_id, shadow, args.get("clip_id"))
+
+
+def handle_aplicar_tratamento_audio(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    shadow = _load_shadow_timeline(ctx)
+    return aplicar_tratamento_audio_tool(ctx.project_id, shadow, args)
+
+
+def handle_ajustar_audio_ao_vivo(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    from src.services.chat_agent import TimelineShadowCopy
+
+    shadow = _load_shadow_timeline(ctx)
+    valores = {
+        campo: args[campo]
+        for campo in TimelineShadowCopy.LIMITES_AUDIO_AO_VIVO
+        if campo in args and args[campo] is not None
+    }
+    res_mut = shadow.ajustar_audio_ao_vivo(
+        args.get("clip_id"), valores=valores, reverter=args.get("reverter")
+    )
+    return _wrap_shadow_mutation(ctx, "AJUSTAR_AUDIO_AO_VIVO", args, res_mut)
+
+
+# ── Handlers das 6 tools exclusivas MCP / REST ───────────────────────────────
+
+
+def handle_get_project_overview(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        proj_row = cursor.execute(
+            "SELECT id, name, description, objetivo, created_at FROM project WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+        if not proj_row:
+            return json.dumps(
+                {"ok": False, "error": f"Projeto {project_id} não encontrado."},
+                ensure_ascii=False,
+            )
+
+        video_total = cursor.execute(
+            "SELECT COUNT(*) FROM video WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+        video_by_type = {
+            r[0] or "unknown": r[1]
+            for r in cursor.execute(
+                "SELECT video_type, COUNT(*) FROM video WHERE project_id = ? GROUP BY video_type",
+                (project_id,),
+            ).fetchall()
+        }
+        video_by_status = {
+            r[0] or "unknown": r[1]
+            for r in cursor.execute(
+                "SELECT status, COUNT(*) FROM video WHERE project_id = ? GROUP BY status",
+                (project_id,),
+            ).fetchall()
+        }
+        photos_total = cursor.execute(
+            "SELECT COUNT(*) FROM photo WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+        scenes_total = cursor.execute(
+            "SELECT COUNT(*) FROM scene WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+        themes_total = cursor.execute(
+            "SELECT COUNT(*) FROM theme WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+        persons_total = cursor.execute(
+            "SELECT COUNT(*) FROM person WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+        timelines_total = cursor.execute(
+            "SELECT COUNT(*) FROM timeline WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+
+    qdrant_ok = False
+    qdrant_error = None
+    try:
+        from src.search.semantic import SemanticSearch
+
+        qdrant_ok, qdrant_error = SemanticSearch.get_instance().check_health()
+    except Exception as exc:
+        qdrant_error = str(exc)
+
+    payload = {
+        "ok": True,
+        "project": dict(proj_row),
+        "counts": {
+            "videos": int(video_total),
+            "videos_by_type": video_by_type,
+            "videos_by_status": video_by_status,
+            "photos": int(photos_total),
+            "scenes": int(scenes_total),
+            "themes": int(themes_total),
+            "persons": int(persons_total),
+            "timelines": int(timelines_total),
+        },
+        "health": {
+            "sqlite": "ok",
+            "qdrant": "ok" if qdrant_ok else "unavailable",
+            "qdrant_error": qdrant_error,
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def handle_search_visual(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    query = str(args["query"])
+    limit = int(args.get("limit") or 12)
+    try:
+        from src.search.image_semantic import ImageSearch, QdrantUnavailableError
+
+        raw_results = ImageSearch.get_instance().search_text(
+            project_id,
+            query,
+            limit=limit,
+            shot_scale=args.get("shot_scale"),
+            category=args.get("category"),
+            camera_motion=args.get("camera_motion"),
+            palette_temp=args.get("palette_temp"),
+        )
+        items = []
+        for r in raw_results:
+            p = r.get("payload", {})
+            items.append(
+                {
+                    "score": round(float(r.get("score", 0.0)), 4),
+                    "media_type": p.get("media_type", "broll"),
+                    "video_id": p.get("video_id"),
+                    "photo_id": p.get("photo_id"),
+                    "start_time": p.get("start_time"),
+                    "end_time": p.get("end_time"),
+                    "shot_scale": p.get("shot_scale"),
+                    "category": p.get("category"),
+                    "camera_motion": p.get("camera_motion"),
+                    "palette_temp": p.get("palette_temp"),
+                }
+            )
+        return json.dumps(
+            {"ok": True, "index_status": "ok", "query": query, "results": items},
+            ensure_ascii=False,
+        )
+    except Exception as exc:
+        status = "unavailable" if "QdrantUnavailableError" in type(exc).__name__ else "error"
+        return json.dumps(
+            {
+                "ok": False,
+                "index_status": status,
+                "query": query,
+                "warning": str(exc),
+                "results": [],
+            },
+            ensure_ascii=False,
+        )
+
+
+def handle_get_video_segments(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    video_id = int(args["video_id"])
+    kind = args.get("kind")
+    limit = int(args.get("limit") or 100)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        vrow = cursor.execute(
+            "SELECT id, filename, duration, video_type FROM video WHERE id = ?",
+            (video_id,),
+        ).fetchone()
+        if not vrow:
+            return json.dumps(
+                {"ok": False, "error": f"Vídeo {video_id} não encontrado."},
+                ensure_ascii=False,
+            )
+        sql = (
+            "SELECT id, kind, start_time, end_time, reason, motion_label, "
+            "shot_scale, shot_scale_score FROM media_segment WHERE video_id = ?"
+        )
+        params: List[Any] = [video_id]
+        if kind:
+            sql += " AND kind = ?"
+            params.append(kind)
+        sql += " ORDER BY start_time ASC LIMIT ?"
+        params.append(limit)
+        rows = [dict(r) for r in cursor.execute(sql, params).fetchall()]
+    return json.dumps(
+        {
+            "ok": True,
+            "video": dict(vrow),
+            "count": len(rows),
+            "segments": rows,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_list_timelines(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    with get_db() as conn:
+        timelines = ProjectRepository.list_timelines(conn, project_id)
+    return json.dumps(
+        {"ok": True, "project_id": project_id, "count": len(timelines), "timelines": timelines},
+        ensure_ascii=False,
+    )
+
+
+def handle_get_timeline_by_id(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    timeline_id = int(args["timeline_id"])
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, project_id, name, description, sequence_json, created_at FROM timeline WHERE id = ?",
+            (timeline_id,),
+        ).fetchone()
+        if not row:
+            return json.dumps(
+                {"ok": False, "error": f"Timeline {timeline_id} não encontrada."},
+                ensure_ascii=False,
+            )
+        seq = ProjectRepository.parse_sequence(row["sequence_json"])
+    return json.dumps(
+        {
+            "ok": True,
+            "timeline": {
+                "id": row["id"],
+                "project_id": row["project_id"],
+                "name": row["name"],
+                "description": row["description"],
+                "created_at": row["created_at"],
+                "version": seq.get("version", 2),
+                "fps": seq.get("fps", 24.0),
+                "width": seq.get("width", 1920),
+                "height": seq.get("height", 1080),
+                "tracks": seq.get("tracks", []),
+                "clips": seq.get("clips", []),
+                "transitions": seq.get("transitions", []),
+                "markers": seq.get("markers", []),
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_export_timeline_otio(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    timeline_id = int(args["timeline_id"])
+    fmt = str(args.get("format") or "otio").lower()
+    use_proxies = bool(args.get("use_proxies", False))
+
+    with get_db() as conn:
+        row = conn.execute("SELECT id, name FROM timeline WHERE id = ?", (timeline_id,)).fetchone()
+        if not row:
+            return json.dumps(
+                {"ok": False, "error": f"Timeline {timeline_id} não encontrada."},
+                ensure_ascii=False,
+            )
+
+    from src.export.otio_export import export_timeline_file
+
+    try:
+        out_path = Path(
+            export_timeline_file(timeline_id, output_format=fmt, use_proxies=use_proxies)
+        ).resolve()
+        exports_root = Path(CONFIG.EXPORTS_DIR).resolve()
+        if not out_path.is_relative_to(exports_root):
+            return json.dumps(
+                {"ok": False, "error": "Caminho exportado fora de CONFIG.EXPORTS_DIR."},
+                ensure_ascii=False,
+            )
+        return json.dumps(
+            {
+                "ok": True,
+                "timeline_id": timeline_id,
+                "name": row["name"],
+                "format": fmt,
+                "use_proxies": use_proxies,
+                "path": str(out_path),
+                "filename": out_path.name,
+                "size_bytes": out_path.stat().st_size if out_path.exists() else 0,
+            },
+            ensure_ascii=False,
+        )
+    except Exception as exc:
+        return json.dumps(
+            {"ok": False, "timeline_id": timeline_id, "format": fmt, "error": str(exc)},
+            ensure_ascii=False,
+        )
+
+
+def _dispatch_live_ui(tool_name: str, args: Dict[str, Any], timeout: float = 35.0) -> str:
+    from src.mcp.ui_bridge import UI_BRIDGE
+
+    res = UI_BRIDGE.dispatch_and_wait(tool_name, args, timeout=timeout)
+    return json.dumps(res, ensure_ascii=False)
+
+
+def handle_nle_live_edit_cut(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    return _dispatch_live_ui("nle_live_edit_cut", args)
+
+
+def handle_nle_live_set_clip_effects(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    return _dispatch_live_ui("nle_live_set_clip_effects", args)
+
+
+def handle_nle_live_manage_transition(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    return _dispatch_live_ui("nle_live_manage_transition", args)
+
+
+def handle_nle_live_insert_title(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    return _dispatch_live_ui("nle_live_insert_title", args)
+
+
+def handle_nle_live_insert_generator(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    return _dispatch_live_ui("nle_live_insert_generator", args)
+
+
+def handle_nle_live_transport_and_view(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    dur_ms = int(args.get("duration_ms") or 1200)
+    timeout = max(25.0, (dur_ms / 1000.0) + 15.0)
+    return _dispatch_live_ui("nle_live_transport_and_view", args, timeout=timeout)
