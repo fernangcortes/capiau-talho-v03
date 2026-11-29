@@ -6701,9 +6701,10 @@ export class CapiauTimelineInteraction {
     }
 
     setClipVolume(clipId, level) {
+        const clampedLevel = Math.max(0, Math.min(1.0, Number.isFinite(Number(level)) ? Number(level) : 1.0));
         this._mutateClipEffects(clipId, (clip) => {
             clip.effects = clip.effects.filter(e => e.type !== "volume");
-            clip.effects.push({ type: "volume", level });
+            clip.effects.push({ type: "volume", level: clampedLevel });
             this._notificarPlayerAudioAoVivo(clip);
         }, "audio");
     }
@@ -8698,7 +8699,8 @@ export class CapiauTimelineInteraction {
                 </div>
             `;
 
-            const dbVal = level > 0 ? (20 * Math.log10(level)).toFixed(1) : "-inf";
+            const clampedLevel = Math.max(0, Math.min(1.0, Number.isFinite(Number(level)) ? Number(level) : 1.0));
+            const dbVal = clampedLevel > 0 ? (20 * Math.log10(clampedLevel)).toFixed(1) : "-inf";
             const isVolOpen = states["volume"] !== false;
             const isVolMod = this._isSectionModified(clip, "volume");
             volumeHTML = `
@@ -8719,8 +8721,8 @@ export class CapiauTimelineInteraction {
                         <div class="adjustments-row" data-control-id="vol_level">
                             <label>Nível</label>
                             <div class="control-wrap" style="flex:1; width:100%; display:flex; align-items:center; gap:var(--sp-6); flex-wrap:nowrap;">
-                                <input id="adj-volume-slider" type="range" min="0" max="200" value="${roundVal(level * 100)}" data-tooltip="Volume: ${roundVal(level * 100)}% (${dbVal} dB)" style="flex:1; min-width:50px;">
-                                <span class="value-disp" style="min-width: 55px; white-space: nowrap; flex-shrink: 0; font-size: var(--fs-9);">${roundVal(level * 100)}% (${dbVal} dB)</span>
+                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)" style="flex:1; min-width:50px;">
+                                <span class="value-disp" style="min-width: 55px; white-space: nowrap; flex-shrink: 0; font-size: var(--fs-9);">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
                             </div>
                         </div>
                     </div>
@@ -11660,9 +11662,11 @@ export class CapiauTimelineInteraction {
             const disp = volSlider.nextElementSibling;
             volSlider.oninput = () => {
                 TIMELINE_HISTORY.begin();
-                const val = parseFloat(volSlider.value) / 100;
+                const rawVal = parseFloat(volSlider.value) / 100;
+                const val = Math.max(0, Math.min(1.0, Number.isFinite(rawVal) ? rawVal : 1.0));
+                const pct = Math.round(val * 100);
                 const dbVal = val > 0 ? (20 * Math.log10(val)).toFixed(1) : "-inf";
-                const dispText = `${volSlider.value}% (${dbVal} dB)`;
+                const dispText = `${pct}% (${dbVal} dB)`;
                 if (disp) {
                     disp.textContent = dispText;
                 }
@@ -11701,7 +11705,8 @@ export class CapiauTimelineInteraction {
             };
 
             volSlider.onchange = () => {
-                const val = parseFloat(volSlider.value) / 100;
+                const rawVal = parseFloat(volSlider.value) / 100;
+                const val = Math.max(0, Math.min(1.0, Number.isFinite(rawVal) ? rawVal : 1.0));
 
                 const isAudioTrack = TIMELINE_STATE.trackKindOf(clip.track) === "audio";
                 let targetClipId = clipId;
