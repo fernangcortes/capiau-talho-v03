@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 28/11/2026 (`main` @ `433111d`, Estágios 0, 1 e 2A concluídos + evolução do Índice em 5 ondas + execução multiagente em 6 trens de worktrees, WebMCP e relatório conciso de evidências).
+**Data-base do acompanhamento:** 29/11/2026 (`feat/3a-mcp-webmcp` @ `1f829cb`, Estágios `0A–1C`, `2A` e `3A + 3A-web` concluídos + evolução do Índice em 5 ondas + execução multiagente em 6 trens de worktrees, WebMCP, ponte SSE ao vivo e relatório conciso de evidências).
 
 ---
 
@@ -25,12 +25,12 @@ Se tentássemos construir tudo ao mesmo tempo ou na ordem errada, um recurso que
 
 ### O que o CapIAu-Talho entrega ao final do plano
 
-| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 19/11/2026 |
+| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 29/11/2026 |
 |---|---|---|
 | **Estágio 0 (`0A`–`0C`)** | Conserta bugs que atrapalham hoje (arraste de alças, Crop seguro, cores nos clipes, áudio mono/EQ no export, segurança XSS e preflight real). | ✅ **100% Concluído** |
 | **Estágio 1 (`1A`–`1C`)** | Prepara o chassi: transforma a timeline única em várias "bandejas" independentes, blinda o banco/sync/segurança local e entrega o navegador único, Video Receipts e a suíte de regressão do render (18 cenários). | ✅ **100% Concluído** (`1A`, `1B` e `1C`) |
 | **Estágio 2 (`2A`–`2E`)** | Fecha a **Suíte NLE Clássica**: Índice de Sequência pesquisável (`2A` ✅), VU Meter, Borracha de Volume e Auto-Ducking com som idêntico no export, composição de 3+ pistas de vídeo e **Abas de Múltiplas Timelines**. | 🟡 **Em andamento** (`2A` ✅; próximos: `2B`–`2E`) |
-| **Estágio 3 (`3A`–`3C`)** | Abre o Talho para **5 IAs externas via MCP** sem travar o banco, com a IA editando em uma **Timeline "Clone" isolada**, painel de *Changes*, *Undo* em 1 clique e revisão visual de títulos. | ⏳ **Planejado (Prioridade 2)** |
+| **Estágio 3 (`3A`–`3C`)** | Abre o Talho para **6 IAs externas via MCP + WebMCP (`3A` ✅)** sem travar o banco, incluindo **controle ao vivo via SSE**, seguido pela **Timeline "Clone" isolada**, painel *Changes*, *Undo* em 1 clique e revisão visual (`3B`–`3C`). | 🟡 **Em andamento** (`3A + 3A-web` ✅; próximos: `3B`–`3C`) |
 | **Estágio 4 (`4A`–`4D`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra e prova final do vídeo (**Proofcut** + *Smart Cut*). | ⏳ **Planejado** |
 | **Estágio 5 (`5A`–`5E`)** | Busca por objetos e barras pretas corrigida, leitura de **claquetes por OCR local**, capítulos automáticos de cena, **5 mapas visuais do acervo**, busca com Gemma 2 int8 e reconhecimento facial real (**ArcFace 512-d**). | ⏳ **Planejado** |
 | **Estágio 6 (`6A`–`6D`)** | Decisão inteligente calibrada com gabarito (`talho-bench`), cor criativa (LUT `.cube`, curvas PCHIP), animações HTML nativas (WAAPI), rampas de áudio e conciliação com o banco principal (~506 vídeos). | ⏳ **Planejado** |
@@ -90,7 +90,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
   (1B) Token Bearer + Sync 30 tabelas + WAL + sem eval()  ✅ FEITO
          │  "Garante que ninguém de fora da máquina mexa nos arquivos nem corrompa o banco."
          ▼
-  (3A) Registro Único src/tools/ + Servidor /mcp DENTRO do FastAPI + stdio_bridge
+  (3A) Registro Único src/tools/ + Servidor /mcp DENTRO do FastAPI + stdio_bridge + WebMCP + SSE  ✅ FEITO (1f829cb)
          │  "Por que DENTRO do FastAPI? Porque o banco vetorial Qdrant embutido tranca o
          │   arquivo se dois programas tentarem abri-lo ao mesmo tempo!"
          ▼
@@ -351,25 +351,25 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 
 ## 6. Estágio 3 — Prioridade 2: MCP Multi-Harness, Registro Único & Sequência Fantasma
 
-### 3A — Registro Único de Ferramentas & Servidor MCP Multi-Harness (`⏳ Planejado`)
-- 🎬 **Na Sala de Corte:** **Metáfora:** Em vez de ter cinco portas dos fundos improvisadas, construir **uma portaria única com crachá** por onde qualquer assistente externo (Claude Code, Antigravity, Cursor, Gemini CLI, Hermes Agent) entra, consulta seu acervo e sugere cortes — mesmo com o Talho aberto na sua frente.
+### 3A — Registro Único de Ferramentas, Servidor MCP Multi-Harness, WebMCP & Ponte SSE ao Vivo (`✅ Concluído: 1f829cb`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** Em vez de ter portas dos fundos improvisadas, construir **uma portaria única com crachá** por onde qualquer assistente externo (`Claude Code`, `Antigravity`, `Hermes Agent`, `Cursor`, `Gemini CLI` e `DeepSeek dsh`) entra, consulta seu acervo e opera cortes, transições, PiP, títulos, camada de ajuste e áudio ao vivo na tela — com o Talho aberto diante de você e zero conflito no Qdrant.
 - ⚙️ **Debaixo do Capô:**
   ```text
-  UI / Chat Interno / REST / 5 Agentes MCP Externos
+  UI / Chat Interno (17) / REST / 6 Agentes MCP Externos (lite=10, full=29)
                          │
                          ▼
                [src/tools/ — Registro Único Pydantic]
                          │
-            ┌────────────┴────────────┐
-            ▼                         ▼
-     Processo FastAPI            stdio_bridge.py (ponte fina)
-     rota /mcp (Streamable HTTP) ◄──── stdio dos CLIs/IDEs + Bearer Token (1B)
-            │
-            ▼
-     1 única instância do Qdrant embutido (ZERO erro de lock!)
+            ┌────────────┼─────────────────────────┐
+            ▼            ▼                         ▼
+     FastAPI /mcp   stdio_bridge.py        UIBridgeBroker (SSE /api/mcp/ui-events)
+     Streamable HTTP ◄── stdlib + Bearer ──► src/ui/js/webmcp.js (5 WebMCP + 6 nle_live_*)
+            │                                      │
+            ▼                                      ▼
+     1 única instância do Qdrant (ZERO lock!)   Broadcast multi-aba + HUD + POST /ui-ack
   ```
-  - Elimina imports privados perigosos dentro de `chat_agent.py:1088, 1276`.
-  - **Sub-bloco `3A-web` (WebMCP no Chrome Dev — `src/ui/js/webmcp.js`):** sob detecção progressiva (`if ('modelContext' in navigator)`), expõe agulha, seleção, VU e cache VRAM em JSON enxuto direto da aba aberta — complementar ao `/mcp` FastAPI para inspecionar e pré-armar cenas sem raspar HTML/DOM.
+  - Eliminou imports privados em `chat_agent.py`, criou `src/mcp/` (`server.py`, `safety.py`, `ui_bridge.py`, `stdio_bridge.py` + `6` templates em `src/mcp/configs/`), `src/api/routes/mcp.py` e `src/ui/js/webmcp.js` (`3A-web`, em paridade estrita com `src/tools/webmcp_schemas.py`).
+  - **📓 O que mudou pelo caminho:** Além do plano original (`5` harnesses + WebMCP passivo), a entrega incluiu template para o **DeepSeek Harness (`dsh`)** e a **ponte SSE/ACK ao vivo** (`nle_live_*`) com broadcast multi-aba e HUD na tela, validada em suítes `pytest`/`node` e montagem documental real ponta a ponta com `45` chamadas MCP.
 
 ### 3B — Edição da IA em Timeline "Clone", Fixes `D1–D6`, Bypass & Revisão Visual (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** **Metáfora:** Quando você pede para o assistente tentar uma montagem nova, ele **nunca** mexe na sua mesa principal: ele copia sua sequência para uma mesa ao lado ("Clone / Sequência Fantasma"), faz os cortes lá, mostra uma aba **Changes** com tudo o que mexeu e permite aceitar, comparar A/B ou desfazer o turno inteiro em um clique. Além disso, a IA passa a enxergar o que está exatamente debaixo da sua agulha e "olhar" uma foto real dos títulos antes de te entregar (**Frente H**).

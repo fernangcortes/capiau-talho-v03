@@ -3,7 +3,7 @@
    plano.js: dados didáticos e interatividade do Plano Vivo (Estágios 0 a 7):
    - Seletor de lente global (Completa · Montador · Programador)
    - Mapa interativo de dependências em 4 pistas estilo timeline NLE
-   - Diário de obra (Planejado × Realizado × Mudanças pelo caminho em 0A–2A)
+   - Diário de obra (Planejado × Realizado × Mudanças pelo caminho em 0A–2A e 3A)
    - Raio-X completo das 31 frentes (0A–7D) com esquemas SVG e código com tooltips
    - Tradutor de tecniquês filtrável
    ========================================================================== */
@@ -87,6 +87,16 @@
             planned: "Criar nova aba nativa somente leitura sobre a fachada TIMELINE_STATE (1A) listando clipes, mídias offline, flash frames, transições, trilhas mutadas e marcadores, com filtros, salto direto ao corte e exportação CSV.",
             delivered: "Módulo src/ui/js/sequenceIndex.js integrado como aba nativa 'Índice' (tabpanel-index) em dockModel.js, tabPanels.js e workspaceManager.js; tabela com busca textual, chips de resumo e filtros combinados (categoria/alerta, pista e rótulo de cor), badges automáticos (OFFLINE, FLASH <=5f, MUTADO/OCULTA, DESAT., SYNC ±Nf), modo Seguir agulha, destaque em janela própria, layout responsivo @container seq-index e exportação CSV UTF-8 BOM + suíte autoteste_sequence_index.mjs.",
             changed: "O painel foi além da listagem básica prevista: incluiu detecção de dessincronia A/V via getClipSyncStatus(), diferenciação entre trilha mutada/oculta e clipe desativado, limiar prático de 5 quadros para flash frames, acompanhamento da agulha em tempo real (Seguir agulha) e atualização das contagens de abas nativas nos testes de dock.",
+        },
+        {
+            id: "3A",
+            title: "Estágio 3A + 3A-web — MCP Multi-Harness, WebMCP & Controle ao Vivo",
+            status: "done",
+            statusLabel: "✅ Concluído",
+            commits: "1f829cb",
+            planned: "Unificar todas as ferramentas em src/tools/ (Pydantic), servir MCP Streamable HTTP (/mcp) dentro do FastAPI (sem lock do Qdrant), entregar ponte stdio_bridge.py + configs para harnesses externos e implementar WebMCP (3A-web) em src/ui/js/webmcp.js.",
+            delivered: "Registro único Pydantic em src/tools/ (17 tools de chat, perfil MCP lite com 10 tools e full com 29 tools), servidor Streamable HTTP embutido (/mcp em src/mcp/server.py + src/api/routes/mcp.py + src/mcp/safety.py), ponte stdio_bridge.py em stdlib com 6 templates (Claude Code, Antigravity, Hermes Agent, Cursor, Gemini CLI e DeepSeek dsh), WebMCP client-side em webmcp.js (5 tools em paridade com webmcp_schemas.py) e ponte SSE/ACK ao vivo (src/mcp/ui_bridge.py + HUD + 6 tools nle_live_*).",
+            changed: "Além do escopo inicial, adicionamos a ponte SSE/ACK ao vivo (GET /api/mcp/ui-events + POST /api/mcp/ui-ack) com broadcast multi-aba, 6 ferramentas nle_live_* para cortar, ajustar J-cut, inserir transições, PiP/Grading, títulos, camada de ajuste e EQ de áudio em tempo real direto no navegador, expandimos os templates para 6 harnesses (incluindo dsh) e validamos 45 chamadas MCP ponta a ponta montando uma cena documental real.",
         },
     ];
 
@@ -404,19 +414,19 @@
             journey: "Aguardando revisão do artefato externo onda-lateral.html (fora da main).",
         },
         {
-            id: "3A", stage: 3, track: "a1", status: "plan", statusLabel: "⏳ Planejado (Prioridade 2)",
-            meta: "Estimativa: ~1–1,5 semana",
+            id: "3A", stage: 3, track: "a1", status: "done", statusLabel: "✅ Concluído",
+            meta: "Commit 1f829cb · 29/11/2026",
             origin: "PLANO_IMPLEMENTACAO.md (E4) · NOVOS_PLANOS_IAS (§10)",
-            title: "Registro Único src/tools/ + MCP Multi-Harness",
+            title: "Registro Único src/tools/ + MCP Multi-Harness + WebMCP",
             deps: ["0C", "1B"], unlocks: ["3B", "3C"],
-            whyOrder: "As 5 IAs externas precisam passar por uma portaria única tipada dentro do FastAPI para não baterem de frente com o Qdrant embutido.",
+            whyOrder: "As 6 IAs externas precisam passar por uma portaria única tipada dentro do FastAPI para não baterem de frente com o Qdrant embutido.",
             whatBreaks: "Se o servidor MCP rodasse como outro processo solto no terminal, o Qdrant travaria na hora com erro de lock de arquivo enquanto a GUI estivesse aberta.",
-            metaphor: "Uma portaria única com crachá para 5 assistentes externos trabalharem na mesma sala sem trancar o arquivo.",
-            practical: "Claude Code, Antigravity, Hermes Agent, Cursor e Gemini CLI ganham configs prontas para consultar acervo, transcrições e estado do editor em tempo real — complementado pelo sub-bloco 3A-web (WebMCP via navigator.modelContext no Chrome Dev) lendo agulha, VU e VRAM direto da aba sem raspar HTML/DOM.",
-            importance: "Unifica todas as ferramentas em src/tools/ (Pydantic), acabando com imports privados improvisados dentro do chat_agent.py.",
+            metaphor: "Uma portaria única com crachá para 6 assistentes externos trabalharem na mesma sala sem trancar o arquivo — e ainda enxergarem sua timeline ao vivo.",
+            practical: "Claude Code, Antigravity, Hermes Agent, Cursor, Gemini CLI e dsh se conectam com segurança para consultar acervo/transcrições, pré-armar cenas via WebMCP (3A-web) e até executar cortes, transições, títulos, camada de ajuste e EQ ao vivo no navegador pela ponte SSE/ACK (nle_live_*).",
+            importance: "Unifica todas as ferramentas em src/tools/ (Pydantic: 17 chat, 10 MCP lite e 29 MCP full), acabando com imports privados improvisados dentro do chat_agent.py.",
             diagram: [
-                { t: "5 IAs (stdio_bridge)", s: "Claude, Antigravity, Cursor...", c: "violet" },
-                { t: "/mcp + WebMCP (3A-web)", s: "FastAPI + navigator.modelContext", c: "cyan" },
+                { t: "6 IAs (stdio_bridge)", s: "Claude, Antigravity, Cursor, dsh...", c: "violet" },
+                { t: "/mcp + SSE + WebMCP", s: "FastAPI + navigator.modelContext", c: "cyan" },
                 { t: "src/tools/ + Qdrant", s: "1 único dono sem lock!", c: "emerald" },
             ],
             code: {
@@ -425,11 +435,11 @@
                     "@app.post('/mcp') # Roda DENTRO do processo FastAPI!",
                     "async def mcp_endpoint(request: Request, _=Depends({{require_local_token::Exige o token Bearer criado no Estágio 1B para bloquear acessos externos.}})):",
                     "    return await {{TOOL_REGISTRY.dispatch::Registro único Pydantic em src/tools/ compartilhado por UI, Chat, REST e MCP.}}(await request.json())",
-                    "# Para CLIs que só falam stdio: src/mcp/stdio_bridge.py repassa para http://127.0.0.1:8000/mcp",
+                    "# Para CLIs que só falam stdio: src/mcp/stdio_bridge.py -> http://127.0.0.1:8000/mcp",
                 ],
             },
-            files: ["src/tools/", "src/mcp/stdio_bridge.py", "src/ui/js/webmcp.js", "src/api/server.py", "src/ai/chat_agent.py"],
-            journey: "Resolve de vez os imports privados encontrados pela auditoria em chat_agent.py:1088 e 1276, e soma a dupla /mcp FastAPI (CLIs/headless) + webmcp.js (aba ao vivo no Chrome Dev para pré-armar cenas sem raspar DOM).",
+            files: ["src/tools/", "src/mcp/", "src/api/routes/mcp.py", "src/services/chat_agent.py", "src/ui/js/webmcp.js", "tests/test_mcp_3a.py", "tests/autoteste_webmcp.mjs"],
+            journey: "Entregue em 1f829cb: eliminou imports privados no chat_agent.py, subiu /mcp embutido no FastAPI, empacotou 6 configs de harnesses via stdio_bridge.py, lançou WebMCP em webmcp.js e incluiu ponte SSE/ACK multi-aba com 6 tools nle_live_* testadas em 45 chamadas ao vivo.",
         },
         {
             id: "3B", stage: 3, track: "v1", status: "plan", statusLabel: "⏳ Planejado (Prioridade 2)",
@@ -979,7 +989,7 @@
     const stageMap = new Map(STAGES.map((s) => [s.id, s]));
 
     let activeLens = "both";
-    let selectedMapId = "2A";
+    let selectedMapId = "3A";
     let filterStage = "all";
     let filterStatus = "all";
     let filterQuery = "";

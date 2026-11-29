@@ -124,7 +124,8 @@ Planejado = ainda não implementado. Os detalhes de cada recurso estão no
 | Exportação | Exportação `.otio`, `.xml` (FCP 7) e `.edl`, inclusive apontando para proxies | Estável |
 | Exportação | Render de MP4 (rascunho e master) com preflight, fila e títulos; legendas `.srt`/`.vtt` | Beta |
 | Agente IA | Agente editor por chat com ghost clips para aprovação e modal de alternativas (`Alt+A`) | Beta |
-| Agente IA | Agentes externos via MCP e "Mesa de Montagem" | Planejado |
+| Agente IA | Servidor MCP multi-harness (`/mcp` + `stdio_bridge` para 6 clientes), WebMCP (`3A-web`) e controle ao vivo SSE da timeline | Beta |
+| Agente IA | Timeline "Clone" da IA e "Mesa de Montagem" (Estágio 3B) | Planejado |
 
 <a id="arquitetura"></a>
 ## Arquitetura

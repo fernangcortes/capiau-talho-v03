@@ -33,7 +33,8 @@ Cada linha diz para quem o documento serve, em que pé está e quando foi altera
 
 | Documento | Para quem | Status | Última atualização |
 | :--- | :--- | :--- | :---: |
-| [`api_endpoints.md`](dev/api_endpoints.md) | Desenvolvedor (rotas da API) | Gerado por `scripts/gerar_docs_api.py` | 2026-10-06 |
+| [`api_endpoints.md`](dev/api_endpoints.md) | Desenvolvedor (rotas da API) | Gerado por `scripts/gerar_docs_api.py` | 2026-11-29 |
+| [`mcp_e_webmcp.md`](dev/mcp_e_webmcp.md) | Desenvolvedor & agentes (MCP `/mcp`, `stdio_bridge`, `webmcp.js` e ponte SSE) | Ativo | 2026-11-29 |
 | [`AUPHONIC_AUDIO_RESTORATION_GUIDE.md`](dev/AUPHONIC_AUDIO_RESTORATION_GUIDE.md) | Desenvolvedor (nuvem de áudio) | Defasado: a trilha Auphonic do código está à frente do guia | 2026-10-06 |
 | [`ORDEM_DAS_ANALISES.md`](planos/ORDEM_DAS_ANALISES.md) | Desenvolvedor (pipeline de análise) | Parcial: 9 de 20 itens feitos | 2026-10-06 |
 | [`REVISAO_CATEGORIAS.md`](planos/REVISAO_CATEGORIAS.md) | Desenvolvedor (taxonomia de categorias) | Parcial: 17 de 35 itens feitos | 2026-10-07 |
@@ -45,7 +46,7 @@ Cada linha diz para quem o documento serve, em que pé está e quando foi altera
 
 | Documento | Para quem | Status | Última atualização |
 | :--- | :--- | :--- | :---: |
-| [`GRANDE_PLANO_UNIFICADO_2026-11.md`](planos/GRANDE_PLANO_UNIFICADO_2026-11.md) | Autor e agentes (bússola única, estágios 0–7 e matriz multiagente) | Ativo (`0A–1C` e `2A` concluídos; Seção 6 multiagente) | 2026-11-28 |
+| [`GRANDE_PLANO_UNIFICADO_2026-11.md`](planos/GRANDE_PLANO_UNIFICADO_2026-11.md) | Autor e agentes (bússola única, estágios 0–7 e matriz multiagente) | Ativo (`0A–1C`, `2A` e `3A + 3A-web` concluídos; Seção 6 multiagente) | 2026-11-29 |
 | [`QUADRO_WORKTREES_ATIVAS.md`](planos/QUADRO_WORKTREES_ATIVAS.md) | Autor e agentes (worktrees simultâneas e hotspots `H1–H6`) | Ativo; Trem 1 pronto para disparo | 2026-11-28 |
 | [`PLANO_INDICE_SEQUENCIA_EVOLUCAO.md`](planos/PLANO_INDICE_SEQUENCIA_EVOLUCAO.md) | Autor e desenvolvedor (evolução do Índice em 5 ondas) | Base `2A` concluída; Ondas I–V alinhadas ao Grande Plano | 2026-11-19 |
 | [`ORDEM_DE_IMPLEMENTACAO.md`](planos/ORDEM_DE_IMPLEMENTACAO.md) | Autor e agentes (ordem de todos os planos) | Superado pelo Grande Plano Unificado; índice CSV em `ORDEM_DE_IMPLEMENTACAO_itens.csv` | 2026-10-28 |

@@ -385,6 +385,42 @@
                     </div>
                 </a>
 
+                <!-- 8. MCP Multi-Harness + WebMCP + Controle ao Vivo (3A + 3A-web) -->
+                <a class="card feat feat--wide" href="recursos.html#agente" data-reveal data-glow>
+                    <div class="feat-wide__copy">
+                        <span class="feat-wide__kicker">Agentes Externos · Estágio 3A + 3A-web ✅</span>
+                        <h3 class="card__title">Plugar 6 assistentes via MCP — e ver cortes, PiP, títulos e áudio entrando ao vivo na timeline</h3>
+                        <p class="card__text">O servidor <code class="inline">/mcp</code> roda dentro do próprio FastAPI (zero conflito de lock no Qdrant), traz ponte <code class="inline">stdio_bridge</code> pronta para Claude Code, Antigravity, Cursor, Gemini CLI, Hermes e <code class="inline">dsh</code>, registra ferramentas <code class="inline">WebMCP</code> direto na aba e executa edições ao vivo via SSE.</p>
+                        <span class="feat__more">Conhecer MCP, WebMCP e o Agente<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+                    </div>
+                    <div class="feat__viz fx-idx" aria-hidden="true">
+                        <div class="fx-idx__rows">
+                            <div class="fx-idx__row is-now">
+                                <span class="fx-idx__tr">MCP</span>
+                                <span class="fx-idx__nm">/mcp · Streamable HTTP + stdio_bridge</span>
+                                <span class="fx-idx__tc">29 tools</span>
+                                <span class="fx-idx__tag fx-idx__tag--now">sem lock Qdrant</span>
+                            </div>
+                            <div class="fx-idx__row">
+                                <span class="fx-idx__tr">SSE</span>
+                                <span class="fx-idx__nm">nle_live_* · cortando &amp; aplicando FX na UI</span>
+                                <span class="fx-idx__tc">ui-events</span>
+                                <span class="fx-idx__tag fx-idx__tag--amber">ao vivo</span>
+                            </div>
+                            <div class="fx-idx__row">
+                                <span class="fx-idx__tr">WEB</span>
+                                <span class="fx-idx__nm">navigator.modelContext (webmcp.js)</span>
+                                <span class="fx-idx__tc">5 tools</span>
+                                <span class="fx-idx__tag fx-idx__tag--now">zero scraping</span>
+                            </div>
+                        </div>
+                        <div class="fx-idx__bar">
+                            <span>Claude · Antigravity · Cursor · Gemini · Hermes · dsh</span>
+                            <span>Token Bearer local</span>
+                        </div>
+                    </div>
+                </a>
+
                 <p class="feats__more" data-reveal>E ainda: um <a class="inline-link" href="recursos.html#agente">agente de IA</a> que propõe cortes como <em>ghost clips</em> — rascunhos tracejados que você aprova ou descarta —, o <a class="inline-link" href="recursos.html#titulos">Titler</a> para letreiros e legendas e um <a class="inline-link" href="recursos.html#render">render</a> que respeita o que o monitor mostra.
                     <a class="link-arrow" href="recursos.html">Ver todos os recursos<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
                 </p>
@@ -717,7 +753,7 @@
                         <li class="road-step road-step--done"><span class="road-step__status">Concluída</span><strong>Suíte NLE Clássico</strong><span>tasks 0 a 15: lâmina, slip, slide, 3 pontos…</span></li>
                         <li class="road-step road-step--now"><span class="road-step__status">Em andamento</span><strong>Etapa 3 · Sala de Projeto &amp; IA de Montagem</strong><span>contexto, transições sugeridas, escaleta</span></li>
                         <li class="road-step road-step--now"><span class="road-step__status">Em andamento</span><strong>Etapa 4 · Vídeo, Cor &amp; Efeitos</strong><span>tasks 16 a 18 prontas; 19 a 25 na fila</span></li>
-                        <li class="road-step road-step--next"><span class="road-step__status">Planejada</span><strong>Etapa 5 · Busca multi-vetor e agentes</strong><span>busca em 3 passos, chat com ferramentas, servidor MCP</span></li>
+                        <li class="road-step road-step--now"><span class="road-step__status">Em andamento</span><strong>Etapa 5 · Busca multi-vetor e agentes</strong><span>servidor MCP + WebMCP já ativo (3A ✅); faltam busca 3 passos e Clone IA</span></li>
                     </ol>
                     <div class="road__ideas">
                         <p class="road__ideas-label">Ideias na fila, sem data</p>
