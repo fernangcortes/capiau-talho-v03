@@ -292,7 +292,7 @@
                 ],
             },
             files: ["src/ui/js/sequenceIndex.js", "src/ui/js/tabPanels.js", "src/ui/js/dockModel.js", "src/ui/styles.css", "tests/autoteste_sequence_index.mjs"],
-            journey: "Entregue com leitor puro sobre TIMELINE_STATE, container query (@container seq-index), suporte a janela destacada (pop-out), modo Seguir agulha e cobertura completa por autoteste_sequence_index.mjs. Evolução futura já mapeada em 5 ondas (Onda I / 2A.2 até Onda V / 5E-idx) acopladas aos Estágios 2B–5E em PLANO_INDICE_SEQUENCIA_EVOLUCAO.md. Onda I (2A.2) entregue em acb8198 (branch feat/2a2-indice-onda1, aguardando merge na main e revisão cruzada): testada no app real com 11 clipes do Making of Monstro (7 passos, prints e estado.json), o que revelou e corrigiu 4 bugs de interface que os autotestes não pegavam (Espaço no To-Do, nome espremido, popover de Colunas cortado e CSV cortado no painel estreito).",
+            journey: "Entregue com leitor puro sobre TIMELINE_STATE, container query (@container seq-index), suporte a janela destacada (pop-out), modo Seguir agulha e cobertura completa por autoteste_sequence_index.mjs. Evolução futura já mapeada em 5 ondas (Onda I / 2A.2 até Onda V / 5E-idx) acopladas aos Estágios 2B–5E em PLANO_INDICE_SEQUENCIA_EVOLUCAO.md. Onda I (2A.2) entregue em acb8198 (na main desde a2b7770; revisão cruzada pendente): testada no app real com 11 clipes do Making of Monstro (7 passos, prints e estado.json), o que revelou e corrigiu 4 bugs de interface que os autotestes não pegavam (Espaço no To-Do, nome espremido, popover de Colunas cortado e CSV cortado no painel estreito).",
         },
         {
             id: "2B", stage: 2, track: "v2", status: "plan", statusLabel: "⏳ Planejado (Prioridade 1)",
