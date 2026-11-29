@@ -44,7 +44,7 @@ FILTRO_ASSUMIR_BT709 = "scale=in_color_matrix=bt709:out_color_matrix=bt709"
 def _sondar_cache(caminho: str, _tamanho: int, _mtime_ns: int) -> Dict[str, Any]:
     proc = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height,pix_fmt,color_space,color_primaries,color_transfer,color_range",
+         "stream=codec_name,width,height,pix_fmt,color_space,color_primaries,color_transfer,color_range",
          "-of", "json", caminho],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
