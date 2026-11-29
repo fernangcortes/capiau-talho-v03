@@ -90,7 +90,19 @@ class _StrictToolArgs(BaseModel):
 
 
 class GetTimelineStateArgs(_StrictToolArgs):
-    """Sem parâmetros: retorna estado atual da timeline."""
+    """Estado atual da timeline; janela opcional por tempo e por quantidade de clipes."""
+
+    start_s: Optional[float] = Field(
+        None, ge=0, description="Opcional: só clipes que terminam depois deste tempo da timeline (s)."
+    )
+    end_s: Optional[float] = Field(
+        None, ge=0, description="Opcional: só clipes que começam antes deste tempo da timeline (s)."
+    )
+    offset: int = Field(0, ge=0, description="Pula os N primeiros clipes da janela (ordem de início).")
+    limit: Optional[int] = Field(
+        None, ge=1, le=500,
+        description="Máximo de clipes descritos (MCP: padrão 50). A resposta diz se há mais e o próximo offset.",
+    )
 
 
 class SearchMediaArgs(_StrictToolArgs):
@@ -98,12 +110,23 @@ class SearchMediaArgs(_StrictToolArgs):
     media_type: Optional[Literal["interview", "broll", "photo", "doc"]] = Field(
         None, description="Filtro de mídia opcional."
     )
+    limit: int = Field(8, ge=1, le=30, description="Máximo de resultados (padrão 8).")
 
 
 class GetTranscriptArgs(_StrictToolArgs):
     video_id: int = Field(..., description="ID numérico do vídeo.")
-    start_time: Optional[float] = Field(None, description="Tempo inicial opcional em segundos.")
-    end_time: Optional[float] = Field(None, description="Tempo final opcional em segundos.")
+    start_time: Optional[float] = Field(
+        None, ge=0, description="Tempo inicial opcional em segundos (vale sozinho ou com end_time)."
+    )
+    end_time: Optional[float] = Field(
+        None, ge=0, description="Tempo final opcional em segundos (vale sozinho ou com start_time)."
+    )
+    offset: int = Field(0, ge=0, description="Pula as N primeiras palavras do intervalo.")
+    limit: int = Field(
+        1500, ge=1, le=4000,
+        description="Máximo de palavras devolvidas (padrão 1500, ~8 min de fala). "
+        "Quando há mais, a resposta indica o próximo start_time/offset.",
+    )
 
 
 class AnalyzeCoverageArgs(_StrictToolArgs):
@@ -304,13 +327,19 @@ class AjustarAudioAoVivoArgs(_StrictToolArgs):
 # ── 6 Tools exclusivas de MCP / REST (Fase 1 read-only + OTIO) ──────────────
 
 
+_PROJECT_ID_DESC = (
+    "ID do projeto. Opcional quando a conexão já informa o projeto "
+    "(cabeçalho X-Capiau-Project-Id / ?project_id=) ou o banco tem um único projeto."
+)
+
+
 class GetProjectOverviewArgs(_StrictToolArgs):
-    project_id: int = Field(1, ge=1, description="ID do projeto no CapIAu-Talho.")
+    project_id: Optional[int] = Field(None, ge=1, description=_PROJECT_ID_DESC)
 
 
 class SearchVisualArgs(_StrictToolArgs):
     query: str = Field(..., min_length=1, description="Descrição visual em português para busca CLIP local.")
-    project_id: int = Field(1, ge=1, description="ID do projeto.")
+    project_id: Optional[int] = Field(None, ge=1, description=_PROJECT_ID_DESC)
     limit: int = Field(12, ge=1, le=50, description="Máximo de resultados visuais.")
     shot_scale: Optional[str] = Field(
         None, description="Faceta opcional: detalhe|close|plano_medio|plano_americano|plano_geral|aereo"
@@ -326,14 +355,26 @@ class GetVideoSegmentsArgs(_StrictToolArgs):
     video_id: int = Field(..., ge=1, description="ID do vídeo.")
     kind: Optional[Literal["shot", "beat"]] = Field(None, description="Filtrar por 'shot' ou 'beat'.")
     limit: int = Field(100, ge=1, le=500, description="Máximo de segmentos retornados.")
+    offset: int = Field(0, ge=0, description="Pula os N primeiros segmentos (ordem de início).")
 
 
 class ListTimelinesArgs(_StrictToolArgs):
-    project_id: int = Field(1, ge=1, description="ID do projeto.")
+    project_id: Optional[int] = Field(None, ge=1, description=_PROJECT_ID_DESC)
 
 
 class GetTimelineByIdArgs(_StrictToolArgs):
     timeline_id: int = Field(..., ge=1, description="ID numérico da timeline salva.")
+    start_s: Optional[float] = Field(
+        None, ge=0, description="Opcional: só clipes que terminam depois deste tempo da timeline (s)."
+    )
+    end_s: Optional[float] = Field(
+        None, ge=0, description="Opcional: só clipes que começam antes deste tempo da timeline (s)."
+    )
+    offset: int = Field(0, ge=0, description="Pula os N primeiros clipes da janela (ordem de início).")
+    limit: int = Field(
+        40, ge=1, le=500,
+        description="Máximo de clipes devolvidos (padrão 40). A resposta traz total_clips, tem_mais e proximo_offset.",
+    )
 
 
 class ExportTimelineOtioArgs(_StrictToolArgs):

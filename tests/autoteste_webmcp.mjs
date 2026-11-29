@@ -549,4 +549,56 @@ console.log("\n5. Verificando paridade 100% entre WEBMCP_TOOL_SPECS e src/tools/
     ok("Paridade 100% exata confirmada entre webmcp.js e webmcp_schemas.py");
 }
 
+// ── 6. Delete ao vivo (ponte MCP) segue o Delete nativo: par A/V + transição órfã ──
+console.log("\n6. Testando nle_live_edit_cut delete: par A/V do link_id e transição órfã no vizinho...");
+{
+    const mockWin = {};
+    const restoreWin = setGlobalProp("window", mockWin);
+    const restoreDoc = setGlobalProp("document", undefined);
+    const restoreNav = setGlobalProp("navigator", undefined);
+
+    const { STATE } = await import("../src/ui/js/state.js");
+    const { SEQUENCE_MANAGER, TIMELINE_STATE } = await import("../src/ui/js/timelineState.js");
+    const { executeLiveMcpCommand } = webmcp;
+
+    try {
+        SEQUENCE_MANAGER.resetToSingleSequence({
+            id: "seq_live_delete",
+            name: "Delete ao vivo",
+            headless: false,
+            isolated: true,
+        });
+        STATE.allVideos = [{ id: 101, title: "Entrevista", duration: 15, fps: 24, has_audio: true, rotation: 0 }];
+        const trOut = { type: "crossfade", side: "out", transitionId: "tr_ab", duration_s: 0.5 };
+        const trIn = { type: "crossfade", side: "in", transitionId: "tr_ab", duration_s: 0.5 };
+        STATE.activeTimelineCuts = [
+            { id: "clip_a", track: "V1", type: "video", video_id: 101, inFrame: 0, outFrame: 48, timelineStartFrame: 0, link_id: "lnk_a", effects: [trOut] },
+            { id: "clip_a_aud", track: "A1", type: "audio", video_id: 101, inFrame: 0, outFrame: 48, timelineStartFrame: 0, link_id: "lnk_a" },
+            { id: "clip_b", track: "V1", type: "video", video_id: 101, inFrame: 48, outFrame: 96, timelineStartFrame: 48, effects: [trIn] },
+        ];
+        TIMELINE_STATE.transitions = [
+            { id: "tr_ab", type: "cross_dissolve", track: "V1", cutFrame: 48, clipAId: "clip_a", clipBId: "clip_b", durationFrames: 12 },
+        ];
+        Object.assign(mockWin, { TIMELINE_STATE, SEQUENCE_MANAGER, STATE });
+
+        const res = await executeLiveMcpCommand("nle_live_edit_cut", { action: "delete", clip_id: "clip_a" });
+        assert.equal(res.ok, true, `delete deve ter sucesso: ${JSON.stringify(res)}`);
+
+        const ids = TIMELINE_STATE._getCuts().map(c => c.id).sort();
+        assert.deepEqual(ids, ["clip_b"], "Apagar o vídeo leva junto o áudio do mesmo link_id");
+        assert.equal(TIMELINE_STATE.transitions.length, 0, "Transição tr_ab órfã deve sair da lista");
+        const b = TIMELINE_STATE._getCuts().find(c => c.id === "clip_b");
+        assert.ok(!(b.effects || []).some(e => e.transitionId === "tr_ab"), "Face 'in' de tr_ab não pode sobrar no clipe B");
+
+        const missing = await executeLiveMcpCommand("nle_live_edit_cut", { action: "delete", clip_id: "nao_existe" });
+        assert.equal(missing.ok, false, "Apagar clipe inexistente deve falhar explicitamente");
+    } finally {
+        disposeWebMCP();
+        restoreNav();
+        restoreDoc();
+        restoreWin();
+    }
+    ok("Delete ao vivo remove par A/V e limpa a transição órfã (paridade com o Delete nativo)");
+}
+
 console.log(`\n🎉 AUTOTESTE ESTÁGIO 3A-web CONCLUÍDO COM SUCESSO (${testCount}/${testCount} baterias)!`);

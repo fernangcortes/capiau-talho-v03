@@ -604,21 +604,98 @@ def aplicar_tratamento_audio_tool(
 # ── Handlers das 16 tools canônicas ─────────────────────────────────────────
 
 
+# Padrão de recorte quando o chamador é um agente MCP (resposta limitada a ~32k caracteres).
+MCP_TIMELINE_STATE_LIMIT_PADRAO = 50
+# Carimbo de tempo a cada N palavras do mesmo falante (monólogo longo continua cortável).
+TRANSCRICAO_CARIMBO_A_CADA = 40
+
+
+def _janela_de_clipes(
+    clips: List[Dict[str, Any]],
+    start_of,
+    end_of,
+    start_s: Optional[float],
+    end_s: Optional[float],
+) -> List[Dict[str, Any]]:
+    """Ordena por início e mantém só os clipes que se sobrepõem a [start_s, end_s]."""
+    out = []
+    for c in clips:
+        ini = start_of(c)
+        fim = end_of(c)
+        if start_s is not None and fim <= float(start_s):
+            continue
+        if end_s is not None and ini >= float(end_s):
+            continue
+        out.append(c)
+    out.sort(key=lambda c: (start_of(c), str(c.get("track", "")), str(c.get("id", ""))))
+    return out
+
+
+def _descricao_filtro_tempo(start_s: Optional[float], end_s: Optional[float]) -> str:
+    if start_s is None and end_s is None:
+        return "sem filtro de tempo"
+    ini = f"{float(start_s):.2f}s" if start_s is not None else "início"
+    fim = f"{float(end_s):.2f}s" if end_s is not None else "fim"
+    return f"de {ini} a {fim}"
+
+
 def handle_get_timeline_state(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     shadow = _load_shadow_timeline(ctx)
-    return TimelineAIService.build_timeline_context(
+    start_s = args.get("start_s")
+    end_s = args.get("end_s")
+    offset = max(0, int(args.get("offset") or 0))
+    limit = args.get("limit")
+    if limit is None and ctx.source == "mcp":
+        limit = MCP_TIMELINE_STATE_LIMIT_PADRAO
+
+    todos = _normalized_clips_for_context(shadow)
+    janela = _janela_de_clipes(
+        todos,
+        lambda c: float(c.get("timeline_start_s", 0.0)),
+        lambda c: float(c.get("timeline_start_s", 0.0))
+        + (float(c.get("out_s", 0.0)) - float(c.get("in_s", 0.0))),
+        start_s,
+        end_s,
+    )
+    total = len(janela)
+    fatia = janela[offset: offset + int(limit)] if limit is not None else janela[offset:]
+    tem_mais = offset + len(fatia) < total
+
+    texto = TimelineAIService.build_timeline_context(
         ctx.project_id,
-        _normalized_clips_for_context(shadow),
+        fatia,
         shadow.tracks,
         shadow.fps,
     )
+    recortado = start_s is not None or end_s is not None or offset > 0 or tem_mais
+    if not recortado:
+        return texto
+    if fatia:
+        faixa = f"clipes {offset + 1}–{offset + len(fatia)} de {total}"
+    else:
+        faixa = f"nenhum clipe a partir do offset {offset} (total na janela: {total})"
+    rodape = (
+        f"\n\nJANELA: {faixa} ({_descricao_filtro_tempo(start_s, end_s)}; "
+        f"timeline completa tem {len(todos)} clipes). Lacunas de cobertura acima "
+        "consideram só esta janela."
+    )
+    if tem_mais:
+        rodape += (
+            f" tem_mais: sim — próxima parte: get_timeline_state com offset={offset + len(fatia)}"
+            + (f" e os mesmos start_s/end_s" if (start_s is not None or end_s is not None) else "")
+            + "."
+        )
+    else:
+        rodape += " tem_mais: não."
+    return texto + rodape
 
 
 def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     q = args.get("query", "")
     mtype = args.get("media_type")
+    limit = max(1, min(30, int(args.get("limit") or 8)))
     search_meta = RAGService.search_hybrid(
-        ctx.project_id, q, media_type=mtype, limit=8, return_meta=True
+        ctx.project_id, q, media_type=mtype, limit=limit, return_meta=True
     )
     if search_meta["index_status"] != "ok":
         return (
@@ -644,28 +721,43 @@ def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
 
 
 def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    """Transcrição paginada: cada limite de tempo vale sozinho e o corte nunca é silencioso."""
     vid = int(args.get("video_id", 0))
     s_time = args.get("start_time")
     e_time = args.get("end_time")
+    offset = max(0, int(args.get("offset") or 0))
+    limit = max(1, min(4000, int(args.get("limit") or 1500)))
+
+    where = ["video_id = ?"]
+    params: List[Any] = [vid]
+    if s_time is not None:
+        where.append("start_time >= ?")
+        params.append(float(s_time))
+    if e_time is not None:
+        where.append("end_time <= ?")
+        params.append(float(e_time))
+    where_sql = " AND ".join(where)
+
     with get_db() as conn:
         cursor = conn.cursor()
-        if s_time is not None and e_time is not None:
-            cursor.execute(
-                "SELECT word, speaker_id, start_time FROM transcript "
-                "WHERE video_id = ? AND start_time >= ? AND end_time <= ? ORDER BY start_time",
-                (vid, s_time, e_time),
-            )
-        else:
-            cursor.execute(
-                "SELECT word, speaker_id, start_time FROM transcript "
-                "WHERE video_id = ? ORDER BY start_time LIMIT 200",
-                (vid,),
-            )
-        t_rows = cursor.fetchall()
+        total = int(cursor.execute(
+            f"SELECT COUNT(*) AS n FROM transcript WHERE {where_sql}", params
+        ).fetchone()["n"])
+        # Busca limit+1 para saber, sem segunda consulta, onde começa a próxima parte.
+        t_rows = cursor.execute(
+            f"SELECT word, speaker_id, start_time FROM transcript WHERE {where_sql} "
+            "ORDER BY start_time, id LIMIT ? OFFSET ?",
+            [*params, limit + 1, offset],
+        ).fetchall()
+
+    tem_mais = len(t_rows) > limit
+    proximo_start = float(t_rows[limit]["start_time"]) if tem_mais else None
+    t_rows = t_rows[:limit]
 
     lines_grouped = []
     last_spk = None
     curr_words: List[str] = []
+    palavras_desde_carimbo = 0
     for tr in t_rows:
         spk = tr["speaker_id"]
         w = tr["word"]
@@ -675,11 +767,40 @@ def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> st
                 lines_grouped.append(f"{last_spk}: {''.join(curr_words)}")
             last_spk = spk
             curr_words = [f" [{ts:.1f}s] {w}"]
+            palavras_desde_carimbo = 0
+        elif w in [".", ",", "!", "?", ";"]:
+            curr_words.append(w)
         else:
-            curr_words.append(w if w in [".", ",", "!", "?", ";"] else " " + w)
+            palavras_desde_carimbo += 1
+            if palavras_desde_carimbo >= TRANSCRICAO_CARIMBO_A_CADA:
+                curr_words.append(f" [{ts:.1f}s] {w}")
+                palavras_desde_carimbo = 0
+            else:
+                curr_words.append(" " + w)
     if curr_words:
         lines_grouped.append(f"{last_spk}: {''.join(curr_words)}")
-    return "\n".join(lines_grouped) if lines_grouped else "(nenhuma transcrição encontrada)"
+
+    if not lines_grouped:
+        if total and offset >= total:
+            return (
+                f"(nenhuma palavra a partir do offset {offset}; o intervalo tem {total} palavras)"
+            )
+        return "(nenhuma transcrição encontrada)"
+
+    texto = "\n".join(lines_grouped)
+    if tem_mais or offset > 0:
+        faixa = f"palavras {offset + 1}–{offset + len(t_rows)} de {total}"
+        rodape = f"\n\n[{faixa} ({_descricao_filtro_tempo(s_time, e_time)})"
+        if tem_mais:
+            rodape += (
+                f"; tem_mais: sim — próxima parte: start_time={proximo_start:.2f}"
+                + (f" e end_time={float(e_time):.2f}" if e_time is not None else "")
+                + f" (ou offset={offset + len(t_rows)} com os mesmos limites)]"
+            )
+        else:
+            rodape += "; tem_mais: não]"
+        texto += rodape
+    return texto
 
 
 def handle_analyze_coverage(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
@@ -981,7 +1102,7 @@ def handle_ajustar_audio_ao_vivo(args: Dict[str, Any], ctx: ToolExecutionContext
 
 
 def handle_get_project_overview(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
-    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    project_id = int(args.get("project_id") or ctx.project_id)
     with get_db() as conn:
         cursor = conn.cursor()
         proj_row = cursor.execute(
@@ -1059,7 +1180,7 @@ def handle_get_project_overview(args: Dict[str, Any], ctx: ToolExecutionContext)
 
 
 def handle_search_visual(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
-    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    project_id = int(args.get("project_id") or ctx.project_id)
     query = str(args["query"])
     limit = int(args.get("limit") or 12)
     try:
@@ -1113,6 +1234,7 @@ def handle_get_video_segments(args: Dict[str, Any], ctx: ToolExecutionContext) -
     video_id = int(args["video_id"])
     kind = args.get("kind")
     limit = int(args.get("limit") or 100)
+    offset = max(0, int(args.get("offset") or 0))
     with get_db() as conn:
         cursor = conn.cursor()
         vrow = cursor.execute(
@@ -1124,22 +1246,30 @@ def handle_get_video_segments(args: Dict[str, Any], ctx: ToolExecutionContext) -
                 {"ok": False, "error": f"Vídeo {video_id} não encontrado."},
                 ensure_ascii=False,
             )
-        sql = (
-            "SELECT id, kind, start_time, end_time, reason, motion_label, "
-            "shot_scale, shot_scale_score FROM media_segment WHERE video_id = ?"
-        )
+        where = "WHERE video_id = ?"
         params: List[Any] = [video_id]
         if kind:
-            sql += " AND kind = ?"
+            where += " AND kind = ?"
             params.append(kind)
-        sql += " ORDER BY start_time ASC LIMIT ?"
-        params.append(limit)
-        rows = [dict(r) for r in cursor.execute(sql, params).fetchall()]
+        total = int(cursor.execute(
+            f"SELECT COUNT(*) AS n FROM media_segment {where}", params
+        ).fetchone()["n"])
+        sql = (
+            "SELECT id, kind, start_time, end_time, reason, motion_label, "
+            f"shot_scale, shot_scale_score FROM media_segment {where} "
+            "ORDER BY start_time ASC, id ASC LIMIT ? OFFSET ?"
+        )
+        rows = [dict(r) for r in cursor.execute(sql, [*params, limit, offset]).fetchall()]
+    tem_mais = offset + len(rows) < total
     return json.dumps(
         {
             "ok": True,
             "video": dict(vrow),
             "count": len(rows),
+            "total": total,
+            "offset": offset,
+            "tem_mais": tem_mais,
+            "proximo_offset": (offset + len(rows)) if tem_mais else None,
             "segments": rows,
         },
         ensure_ascii=False,
@@ -1147,7 +1277,7 @@ def handle_get_video_segments(args: Dict[str, Any], ctx: ToolExecutionContext) -
 
 
 def handle_list_timelines(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
-    project_id = int(args.get("project_id") or ctx.project_id or 1)
+    project_id = int(args.get("project_id") or ctx.project_id)
     with get_db() as conn:
         timelines = ProjectRepository.list_timelines(conn, project_id)
     return json.dumps(
@@ -1169,6 +1299,34 @@ def handle_get_timeline_by_id(args: Dict[str, Any], ctx: ToolExecutionContext) -
                 ensure_ascii=False,
             )
         seq = ProjectRepository.parse_sequence(row["sequence_json"])
+
+    fps = float(seq.get("fps") or 24.0)
+    start_s = args.get("start_s")
+    end_s = args.get("end_s")
+    offset = max(0, int(args.get("offset") or 0))
+    limit = max(1, min(500, int(args.get("limit") or 40)))
+
+    def _ini(c: Dict[str, Any]) -> float:
+        if c.get("timeline_start") is not None:
+            return float(c["timeline_start"])
+        return float(c.get("timelineStartFrame") or 0) / fps
+
+    def _fim(c: Dict[str, Any]) -> float:
+        if c.get("in") is not None and c.get("out") is not None:
+            return _ini(c) + (float(c["out"]) - float(c["in"]))
+        return _ini(c) + (float(c.get("outFrame") or 0) - float(c.get("inFrame") or 0)) / fps
+
+    todos = list(seq.get("clips", []) or [])
+    janela = _janela_de_clipes(todos, _ini, _fim, start_s, end_s)
+    fatia = janela[offset: offset + limit]
+    tem_mais = offset + len(fatia) < len(janela)
+    ids_fatia = {c.get("id") for c in fatia}
+    todas_transicoes = list(seq.get("transitions", []) or [])
+    transicoes = [
+        t for t in todas_transicoes
+        if not (t.get("clipAId") or t.get("clipBId"))
+        or t.get("clipAId") in ids_fatia or t.get("clipBId") in ids_fatia
+    ]
     return json.dumps(
         {
             "ok": True,
@@ -1183,9 +1341,20 @@ def handle_get_timeline_by_id(args: Dict[str, Any], ctx: ToolExecutionContext) -
                 "width": seq.get("width", 1920),
                 "height": seq.get("height", 1080),
                 "tracks": seq.get("tracks", []),
-                "clips": seq.get("clips", []),
-                "transitions": seq.get("transitions", []),
+                "clips": fatia,
+                "transitions": transicoes,
                 "markers": seq.get("markers", []),
+            },
+            "janela": {
+                "filtro_tempo": _descricao_filtro_tempo(start_s, end_s),
+                "total_clips": len(todos),
+                "total_clips_na_janela": len(janela),
+                "offset": offset,
+                "limit": limit,
+                "count": len(fatia),
+                "tem_mais": tem_mais,
+                "proximo_offset": (offset + len(fatia)) if tem_mais else None,
+                "total_transicoes": len(todas_transicoes),
             },
         },
         ensure_ascii=False,

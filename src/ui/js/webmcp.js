@@ -1092,13 +1092,25 @@ async function _execLiveEditCut(args = {}) {
     }
 
     if (action === "delete") {
-        const runMut = () => {
-            const list = (state.activeTimelineCuts || []).filter(c => String(c.id) !== String(args.clip_id));
-            state.activeTimelineCuts = list;
-        };
-        if (hist?.record) hist.record(runMut); else runMut();
+        // Mesmo caminho do Delete nativo (lift): leva junto o par A/V do `link_id`,
+        // respeita cadeado de pista e limpa seleção. Em seguida as transições que
+        // ficaram órfãs (face "in"/"out" do mesmo `transitionId` no vizinho) saem
+        // pelo `validateTransitions`, que o `_setCuts` não roda fora do modo isolado.
+        const clipId = args.clip_id;
+        const exists = (state.activeTimelineCuts || []).some(c => String(c.id) === String(clipId));
+        if (!exists) return { ok: false, action, clip_id: clipId, error: `Clipe não encontrado: ${clipId}` };
+        if (typeof ts.liftDeleteClip !== "function") {
+            return { ok: false, action, clip_id: clipId, error: "TIMELINE_STATE.liftDeleteClip indisponível." };
+        }
+        const deleted = ts.liftDeleteClip(clipId) !== false;
+        if (deleted) {
+            try { ts.validateTransitions?.(); } catch {}
+        }
         _syncProgramAndTimeline();
-        return _liveStateSummary({ action, clip_id: args.clip_id });
+        if (!deleted) {
+            return { ok: false, action, clip_id: clipId, error: "Clipe em pista travada (cadeado); nada foi apagado." };
+        }
+        return _liveStateSummary({ action, clip_id: clipId, deleted: true });
     }
 
     if (action === "save_timeline") {
@@ -1520,6 +1532,47 @@ async function _sendUiAck(token, reqId, result) {
     } catch {}
 }
 
+let _uiBridgeClientId = null;
+let _uiBridgeFocusCleanup = null;
+
+async function _sendUiFocus(token) {
+    if (!_uiBridgeClientId || !token) return;
+    try {
+        await fetch("/api/mcp/ui-focus", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ client_id: _uiBridgeClientId }),
+        });
+    } catch {}
+}
+
+/**
+ * A ponte entrega cada comando a UMA aba (a usada por último). Esta aba se
+ * anuncia como ativa ao ganhar foco ou voltar a ficar visível.
+ */
+function _installUiFocusReporter(win, doc) {
+    if (_uiBridgeFocusCleanup) {
+        try { _uiBridgeFocusCleanup(); } catch {}
+        _uiBridgeFocusCleanup = null;
+    }
+    if (!win?.addEventListener) return;
+    const report = async () => {
+        if (doc?.visibilityState && doc.visibilityState !== "visible") return;
+        const token = await _resolveLocalAuthToken();
+        await _sendUiFocus(token);
+    };
+    const onVisibility = () => { if (doc?.visibilityState === "visible") report(); };
+    win.addEventListener("focus", report);
+    doc?.addEventListener?.("visibilitychange", onVisibility);
+    _uiBridgeFocusCleanup = () => {
+        win.removeEventListener?.("focus", report);
+        doc?.removeEventListener?.("visibilitychange", onVisibility);
+    };
+}
+
 function _startUiBridgeStream() {
     const win = _getWin();
     const doc = _getDoc();
@@ -1532,6 +1585,7 @@ function _startUiBridgeStream() {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     _uiBridgeController = controller;
     const signal = controller?.signal;
+    _installUiFocusReporter(win, doc);
 
     const pump = async () => {
         while (!signal?.aborted) {
@@ -1571,7 +1625,18 @@ function _startUiBridgeStream() {
                             if (line.startsWith("event:")) eventName = line.slice(6).trim();
                             else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
                         }
-                        if (eventName === "mcp_command" && dataLines.length > 0) {
+                        if (eventName === "hello" && dataLines.length > 0) {
+                            let hello = null;
+                            try { hello = JSON.parse(dataLines.join("\n")); } catch {}
+                            if (hello?.client_id) {
+                                _uiBridgeClientId = hello.client_id;
+                                // Aba recém-conectada só toma a frente se estiver em uso.
+                                const inUse = typeof doc?.hasFocus === "function"
+                                    ? doc.hasFocus()
+                                    : doc?.visibilityState === "visible";
+                                if (inUse) await _sendUiFocus(token);
+                            }
+                        } else if (eventName === "mcp_command" && dataLines.length > 0) {
                             let cmd = null;
                             try { cmd = JSON.parse(dataLines.join("\n")); } catch {}
                             if (cmd && cmd.req_id && cmd.tool) {
@@ -1603,6 +1668,11 @@ export function disposeWebMCP() {
         }
         _uiBridgeController = null;
     }
+    if (_uiBridgeFocusCleanup) {
+        try { _uiBridgeFocusCleanup(); } catch {}
+        _uiBridgeFocusCleanup = null;
+    }
+    _uiBridgeClientId = null;
     if (_activeController) {
         try {
             _activeController.abort();

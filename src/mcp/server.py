@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from src.db.connection import get_db
 from src.db.repositories.narrative import NarrativeRepository
 from src.mcp.safety import (
+    TRUNCATION_HINT,
+    get_max_tool_output_chars,
     neutralize_prompt_injection,
     sanitize_structured_data,
     truncate_tool_output,
@@ -110,8 +112,24 @@ def _resolve_int_arg(
     return default
 
 
+_ERRO_TEXTUAL_RE = re.compile(r"^\s*(?:Erro\b|Error\b)", re.IGNORECASE)
+
+
+def _handler_reported_failure(raw_output: Any, parsed: Any) -> bool:
+    """Detecta falha relatada pelo próprio handler: JSON `{"ok": false}` ou texto iniciado por 'Erro'."""
+    if isinstance(parsed, dict) and parsed.get("ok") is False:
+        return True
+    if parsed is None and isinstance(raw_output, str) and _ERRO_TEXTUAL_RE.match(raw_output):
+        return True
+    return False
+
+
 def _format_tool_success(raw_output: str) -> Dict[str, Any]:
-    """Aplica sanitização de segurança e preenche structuredContent quando JSON dict."""
+    """Aplica sanitização de segurança e preenche structuredContent quando JSON dict.
+
+    `isError` reflete o resultado do handler (o registro só informa se a tool existe).
+    """
+    parsed: Any = None
     if isinstance(raw_output, str):
         try:
             parsed = json.loads(raw_output)
@@ -121,20 +139,95 @@ def _format_tool_success(raw_output: str) -> Dict[str, Any]:
         if isinstance(parsed, (dict, list)):
             clean_obj = sanitize_structured_data(parsed)
             serialized = json.dumps(clean_obj, ensure_ascii=False)
-            safe_text = truncate_tool_output(serialized)
+            limit = get_max_tool_output_chars()
             result: Dict[str, Any] = {
-                "content": [{"type": "text", "text": safe_text}],
-                "isError": False,
+                "content": [{"type": "text", "text": truncate_tool_output(serialized, limit)}],
+                "isError": _handler_reported_failure(raw_output, parsed),
             }
-            if isinstance(clean_obj, dict):
-                result["structuredContent"] = clean_obj
+            if len(serialized) <= limit:
+                if isinstance(clean_obj, dict):
+                    result["structuredContent"] = clean_obj
+            else:
+                # Acima do limite: sem structuredContent (que escaparia do corte) e com aviso explícito.
+                result["_meta"] = _truncation_meta(len(serialized), limit)
             return result
 
-    safe_text = truncate_tool_output(neutralize_prompt_injection(str(raw_output)))
-    return {
-        "content": [{"type": "text", "text": safe_text}],
-        "isError": False,
+    text = neutralize_prompt_injection(str(raw_output))
+    limit = get_max_tool_output_chars()
+    result = {
+        "content": [{"type": "text", "text": truncate_tool_output(text, limit)}],
+        "isError": _handler_reported_failure(raw_output, None),
     }
+    if len(text) > limit:
+        result["_meta"] = _truncation_meta(len(text), limit)
+    return result
+
+
+def _truncation_meta(original_chars: int, limit: int) -> Dict[str, Any]:
+    return {
+        "truncado": True,
+        "caracteres_originais": int(original_chars),
+        "limite": int(limit),
+        "como_continuar": TRUNCATION_HINT,
+    }
+
+
+# Tools que se apoiam só em IDs explícitos (vídeo, timeline) ou na aba ao vivo:
+# não precisam de projeto resolvido.
+_TOOLS_SEM_PROJETO = frozenset({
+    "get_transcript",
+    "get_video_segments",
+    "get_timeline_by_id",
+    "export_timeline_otio",
+})
+
+
+def _tool_needs_project(name: str) -> bool:
+    return name not in _TOOLS_SEM_PROJETO and not name.startswith("nle_live_")
+
+
+class _ProjectResolutionError(Exception):
+    pass
+
+
+def _resolve_project_for_call(
+    name: str,
+    schema_fields: Any,
+    arguments: Dict[str, Any],
+    header_project_id: Optional[int],
+    timeline_id: Optional[int],
+) -> Tuple[Optional[int], str]:
+    """Resolve o projeto de um tools/call sem cair calado no projeto 1.
+
+    Ordem: argumento do schema -> cabeçalho/query -> projeto da timeline informada ->
+    único projeto do banco. Sem nenhum deles, erro explícito (se a tool precisar de projeto).
+    """
+    if "project_id" in schema_fields:
+        from_args = _resolve_int_arg(arguments.get("project_id"), None, default=None)
+        if from_args is not None:
+            return from_args, "argumento"
+    if header_project_id is not None:
+        return header_project_id, "cabecalho"
+    with get_db() as conn:
+        if timeline_id is not None:
+            row = conn.execute(
+                "SELECT project_id FROM timeline WHERE id = ?", (int(timeline_id),)
+            ).fetchone()
+            if row and row["project_id"] is not None:
+                return int(row["project_id"]), "timeline"
+        ids = [int(r["id"]) for r in conn.execute("SELECT id FROM project ORDER BY id LIMIT 2").fetchall()]
+    if len(ids) == 1:
+        return ids[0], "unico_projeto"
+    if not _tool_needs_project(name):
+        return None, "dispensado"
+    raise _ProjectResolutionError(
+        f"Projeto não informado para '{name}'. Informe o projeto pelo cabeçalho "
+        "'X-Capiau-Project-Id', pela query '?project_id=' (no stdio_bridge: --project-id "
+        "ou CAPIAU_PROJECT_ID)"
+        + (" ou pelo argumento 'project_id'" if "project_id" in schema_fields else "")
+        + (". Use list_timelines/get_project_overview para descobrir os IDs." if ids else
+           ". Não há projetos cadastrados.")
+    )
 
 
 def _read_project_themes_json(project_id: int) -> str:
@@ -394,13 +487,15 @@ class MCPStreamableHTTPServer:
             return {}, None
 
         if method == "tools/list":
+            # `params.profile` só pode REDUZIR o perfil da conexão (full -> lite), nunca ampliar.
             req_profile = params.get("profile")
-            eff_profile = req_profile if req_profile in ("lite", "full") else profile
+            eff_profile = "lite" if req_profile == "lite" else profile
             return {"tools": TOOL_REGISTRY.to_mcp_tools(profile=eff_profile)}, None
 
         if method == "tools/call":
             result = await self._handle_tools_call(
                 params,
+                profile=profile,
                 project_id=project_id,
                 timeline_id=timeline_id,
             )
@@ -454,6 +549,7 @@ class MCPStreamableHTTPServer:
         self,
         params: Dict[str, Any],
         *,
+        profile: str = "full",
         project_id: Optional[int],
         timeline_id: Optional[int],
     ) -> Dict[str, Any]:
@@ -469,15 +565,40 @@ class MCPStreamableHTTPServer:
         spec = TOOL_REGISTRY.get(name)
         if spec is None or "mcp" not in spec.scopes:
             raise _RPCError(-32602, f"Ferramenta desconhecida: {name}")
+        eff_profile = profile if profile in ("lite", "full") else "full"
+        if eff_profile not in spec.profiles:
+            # O perfil é contrato de execução, não só de listagem: `lite` nunca executa tool `full`.
+            raise _RPCError(
+                -32602,
+                f"Ferramenta '{name}' indisponível no perfil '{eff_profile}'.",
+                {"profile": eff_profile, "allowed_profiles": sorted(spec.profiles)},
+            )
 
-        resolved_project_id = _resolve_int_arg(
-            arguments.get("project_id"), project_id, default=1
-        )
+        # Só lê do `arguments` o que o schema declara (os schemas recusam campos extras).
+        schema_fields = getattr(spec.args_model, "model_fields", {}) or {}
         resolved_timeline_id = _resolve_int_arg(
-            arguments.get("timeline_id"), timeline_id, default=None
+            arguments.get("timeline_id") if "timeline_id" in schema_fields else None,
+            timeline_id,
+            default=None,
         )
+        try:
+            resolved_project_id, _origem = await run_in_threadpool(
+                _resolve_project_for_call,
+                name,
+                schema_fields,
+                arguments,
+                project_id,
+                resolved_timeline_id,
+            )
+        except _ProjectResolutionError as exc:
+            return {
+                "content": [{"type": "text", "text": neutralize_prompt_injection(str(exc))}],
+                "isError": True,
+            }
+        if "project_id" in schema_fields and resolved_project_id is not None:
+            arguments.setdefault("project_id", resolved_project_id)
         ctx = ToolExecutionContext(
-            project_id=int(resolved_project_id or 1),
+            project_id=int(resolved_project_id) if resolved_project_id is not None else 0,
             timeline_id=resolved_timeline_id,
             source="mcp",
         )

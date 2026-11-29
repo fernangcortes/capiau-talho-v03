@@ -551,6 +551,267 @@ def test_mcp_ui_bridge_routes_and_roundtrip(isolated_env):
         loop.close()
 
 
+def test_mcp_ui_bridge_entrega_a_uma_aba_so(isolated_env):
+    """Com 2 abas, só a usada por último recebe o comando; foco troca o destino."""
+    import asyncio
+    import threading
+    from src.api.server import app
+    from src.mcp.ui_bridge import UI_BRIDGE
+
+    client = TestClient(app)
+    auth = {"Authorization": f"Bearer {isolated_env['token']}", "Origin": "http://127.0.0.1:8000"}
+
+    r_sse = client.get("/api/mcp/ui-events?once=1", headers=auth)
+    assert "event: hello" in r_sse.text and '"client_id"' in r_sse.text
+
+    loop = asyncio.new_event_loop()
+    id_a, q_a = UI_BRIDGE.subscribe(loop)
+    time.sleep(0.01)
+    id_b, q_b = UI_BRIDGE.subscribe(loop)
+
+    def _dispatch_and_ack(expected_queue, other_queue, label):
+        holder: dict = {}
+
+        def _run():
+            holder["resp"] = UI_BRIDGE.dispatch_and_wait(
+                "nle_live_edit_cut", {"action": "color_label", "clip_id": "cut_int_1"}, timeout=5.0
+            )
+
+        async def _pump():
+            cmd = await asyncio.wait_for(expected_queue.get(), timeout=3.0)
+            await asyncio.sleep(0.05)
+            assert other_queue.empty(), f"{label}: a outra aba não pode receber o comando"
+            client.post("/api/mcp/ui-ack", headers=auth,
+                        json={"req_id": cmd["req_id"], "result": {"ok": True}})
+            return cmd
+
+        t = threading.Thread(target=_run, daemon=True)
+        t.start()
+        cmd = loop.run_until_complete(_pump())
+        t.join(timeout=3.0)
+        assert holder["resp"]["ok"] is True
+        return cmd
+
+    try:
+        # B conectou por último -> B é o destino
+        cmd = _dispatch_and_ack(q_b, q_a, "sem foco")
+        assert cmd["target_client_id"] == id_b
+        # A ganha foco -> A passa a ser o destino
+        time.sleep(0.01)
+        r_focus = client.post("/api/mcp/ui-focus", headers=auth, json={"client_id": id_a})
+        assert r_focus.status_code == 200 and r_focus.json()["target_client_id"] == id_a
+        cmd = _dispatch_and_ack(q_a, q_b, "após foco em A")
+        assert cmd["target_client_id"] == id_a
+        assert client.post("/api/mcp/ui-focus", headers=auth,
+                           json={"client_id": "ui_inexistente"}).json()["ok"] is False
+    finally:
+        UI_BRIDGE.unsubscribe(id_a)
+        UI_BRIDGE.unsubscribe(id_b)
+        loop.close()
+
+
+def _mcp_tools_call(client, isolated_env, profile, name, args):
+    return client.post(
+        f"/mcp?profile={profile}&project_id={isolated_env['project_id']}",
+        headers={"Authorization": f"Bearer {isolated_env['token']}"},
+        json={"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+              "params": {"name": name, "arguments": args}},
+    ).json()
+
+
+def test_mcp_perfil_lite_bloqueia_execucao_de_tool_full(isolated_env):
+    """`lite` não pode executar tool `full`, nem ampliar o perfil via tools/list."""
+    from src.api.server import app
+
+    client = TestClient(app)
+    auth = {"Authorization": f"Bearer {isolated_env['token']}"}
+    tid = isolated_env["timeline_id"]
+
+    for name, args in (
+        ("export_timeline_otio", {"timeline_id": tid}),
+        ("get_timeline_by_id", {"timeline_id": tid}),
+        ("nle_live_edit_cut", {"action": "save_timeline"}),
+    ):
+        resp = _mcp_tools_call(client, isolated_env, "lite", name, args)
+        assert "error" in resp, f"lite executou {name}: {resp}"
+        assert resp["error"]["code"] == -32602
+        assert "perfil 'lite'" in resp["error"]["message"]
+
+    # Ferramenta do próprio perfil lite continua executando
+    ok_resp = _mcp_tools_call(client, isolated_env, "lite", "list_timelines", {})
+    assert "result" in ok_resp and ok_resp["result"]["isError"] is False
+
+    # tools/list numa conexão lite não sobe para full; numa full pode descer para lite
+    up = client.post("/mcp?profile=lite", headers=auth, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"profile": "full"}})
+    assert len(up.json()["result"]["tools"]) == 10
+    down = client.post("/mcp?profile=full", headers=auth, json={
+        "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"profile": "lite"}})
+    assert len(down.json()["result"]["tools"]) == 10
+
+
+def test_mcp_falha_do_handler_vira_isError(isolated_env):
+    """Handler que devolve {"ok": false} ou texto 'Erro...' deve sair com isError=True."""
+    from src.api.server import app
+    from src.mcp.server import _format_tool_success
+
+    client = TestClient(app)
+    resp = _mcp_tools_call(client, isolated_env, "full", "get_timeline_by_id", {"timeline_id": 999999})
+    assert resp["result"]["isError"] is True
+    assert resp["result"]["structuredContent"]["ok"] is False
+
+    assert _format_tool_success("Erro: clipe inexistente")["isError"] is True
+    assert _format_tool_success('{"ok": true, "x": 1}')["isError"] is False
+    assert _format_tool_success("Clipe inserido em V1.")["isError"] is False
+    grande = json.dumps({"ok": True, "blob": "x" * 40000})
+    out = _format_tool_success(grande)
+    assert out["isError"] is False and "structuredContent" not in out
+
+
+def _mcp_call_headers(client, isolated_env, name, args, *, project=True, timeline_id=None):
+    headers = {"Authorization": f"Bearer {isolated_env['token']}"}
+    if project:
+        headers["X-Capiau-Project-Id"] = str(isolated_env["project_id"])
+    if timeline_id is not None:
+        headers["X-Capiau-Timeline-Id"] = str(timeline_id)
+    return client.post("/mcp", headers=headers, json={
+        "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": name, "arguments": args},
+    }).json()["result"]
+
+
+def _text(result):
+    return result["content"][0]["text"]
+
+
+def test_mcp_transcricao_paginada_e_limites_soltos(isolated_env):
+    """>200 palavras: início só, fim só, paginação com próximo start_time e carimbos no monólogo."""
+    import re as _re
+    from src.api.server import app
+
+    vid = isolated_env["vid1"]
+    with get_db() as conn:
+        conn.executemany(
+            "INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id) VALUES (?, ?, ?, ?, ?)",
+            [(vid, f"p{i}", 10.0 + i * 0.3, 10.0 + i * 0.3 + 0.25, "Speaker A") for i in range(500)],
+        )
+        conn.commit()
+    client = TestClient(app)
+
+    # Sem intervalo: tudo cabe no padrão (502 < 1500) e não há rodapé de corte.
+    full = _text(_mcp_call_headers(client, isolated_env, "get_transcript", {"video_id": vid}))
+    assert "p499" in full and "tem_mais" not in full
+    # Monólogo de 500 palavras ganha carimbo de tempo a cada 40 palavras.
+    assert len(_re.findall(r"\[\d+\.\ds\]", full)) >= 500 // 40
+
+    # Só start_time (antes era ignorado e caía nas 200 primeiras palavras)
+    so_ini = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                     {"video_id": vid, "start_time": 100.0}))
+    assert "p0 " not in so_ini and "Olá" not in so_ini and "p499" in so_ini
+    primeiro_ts = float(_re.search(r"\[(\d+\.\d)s\]", so_ini).group(1))
+    assert primeiro_ts >= 100.0
+
+    # Só end_time
+    so_fim = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                     {"video_id": vid, "end_time": 20.0}))
+    assert "p0" in so_fim and "p40 " not in so_fim and "p499" not in so_fim
+
+    # Paginação: 100 palavras por vez, sem buraco nem repetição entre as partes
+    parte1 = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                     {"video_id": vid, "limit": 100}))
+    assert "tem_mais: sim" in parte1 and "palavras 1–100 de 502" in parte1
+    prox = float(_re.search(r"start_time=(\d+\.\d+)", parte1).group(1))
+    parte2 = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                     {"video_id": vid, "limit": 100, "start_time": prox}))
+    corpo1 = parte1.split("\n\n[palavras")[0]
+    assert corpo1.rstrip().endswith(" p97"), "parte 1 = Olá, documentário, p0..p97"
+    corpo2 = parte2.split("\n\n[palavras")[0]
+    assert _re.search(r"\]\s*p98\b", corpo2), "parte 2 começa exatamente em p98"
+    assert not _re.search(r"\bp97\b", corpo2)
+    por_offset = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                         {"video_id": vid, "limit": 100, "offset": 100}))
+    assert "palavras 101–200 de 502" in por_offset
+
+
+def test_mcp_limite_de_saida_sinaliza_truncado(isolated_env, monkeypatch):
+    """Acima do limite: sem structuredContent, `_meta.truncado` e dica de continuação no texto."""
+    from src.api.server import app
+
+    vid2 = isolated_env["vid2"]
+    with get_db() as conn:
+        conn.executemany(
+            "INSERT INTO media_segment (project_id, video_id, kind, start_time, end_time, reason) "
+            "VALUES (?, ?, 'shot', ?, ?, ?)",
+            [(isolated_env["project_id"], vid2, 6.0 + i, 7.0 + i, "motivo " * 10) for i in range(60)],
+        )
+        conn.commit()
+    monkeypatch.setenv("CAPIAU_MCP_MAX_OUTPUT_CHARS", "2000")
+    client = TestClient(app)
+
+    res = _mcp_call_headers(client, isolated_env, "get_video_segments", {"video_id": vid2, "limit": 500})
+    assert "structuredContent" not in res
+    assert res["_meta"]["truncado"] is True and res["_meta"]["limite"] == 2000
+    assert len(_text(res)) <= 2000 and "próxima parte" in _text(res)
+
+    # Paginação de segmentos: offset + tem_mais/proximo_offset (cabe no limite)
+    pag = _mcp_call_headers(client, isolated_env, "get_video_segments",
+                            {"video_id": vid2, "limit": 5, "offset": 5})
+    sc = pag["structuredContent"]
+    assert sc["total"] == 61 and sc["count"] == 5 and sc["tem_mais"] is True and sc["proximo_offset"] == 10
+    assert "_meta" not in pag
+
+
+def test_mcp_timeline_com_janela_e_projeto_resolvido(isolated_env):
+    """Timeline longa sai em janelas com total/tem_mais; projeto nunca cai calado no 1."""
+    from src.api.server import app
+
+    pid = isolated_env["project_id"]
+    with get_db() as conn:
+        tl_longa = ProjectRepository.save_timeline(
+            conn, pid, "Corte Longo", "120 clipes",
+            cuts=[
+                {"id": f"c{i}", "type": "video", "video_id": isolated_env["vid1"],
+                 "in": 0.0, "out": 2.0, "timeline_start": i * 2.0, "track": "V1"}
+                for i in range(120)
+            ],
+            fps=24.0,
+        )
+        conn.commit()
+        n_projetos = conn.execute("SELECT COUNT(*) AS n FROM project").fetchone()["n"]
+    assert n_projetos >= 2, "o cenário precisa de mais de um projeto para testar o default calado"
+    client = TestClient(app)
+
+    by_id = _mcp_call_headers(client, isolated_env, "get_timeline_by_id", {"timeline_id": tl_longa})
+    j = by_id["structuredContent"]["janela"]
+    assert j["total_clips"] == 120 and j["count"] == 40 and j["tem_mais"] is True and j["proximo_offset"] == 40
+    win = _mcp_call_headers(client, isolated_env, "get_timeline_by_id",
+                            {"timeline_id": tl_longa, "start_s": 100.0, "end_s": 110.0})
+    ids = [c["id"] for c in win["structuredContent"]["timeline"]["clips"]]
+    assert ids == ["c50", "c51", "c52", "c53", "c54"]
+    assert win["structuredContent"]["janela"]["tem_mais"] is False
+
+    state = _text(_mcp_call_headers(client, isolated_env, "get_timeline_state", {},
+                                    timeline_id=tl_longa))
+    assert "JANELA: clipes 1–50 de 120" in state and "offset=50" in state
+    state2 = _text(_mcp_call_headers(client, isolated_env, "get_timeline_state",
+                                     {"offset": 100, "limit": 50}, timeline_id=tl_longa))
+    assert "clipes 101–120 de 120" in state2 and "tem_mais: não" in state2
+
+    # Sem projeto (2+ projetos no banco) -> erro claro, não projeto 1
+    sem = _mcp_call_headers(client, isolated_env, "get_timeline_state", {}, project=False)
+    assert sem["isError"] is True and "Projeto não informado" in _text(sem)
+    # Timeline informada resolve o projeto dela
+    via_tl = _mcp_call_headers(client, isolated_env, "list_timelines", {}, project=False, timeline_id=tl_longa)
+    assert via_tl["isError"] is False and via_tl["structuredContent"]["project_id"] == pid
+    # Cabeçalho vale para tools com project_id no schema (antes o default 1 do schema vencia)
+    via_header = _mcp_call_headers(client, isolated_env, "list_timelines", {})
+    assert via_header["structuredContent"]["project_id"] == pid
+    # Tool baseada só em ID explícito dispensa projeto
+    seg = _mcp_call_headers(client, isolated_env, "get_video_segments",
+                            {"video_id": isolated_env["vid2"]}, project=False)
+    assert seg["isError"] is False
+
+
 def test_stdio_bridge_e2e_subprocess_and_configs(isolated_env):
     """Testa `python -m src.mcp.stdio_bridge` real contra uvicorn efêmero + configs."""
     port = _free_port()

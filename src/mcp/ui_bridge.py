@@ -15,16 +15,27 @@ class _ClientSubscription:
     loop: asyncio.AbstractEventLoop
     queue: asyncio.Queue[Dict[str, Any]]
     connected_at: float
+    # Atualizado quando a aba ganha foco/visibilidade (POST /api/mcp/ui-focus).
+    last_active_at: float = 0.0
 
 
 @dataclass
 class _PendingRequest:
     event: threading.Event
     result: Optional[Dict[str, Any]] = None
+    target_client_id: Optional[str] = None
+
+
+def _preference_key(sub: _ClientSubscription) -> Tuple[float, float]:
+    return (sub.last_active_at, sub.connected_at)
 
 
 class UIBridgeBroker:
-    """Despacha comandos das tools MCP para a aba aberta do editor e aguarda ACK."""
+    """Despacha cada comando das tools MCP para UMA aba do editor (a usada por último) e aguarda ACK.
+
+    Broadcast para todas as abas fazia N abas aplicarem a mesma edição (e `save_timeline`
+    criar N timelines). Agora só a aba alvo executa; as demais ficam em espera.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -36,12 +47,14 @@ class UIBridgeBroker:
     def subscribe(self, loop: asyncio.AbstractEventLoop) -> Tuple[str, asyncio.Queue[Dict[str, Any]]]:
         client_id = f"ui_{secrets.token_urlsafe(8)}"
         queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=128)
+        now = time.time()
         with self._lock:
             self._clients[client_id] = _ClientSubscription(
                 client_id=client_id,
                 loop=loop,
                 queue=queue,
-                connected_at=time.time(),
+                connected_at=now,
+                last_active_at=now,
             )
         return client_id, queue
 
@@ -49,10 +62,21 @@ class UIBridgeBroker:
         with self._lock:
             self._clients.pop(client_id, None)
 
+    def mark_active(self, client_id: str) -> bool:
+        """Marca a aba como a mais recente em uso (foco/visibilidade); ela passa a receber os comandos."""
+        with self._lock:
+            sub = self._clients.get(client_id)
+            if sub is None:
+                return False
+            sub.last_active_at = time.time()
+            return True
+
     def status(self) -> Dict[str, Any]:
         with self._lock:
+            target = max(self._clients.values(), key=_preference_key, default=None)
             return {
                 "connected_clients": len(self._clients),
+                "target_client_id": target.client_id if target else None,
                 "last_ack_at": self._last_ack_at,
                 "dispatched_count": self._dispatched_count,
                 "pending_count": len(self._pending),
@@ -65,7 +89,10 @@ class UIBridgeBroker:
         timeout: float = 25.0,
     ) -> Dict[str, Any]:
         with self._lock:
-            subs: List[_ClientSubscription] = list(self._clients.values())
+            # Ordem de preferência: aba usada por último; se o loop dela morreu, a próxima.
+            subs: List[_ClientSubscription] = sorted(
+                self._clients.values(), key=_preference_key, reverse=True
+            )
             if not subs:
                 return {
                     "ok": False,
@@ -78,34 +105,38 @@ class UIBridgeBroker:
             pending = _PendingRequest(event=threading.Event())
             self._pending[req_id] = pending
             self._dispatched_count += 1
+
+        def _make_enqueue(sub: _ClientSubscription, payload: Dict[str, Any]):
+            def _enqueue() -> None:
+                try:
+                    if sub.queue.full():
+                        try:
+                            sub.queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            pass
+                    sub.queue.put_nowait(payload)
+                except Exception:
+                    pass
+            return _enqueue
+
+        target_id: Optional[str] = None
+        for sub in subs:
             payload = {
                 "req_id": req_id,
                 "tool": tool,
                 "args": dict(args or {}),
                 "ts": time.time(),
+                "target_client_id": sub.client_id,
             }
-
-        def _enqueue(sub: _ClientSubscription) -> None:
             try:
-                if sub.queue.full():
-                    try:
-                        sub.queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        pass
-                sub.queue.put_nowait(payload)
-            except Exception:
-                pass
-
-        # Envia para todas as abas conectadas (ex.: painel Browser da IDE e Chrome do usuário)
-        delivered = 0
-        for sub in subs:
-            try:
-                sub.loop.call_soon_threadsafe(_enqueue, sub)
-                delivered += 1
+                sub.loop.call_soon_threadsafe(_make_enqueue(sub, payload))
             except RuntimeError:
                 self.unsubscribe(sub.client_id)
+                continue
+            target_id = sub.client_id
+            break
 
-        if delivered == 0:
+        if target_id is None:
             with self._lock:
                 self._pending.pop(req_id, None)
             return {
@@ -114,6 +145,8 @@ class UIBridgeBroker:
                 "tool": tool,
                 "error": "Nenhuma aba conectada permaneceu ativa antes do envio do comando.",
             }
+        with self._lock:
+            pending.target_client_id = target_id
 
         signaled = pending.event.wait(timeout=max(0.5, float(timeout)))
         with self._lock:
@@ -124,9 +157,12 @@ class UIBridgeBroker:
                 "ok": False,
                 "req_id": req_id,
                 "tool": tool,
+                "target_client_id": target_id,
                 "error": f"Timeout ({timeout}s) aguardando execução e ACK da UI para '{tool}'.",
             }
-        return dict(slot.result)
+        result = dict(slot.result)
+        result.setdefault("target_client_id", target_id)
+        return result
 
     def resolve_ack(self, req_id: str, result: Dict[str, Any]) -> bool:
         with self._lock:

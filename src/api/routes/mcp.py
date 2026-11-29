@@ -229,6 +229,9 @@ async def mcp_ui_events_stream(request: Request):
     async def _stream():
         try:
             yield ": connected\n\n"
+            # A aba guarda o próprio client_id para avisar foco (POST /api/mcp/ui-focus).
+            hello = json.dumps({"client_id": client_id}, ensure_ascii=False)
+            yield f"event: hello\ndata: {hello}\n\n"
             if once:
                 return
             while True:
@@ -248,6 +251,17 @@ async def mcp_ui_events_stream(request: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+class _UIFocusPayload(BaseModel):
+    client_id: str
+
+
+@router.post("/api/mcp/ui-focus", dependencies=[Depends(require_local_auth)])
+def post_mcp_ui_focus(payload: _UIFocusPayload):
+    """A aba que ganhou foco/visibilidade passa a ser o destino único dos comandos ao vivo."""
+    marked = UI_BRIDGE.mark_active(payload.client_id)
+    return {"ok": marked, "client_id": payload.client_id, **UI_BRIDGE.status()}
 
 
 @router.post("/api/mcp/ui-ack", dependencies=[Depends(require_local_auth)])

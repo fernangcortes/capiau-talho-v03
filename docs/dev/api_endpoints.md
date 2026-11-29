@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 200 rotas em 10 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 201 rotas em 10 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -499,6 +499,7 @@ Total: 200 rotas em 10 grupos. A documentação interativa completa (parâmetros
 | :--- | :--- | :--- |
 | POST | `/api/mcp/ui-ack` | Recebe confirmação de execução enviada pela aba do navegador após um evento mcp_command. |
 | GET | `/api/mcp/ui-events` | Stream SSE de comandos MCP ao vivo para a aba aberta do editor. |
+| POST | `/api/mcp/ui-focus` | A aba que ganhou foco/visibilidade passa a ser o destino único dos comandos ao vivo. |
 | GET | `/api/mcp/ui-status` | Retorna quantas abas do editor estão conectadas ao barramento SSE ao vivo. |
 | GET | `/api/tools/schemas` | Retorna os schemas JSON canônicos das ferramentas MCP e WebMCP para clientes locais. |
 | GET | `/mcp` | Abre stream SSE de escuta do protocolo Streamable HTTP MCP quando Accept inclui text/event-stream. |
