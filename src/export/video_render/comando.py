@@ -173,6 +173,21 @@ PRESETS: Dict[str, Dict[str, Any]] = {
 }
 PRESET_PADRAO = "master_1080"
 
+# Frente G1a (Estagio 4A): todo export sai Rec.709 SDR range limitado, de
+# 854x480 a 1080p -- com etiqueta explicita a altura nao importa (a 601 so
+# serviria a DVD/PAL, que o Talho nao entrega). Conversao e etiqueta andam
+# juntas: etiquetar sem converter faria a tag mentir sobre os dados.
+# O `setparams` grava as 4 propriedades NO QUADRO: no ffmpeg 8.1 (Jellyfin) o
+# encoder herda primarias/transferencia do quadro e ignora -color_primaries e
+# -color_trc da linha de comando [medido 28/11/2026: saiam "unknown"]. As
+# flags do encoder ficam por garantia para builds que ainda as respeitam.
+SUFIXO_SAIDA_BT709 = ("scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+                      "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+ETIQUETAS_SAIDA_BT709 = (
+    "-colorspace", "bt709", "-color_primaries", "bt709",
+    "-color_trc", "bt709", "-color_range", "tv",
+)
+
 
 def _par(valor) -> Optional[Tuple[int, int]]:
     """'1920x1080' -> (1920, 1080); lixo -> None."""
@@ -650,7 +665,7 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
             filtros.append(
                 f"[{base_t + k}:v]format=rgba,setpts=PTS-STARTPTS+{_fmt(loc)}/TB{rot_img}")
             filtros.append(
-                f"{atual}{rot_img}overlay=x=0:y=0:eof_action=pass:"
+                f"{atual}{rot_img}overlay=x=0:y=0:format=gbrp:eof_action=pass:"
                 f"enable='between(t,{_fmt(loc)},{_fmt(loc + dur)})'{rot_sai}")
             atual = rot_sai
         entradas_total += list(res_t.get("entradas") or [])
@@ -665,6 +680,8 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
         from . import midia as _midia  # import tardio evita ciclo midia<->comando
         rel_midia = _midia.resolver_fontes(seq, pedido)
     caminhos, avisos_casamento = casar_entradas(entradas_total, seq, rel_midia)
+    filtros, avisos_matriz = _assumir_matriz_entrada(filtros, entradas_total, caminhos)
+    avisos_casamento = list(avisos_casamento) + avisos_matriz
 
     cmd: List[str] = ["ffmpeg", "-hide_banner", "-nostdin"]
 
@@ -714,8 +731,13 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
         # parametro `color`, mas a forma posicional so vale ate `y` em algumas
         # builds -- nomear a opcao remove a ambiguidade.
         f"pad={param['largura']}:{param['altura']}:(ow-iw)/2:(oh-ih)/2:color=black,"
-        f"fps={_fmt(fps_saida)}:eof_action=pass"
-        + (",format=yuv420p" if param["yuv420p"] else "")
+        f"fps={_fmt(fps_saida)}:eof_action=pass,"
+        # Frente G1a: a composicao inteira anda em RGB (overlay format=gbrp) e
+        # so aqui vira YUV, UMA vez, com a matriz declarada. Sem o
+        # out_color_matrix o swscale escolheria a 601 em silencio e a etiqueta
+        # bt709 abaixo mentiria; sem o format explicito master_1080/reels_916
+        # mandariam gbrp ao libx264, que cairia em 4:4:4 (High 4:4:4).
+        f"{SUFIXO_SAIDA_BT709}"
         + f"[{fim_v}_final]"
     )
     filtros.append(cadeia_final)
@@ -727,6 +749,7 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
 
     nome_enc, args_enc, e_hw = _resolver_encoder(param, project_id)
     cmd += ["-c:v", nome_enc, *args_enc]
+    cmd += list(ETIQUETAS_SAIDA_BT709)
     if e_hw and param["rascunho"]:
         # Rascunho em hardware: os args do pipeline ja sao rapidos; nada a trocar
         # sem inventar flag de outra fabricante. Registrado no log de INIT.
@@ -798,13 +821,45 @@ def _desfoque_caixa(filtros: List[str], atual: str, k: int, entrada_mascara: int
             f"{nome}=sigma={_fmt(sigma0)}:steps={PASSOS_GBLUR}[{pfx}_g]",
             f"[{entrada_mascara}:v]format=gray[{pfx}_m]",
             f"[{pfx}_g][{pfx}_m]alphamerge,setpts=PTS-STARTPTS{volta}[{pfx}_gm]",
-            f"[{pfx}_b][{pfx}_gm]overlay=x=0:y=0:eof_action=pass:"
+            f"[{pfx}_b][{pfx}_gm]overlay=x=0:y=0:format=gbrp:eof_action=pass:"
             f"{grafo_video._enable_janela(ini_rel, ini_rel + dur_clipe, fps)}[{pfx}_v]",
         ], f"{pfx}_v"
 
     linhas, saida = grafo_video._compor_em_janela(atual, loc, dur, dur_render, fps, pfx, corpo)
     filtros.extend(linhas)
     return f"[{saida}]"
+
+
+def _assumir_matriz_entrada(filtros: List[str], entradas: List[Dict[str, Any]],
+                            caminhos: List[Optional[str]]) -> Tuple[List[str], List[str]]:
+    """Frente G1b: video HD sem etiqueta de cor e lido como Rec.709.
+
+    O `[i:v]` dessa entrada passa por um `scale=in_color_matrix=bt709` antes de
+    qualquer filtro do grafo (rotulo novo `[cin<i>]`, entao vale em qualquer
+    posicao do texto): e ele quem faz a conversao YUV->RGB que o `format=rgba`
+    da cadeia do clipe pede. Regra, medicao e por que nao `setparams` em
+    src/color/matriz_entrada.py. Foto, titulo e lavfi nao entram.
+    """
+    from src.color import matriz_entrada
+
+    assumidas: List[int] = []
+    for i, ent in enumerate(entradas):
+        if str(ent.get("tipo") or "video").lower() != "video" or not caminhos[i]:
+            continue
+        if matriz_entrada.assumir_bt709(matriz_entrada.sondar_cor(caminhos[i])):
+            assumidas.append(i)
+    if not assumidas:
+        return filtros, []
+
+    novos = list(filtros)
+    for i in assumidas:
+        padrao = re.compile(rf"\[{i}:v\]")
+        novos = [padrao.sub(f"[cin{i}]", f) if f else f for f in novos]
+        novos.insert(0, f"[{i}:v]{matriz_entrada.FILTRO_ASSUMIR_BT709}[cin{i}]")
+    nomes = sorted({Path(str(caminhos[i])).name for i in assumidas})
+    aviso = (f"Fonte HD sem etiqueta de cor lida como Rec.709 ({len(nomes)} arquivo(s): "
+             f"{', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}).")
+    return novos, [aviso]
 
 
 def _renumerar(filtro: str, offset: int) -> str:

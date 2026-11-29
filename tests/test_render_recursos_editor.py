@@ -253,7 +253,7 @@ def test_titulo_aparece_no_video(tmp_path):
     i = cmd.index("concat")
     assert cmd[i - 1] == "-f" and cmd[i + 4].endswith(".ffconcat")
     fc = cmd[cmd.index("-filter_complex") + 1]
-    assert "overlay=x=0:y=0:eof_action=pass:enable='between(t,1,4)'" in fc
+    assert "overlay=x=0:y=0:format=gbrp:eof_action=pass:enable='between(t,1,4)'" in fc
     assert not any("titulo" in a.lower() and "nao" in a.lower() for a in r["avisos"])
 
 

@@ -48,6 +48,11 @@ def comando_intermediario(
         ]
 
     nova_cauda: List[str] = ["-c:v", "ffv1", "-level", "3"]
+    # Etiquetas de cor do export (Frente G1a) seguem para o intermediario: o
+    # quadro lido de volta usa a mesma matriz que o MP4 real declararia.
+    for flag in ("-colorspace", "-color_primaries", "-color_trc", "-color_range"):
+        if flag in cauda:
+            nova_cauda += [flag, cauda[cauda.index(flag) + 1]]
     if tem_audio:
         nova_cauda += ["-c:a", "pcm_s16le"]
     else:
