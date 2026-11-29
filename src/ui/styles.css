@@ -17468,6 +17468,267 @@ body.layout-monitors-split .btn-swap-player {
         flex: 1 1 90px;
     }
 }
+/* ── ÍNDICE DE SEQUÊNCIA — ONDA I (2A.2): lote, To-Do, colunas, QC ─────── */
+.sequence-index-container {
+    position: relative;
+}
+
+.seq-index-table-wrapper:focus {
+    outline: none;
+}
+
+.seq-index-table-wrapper:focus-visible {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, var(--t-accent, #06b6d4)) 55%, transparent);
+}
+
+.seq-index-check {
+    width: 11px;
+    height: 11px;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--accent, var(--t-accent, #06b6d4));
+    cursor: pointer;
+    opacity: 0.45;
+}
+
+.seq-index-row:hover .seq-index-check,
+.seq-index-row.is-checked .seq-index-check {
+    opacity: 1;
+}
+
+.seq-index-row.is-checked {
+    background: var(--t-tint-2, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 16%, transparent));
+}
+
+.seq-index-row.kind-gap td {
+    color: var(--text-muted);
+}
+
+.seq-index-row.kind-gap .seq-index-item-title {
+    font-style: italic;
+}
+
+.seq-index-row.is-todo-done .seq-index-item-title {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+
+.seq-index-todo-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    width: 14px;
+    height: 14px;
+    border: 0;
+    background: transparent;
+    color: #fcd34d;
+    font-size: var(--fs-10);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.seq-index-row.is-todo-done .seq-index-todo-toggle {
+    color: var(--text-muted);
+}
+
+.seq-index-row-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--t-line-weak, rgba(255, 255, 255, 0.12));
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.03));
+    color: var(--text-secondary);
+    font-size: var(--fs-8);
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.seq-index-row-action:hover {
+    color: var(--accent, var(--t-accent, #06b6d4));
+    border-color: var(--accent, var(--t-accent, #06b6d4));
+}
+
+.seq-index-meta-dur {
+    color: var(--text-secondary);
+}
+
+/* Colunas configuráveis */
+.sequence-index-container.seq-hide-source .seq-index-table th.col-source,
+.sequence-index-container.seq-hide-source .seq-index-table td.col-source,
+.sequence-index-container.seq-hide-notes .seq-index-notes,
+.sequence-index-container.seq-hide-color .seq-index-swatch {
+    display: none;
+}
+
+.seq-index-table th.col-thumb,
+.seq-index-table td.col-thumb {
+    width: 44px;
+    padding-left: 2px;
+    padding-right: 2px;
+}
+
+.seq-index-thumb {
+    display: block;
+    width: 40px;
+    height: 22px;
+    object-fit: cover;
+    border-radius: 2px;
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.04));
+}
+
+.seq-index-columns-anchor {
+    position: relative;
+    display: inline-flex;
+}
+
+.seq-index-columns-popover {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 30;
+    min-width: 140px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: 6px;
+    border: 1px solid var(--t-line-strong, rgba(255, 255, 255, 0.16));
+    background: var(--t-surface-2, #1a1d24);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.seq-index-columns-popover[hidden] {
+    display: none;
+}
+
+.seq-index-popover-title {
+    font-size: var(--fs-8);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    padding: 0 2px 2px 2px;
+}
+
+.seq-index-popover-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px;
+    font-size: var(--fs-9);
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-radius: 3px;
+}
+
+.seq-index-popover-item:hover {
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.04));
+    color: var(--text-primary);
+}
+
+.seq-index-popover-item input {
+    accent-color: var(--accent, var(--t-accent, #06b6d4));
+    margin: 0;
+}
+
+/* Barra contextual de lote: faz parte do fluxo (empurra a tabela), nunca cobre a timeline */
+.seq-index-batch-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 5px 8px;
+    border-top: 1px solid var(--t-line-weak, rgba(255, 255, 255, 0.08));
+    background: var(--t-surface-1, rgba(0, 0, 0, 0.16));
+}
+
+.seq-index-batch-bar[hidden] {
+    display: none;
+}
+
+.seq-index-batch-count {
+    font-size: var(--fs-9);
+    font-family: monospace;
+    color: var(--accent, var(--t-accent, #06b6d4));
+    margin-right: 4px;
+}
+
+.seq-index-batch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--t-line-weak, rgba(255, 255, 255, 0.08));
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.03));
+    color: var(--text-secondary);
+    font-size: var(--fs-9);
+    font-family: var(--font-heading);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.seq-index-batch-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--accent, var(--t-accent, #06b6d4));
+}
+
+.seq-index-batch-color {
+    height: 20px;
+    max-width: 96px;
+    font-size: var(--fs-9);
+}
+
+@container seq-index (max-width: 420px) {
+    .seq-index-batch-btn span {
+        display: none;
+    }
+    .seq-index-table th.col-thumb,
+    .seq-index-table td.col-thumb {
+        display: none;
+    }
+}
+
+.seq-index-popover-hint {
+    color: var(--text-muted);
+    font-size: var(--fs-8);
+}
+
+/* Painel na largura padrão (~288px): a coluna Item ficava com ~40px e os
+   selos de QC/botões de linha espremiam o nome. A duração da seleção segue
+   visível no Σ da barra de informações. */
+@container seq-index (max-width: 360px) {
+    .seq-index-table th.col-dur,
+    .seq-index-table td.col-dur {
+        display: none;
+    }
+    /* 5 botões no cabeçalho: no painel estreito fica só o ícone do título */
+    .sequence-index-container > .panel-sub-actions .header-title-text {
+        display: none;
+    }
+}
+
+/* .panel-sub-actions é global com overflow:hidden — cortava o popover de Colunas */
+.sequence-index-container > .panel-sub-actions {
+    position: relative;
+    z-index: 6;
+    overflow: visible !important; /* vence o overflow:hidden !important global (linha ~7737) */
+    gap: var(--sp-4);
+}
+
+.sequence-index-container > .panel-sub-actions > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
 
 
 

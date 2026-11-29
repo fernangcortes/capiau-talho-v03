@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { TimelineSequenceState } from "../src/ui/js/timelineState.js";
+import { TimelineSequenceState, normalizeMarkerKind } from "../src/ui/js/timelineState.js";
 import {
     FLASH_FRAME_MAX_FRAMES,
     isCutOffline,
@@ -16,7 +16,29 @@ import {
     computeSequenceIndexSummary,
     filterSequenceIndexRows,
     exportSequenceIndexToCSV,
-    jumpToSequenceIndexRow
+    jumpToSequenceIndexRow,
+    MICRO_GAP_MAX_FRAMES,
+    SEQ_INDEX_COLUMNS_STORAGE_KEY,
+    SEQ_INDEX_DEFAULT_COLUMNS,
+    detectTechnicalMismatch,
+    isThroughEditPair,
+    findThroughEdits,
+    findMicroGaps,
+    findDuplicateFrames,
+    computeFilteredDuration,
+    runSequenceIndexBatch,
+    joinThroughEdits,
+    closeMicroGaps,
+    removeFlashFrames,
+    removeClipsFromTimeline,
+    setClipsDisabled,
+    applyColorLabelToClips,
+    removeMarkers,
+    addTodoMarker,
+    setTodoCompleted,
+    findNextPendingTodo,
+    loadSequenceIndexColumns,
+    saveSequenceIndexColumns
 } from "../src/ui/js/sequenceIndex.js";
 import { TAB_NAMES, TAB_PANEL_IDS } from "../src/ui/js/dockModel.js";
 
@@ -254,7 +276,16 @@ console.log("\n--- PARTE 2: Construção de linhas e diagnósticos ---");
         offline: 1,
         flashFrames: 1,
         muted: 2,
-        outOfSync: 2
+        outOfSync: 2,
+        // Onda I (2A.2): cenário 2A não tem gaps/through edits/duplicados/mismatch/To-Do
+        gaps: 0,
+        throughEdits: 0,
+        duplicates: 0,
+        mismatch: 0,
+        foraDoProjeto: 0,
+        todoPending: 0,
+        todoTotal: 0,
+        titles: 1
     });
     console.log("✔ 2 passou: linhas, flags diagnósticas (offline, flash <=5f, mutado/desativado, sync A/V), transições, marcadores e resumo.");
 
@@ -375,5 +406,299 @@ console.log("\n--- PARTE 6: Integração estrutural na UI e TabPanels ---");
     assert.ok(stylesCss.includes(".seq-index-table") && stylesCss.includes(".seq-index-row.is-selected"), "styles.css define estilos do Índice de Sequência");
 }
 console.log("✔ 6 passou: integração completa em index.html, main.js, dockModel, tabPanels, workspaceManager, popouts e CSS.");
+
+// ======================================================================
+// ONDA I (2A.2): QC mecânico, lote atômico (1 undo), To-Do, títulos,
+// somatório de duração e colunas configuráveis
+// ======================================================================
+
+function buildOndaISequence() {
+    const seq = new TimelineSequenceState({ id: "seq_onda1", name: "Corte Onda I", fps: 24, headless: true });
+    seq.width = 1920;
+    seq.height = 1080;
+    seq.setTracks([
+        { id: "T1", name: "Títulos", kind: "text", muted: false, locked: false, hidden: false },
+        { id: "V2", name: "B-Roll", kind: "video", muted: false, locked: false, hidden: false },
+        { id: "V1", name: "Falas", kind: "video", muted: false, locked: false, hidden: false },
+        { id: "A1", name: "Áudio", kind: "audio", muted: false, locked: false, hidden: false }
+    ]);
+    seq.setCuts([
+        // Through edit V1 (c1|c2) + par de áudio também contínuo (a1|a2)
+        { id: "c1", type: "video", video_id: 1, track: "V1", timelineStartFrame: 0, inFrame: 0, outFrame: 48, in: 0, out: 2, link_id: "L1" },
+        { id: "c2", type: "video", video_id: 1, track: "V1", timelineStartFrame: 48, inFrame: 48, outFrame: 96, in: 2, out: 4, link_id: "L2" },
+        { id: "a1", type: "audio", video_id: 1, track: "A1", timelineStartFrame: 0, inFrame: 0, outFrame: 48, in: 0, out: 2, link_id: "L1" },
+        { id: "a2", type: "audio", video_id: 1, track: "A1", timelineStartFrame: 48, inFrame: 48, outFrame: 96, in: 2, out: 4, link_id: "L2" },
+        // Micro-gap de 3f (96 → 99) e gap grande de 10f (147 → 157, não é micro)
+        { id: "c3", type: "video", video_id: 2, track: "V1", timelineStartFrame: 99, inFrame: 0, outFrame: 48, in: 0, out: 2 },
+        { id: "c4", type: "video", video_id: 3, track: "V1", timelineStartFrame: 157, inFrame: 0, outFrame: 48, in: 0, out: 2 },
+        // Duplicado: V2 reusa o trecho 30–60 do vídeo 1 (já em c1/c2)
+        { id: "c5", type: "video", video_id: 1, track: "V2", timelineStartFrame: 200, inFrame: 30, outFrame: 60, in: 1.25, out: 2.5 },
+        // 4K na mesma proporção: sem alerta de mismatch; flash frame de 3f
+        { id: "c6", type: "video", video_id: 4, track: "V2", timelineStartFrame: 300, inFrame: 0, outFrame: 3, in: 0, out: 0.125 },
+        // Título
+        { id: "t1", type: "text", text: "Maria — Artesã", track: "T1", timelineStartFrame: 0, inFrame: 0, outFrame: 48 },
+        { id: "t2", type: "text", text: "Oficina", track: "T1", timelineStartFrame: 120, inFrame: 0, outFrame: 48 }
+    ]);
+    const catalog = {
+        allVideos: [
+            { id: 1, title: "Depoimento Maria", fps: 24, resolution: "1920x1080" },
+            { id: 2, title: "Rua 30p", fps: "30000/1001", resolution: "1920x1080" },
+            { id: 3, title: "Celular vertical", fps: 24, resolution: "1080x1920", fora_do_projeto: 1 },
+            { id: 4, title: "Drone 4K", fps: "24", resolution: "3840x2160" }
+        ],
+        allPhotos: []
+    };
+    return { seq, catalog };
+}
+
+console.log("\n--- PARTE 7: Detectores puros (through edit, micro-gap, duplicado, mismatch) ---");
+{
+    const { seq, catalog } = buildOndaISequence();
+    assert.equal(MICRO_GAP_MAX_FRAMES, 5, "micro-gap usa o mesmo limiar de 5 quadros");
+
+    const pairs = findThroughEdits(seq.cuts, seq.transitions, 24);
+    assert.deepEqual(pairs.map(p => `${p.aId}|${p.bId}`).sort(), ["a1|a2", "c1|c2"], "through edits em V1 e no áudio vinculado");
+
+    // Transição no ponto ou atributo diferente anulam o through edit
+    const [c1, c2] = [seq.cuts.find(c => c.id === "c1"), seq.cuts.find(c => c.id === "c2")];
+    assert.equal(isThroughEditPair(c1, c2, [{ id: "tr", track: "V1", cutFrame: 48, clipAId: "c1", clipBId: "c2" }], 24), false, "transição no corte impede união");
+    assert.equal(isThroughEditPair(c1, { ...c2, colorLabel: "rose" }, [], 24), false, "rótulo de cor diferente impede união");
+    assert.equal(isThroughEditPair(c1, { ...c2, inFrame: 50 }, [], 24), false, "sem continuidade de fonte não é through edit");
+    assert.equal(isThroughEditPair(c1, { ...c2, speed: 2 }, [], 24), false, "velocidade diferente impede união");
+
+    const gaps = findMicroGaps(seq.cuts, 24);
+    assert.deepEqual(gaps.map(g => `${g.trackId}:${g.startFrame}-${g.endFrame}`), ["V1:96-99"], "só o gap de 3f vira micro-gap (o de 10f não)");
+
+    const dups = findDuplicateFrames(seq.cuts, 24, (tid) => seq.trackKindOf(tid));
+    assert.deepEqual([...dups.keys()].sort(), ["c1", "c2", "c5"], "c5 repete trecho de c1 e c2; áudio não conta");
+
+    assert.deepEqual(detectTechnicalMismatch({ fps: "30000/1001" }, { fps: 24 }).fps, true, "29,97 fps em sequência 24 fps");
+    assert.equal(detectTechnicalMismatch({ fps: 24, resolution: "3840x2160" }, { fps: 24, width: 1920, height: 1080 }).resolution, false, "4K 16:9 em HD 16:9 é conformação normal");
+    assert.equal(detectTechnicalMismatch({ resolution: "1080x1920" }, { fps: 24, width: 1920, height: 1080 }).resolution, true, "vertical em sequência 16:9");
+
+    const rows = buildSequenceIndexRows(seq, catalog);
+    const byId = (id) => rows.find(r => r.id === id);
+    const badgeTexts = (id) => byId(id).badges.map(b => b.text);
+
+    assert.ok(badgeTexts("clip:c2").includes("CORTE INÚTIL"), "badge CORTE INÚTIL no clipe B");
+    assert.ok(!badgeTexts("clip:c1").includes("CORTE INÚTIL"), "clipe A não recebe o badge");
+    assert.deepEqual(byId("clip:c2").throughEdit, { aId: "c1", bId: "c2", cutFrame: 48 });
+
+    const gapRow = byId("gap:V1:96");
+    assert.ok(gapRow, "linha sintética de micro-gap");
+    assert.equal(gapRow.entryType, "gap");
+    assert.equal(gapRow.durationFrames, 3);
+    assert.deepEqual(gapRow.badges.map(b => b.text), ["GAP 3f"]);
+
+    assert.ok(badgeTexts("clip:c5").includes("DUPLICADO"), "badge DUPLICADO em c5");
+    assert.ok(byId("clip:c5").notes.includes("00:00:00:00") && byId("clip:c5").notes.includes("00:00:02:00"), "notas listam os TCs onde o trecho já aparece");
+    assert.ok(!badgeTexts("clip:a1").includes("DUPLICADO"), "áudio vinculado não é duplicado");
+
+    assert.ok(badgeTexts("clip:c3").includes("FPS 29.97"), "badge FPS 29.97");
+    assert.ok(badgeTexts("clip:c4").includes("RES 1080×1920"), "badge RES vertical");
+    assert.ok(badgeTexts("clip:c4").includes("FORA DO PROJETO"), "badge FORA DO PROJETO");
+    assert.equal(byId("clip:c6").flags.technicalMismatch, false, "4K 16:9 sem alerta");
+    assert.equal(byId("clip:c6").flags.flashFrame, true, "flash frame de 3f");
+
+    const summary = computeSequenceIndexSummary(rows);
+    assert.equal(summary.gaps, 1);
+    assert.equal(summary.throughEdits, 2, "c2 e a2");
+    assert.equal(summary.duplicates, 3);
+    assert.equal(summary.mismatch, 2);
+    assert.equal(summary.foraDoProjeto, 1);
+    assert.equal(summary.titles, 2);
+
+    const f = (filter) => filterSequenceIndexRows(rows, { filter }).map(r => r.id);
+    assert.deepEqual(f("gaps"), ["gap:V1:96"]);
+    assert.deepEqual(f("through").sort(), ["clip:a2", "clip:c2"]);
+    assert.deepEqual(f("mismatch").sort(), ["clip:c3", "clip:c4"]);
+    assert.deepEqual(f("fora"), ["clip:c4"]);
+    assert.deepEqual(f("titles"), ["clip:t1", "clip:t2"], "filtro Títulos em ordem de timeline");
+
+    const csv = exportSequenceIndexToCSV(rows);
+    assert.ok(csv.includes("GAP 3f") && csv.includes("CORTE INÚTIL") && csv.includes("FORA DO PROJETO"), "CSV de QC carrega os novos alertas");
+}
+console.log("✔ 7 passou: through edits, micro-gaps, duplicados, mismatch FPS/RES e FORA DO PROJETO.");
+
+console.log("\n--- PARTE 8: Somatório de duração filtrada ---");
+{
+    const { seq, catalog } = buildOndaISequence();
+    const rows = buildSequenceIndexRows(seq, catalog);
+    // V1 c1 (48) + A1 a1 (48, mesmo link L1) contam uma vez = 48f = 00:00:02:00
+    const linked = rows.filter(r => r.id === "clip:c1" || r.id === "clip:a1");
+    assert.deepEqual(computeFilteredDuration(linked, 24), { frames: 48, clips: 2, timecode: "00:00:02:00" });
+    // Gap não entra na soma
+    const withGap = rows.filter(r => r.id === "clip:c3" || r.id === "gap:V1:96");
+    assert.equal(computeFilteredDuration(withGap, 24).frames, 48);
+    // Títulos filtrados: 2 × 48f
+    assert.equal(computeFilteredDuration(filterSequenceIndexRows(rows, { filter: "titles" }), 24).timecode, "00:00:04:00");
+}
+console.log("✔ 8 passou: duração líquida sem contar V+A vinculados duas vezes.");
+
+console.log("\n--- PARTE 9: Ações em lote atômicas (1 único undo) ---");
+{
+    const cutIds = (seq) => seq.cuts.map(c => c.id).sort().join(",");
+
+    // 9a. Unir through edits (V1 + áudio vinculado) e realocar marcador do clipe B
+    {
+        const { seq } = buildOndaISequence();
+        seq.addMarker({ frame: 60, label: "Respiro", clipId: "c2", offsetFrame: 12 });
+        const before = cutIds(seq);
+        const undoDepth = seq.history.undoStack.length;
+        const res = joinThroughEdits(seq, [{ aId: "c1", bId: "c2" }]);
+        assert.equal(res.joined, 1);
+        assert.equal(seq.history.undoStack.length, undoDepth + 1, "uma única entrada no histórico");
+        assert.ok(!seq.cuts.some(c => c.id === "c2") && !seq.cuts.some(c => c.id === "a2"), "B e o áudio vinculado de B absorvidos");
+        assert.equal(seq.cuts.find(c => c.id === "c1").outFrame, 96);
+        assert.equal(seq.cuts.find(c => c.id === "c1").out, 4);
+        assert.equal(seq.cuts.find(c => c.id === "a1").outFrame, 96);
+        const mk = seq.markers.find(m => m.label === "Respiro");
+        assert.equal(mk.clipId, "c1");
+        assert.equal(mk.offsetFrame, 60, "offset recalculado em relação ao clipe A");
+        assert.equal(findThroughEdits(seq.cuts, seq.transitions, 24).length, 0, "nenhum corte inútil restante");
+
+        assert.equal(seq.history.undo(), true);
+        assert.equal(cutIds(seq), before, "1 undo restaura os dois pares");
+        assert.equal(seq.markers.find(m => m.label === "Respiro").clipId, "c2", "1 undo restaura o marcador");
+    }
+
+    // 9b. Fechar micro-gap em ripple
+    {
+        const { seq } = buildOndaISequence();
+        const res = closeMicroGaps(seq, findMicroGaps(seq.cuts, 24));
+        assert.equal(res.closed, 1);
+        assert.equal(seq.cuts.find(c => c.id === "c3").timelineStartFrame, 96, "c3 encosta em c2");
+        assert.equal(findMicroGaps(seq.cuts, 24).length, 0);
+        seq.history.undo();
+        assert.equal(seq.cuts.find(c => c.id === "c3").timelineStartFrame, 99, "1 undo reabre o gap");
+    }
+
+    // 9c. Remover flash frames (ripple) ignora clipes que não são flash
+    {
+        const { seq } = buildOndaISequence();
+        const res = removeFlashFrames(seq, ["c6", "c3"]);
+        assert.equal(res.removed, 1, "só c6 (3f) é removido; c3 (48f) é ignorado");
+        assert.ok(!seq.cuts.some(c => c.id === "c6"));
+        seq.history.undo();
+        assert.ok(seq.cuts.some(c => c.id === "c6"));
+    }
+
+    // 9d. Desativar com estado explícito (sem toggle duplo do par vinculado)
+    {
+        const { seq } = buildOndaISequence();
+        const res = setClipsDisabled(seq, ["c1", "a1", "c3"], true);
+        assert.equal(res.updated, 3);
+        assert.deepEqual(seq.cuts.filter(c => c.disabled).map(c => c.id).sort(), ["a1", "c1", "c3"], "c1 e a1 desativados juntos, sem reverter um ao outro");
+        seq.history.undo();
+        assert.equal(seq.cuts.filter(c => c.disabled).length, 0);
+    }
+
+    // 9e. Lote combinado (cor + desativar + remover marcador) = 1 undo
+    {
+        const { seq } = buildOndaISequence();
+        const mk = seq.addMarker({ frame: 250, label: "Apagar" });
+        const depth = seq.history.undoStack.length;
+        runSequenceIndexBatch(seq, () => {
+            applyColorLabelToClips(seq, ["c1", "c3"], "rose");
+            setClipsDisabled(seq, ["c4"], true);
+            removeMarkers(seq, [mk.id]);
+        });
+        assert.equal(seq.history.undoStack.length, depth + 1, "lote combinado registra uma única entrada");
+        assert.equal(seq.cuts.find(c => c.id === "c3").colorLabel, "rose");
+        assert.equal(seq.cuts.find(c => c.id === "c4").disabled, true);
+        assert.ok(!seq.markers.some(m => m.id === mk.id));
+        seq.history.undo();
+        assert.equal(seq.cuts.find(c => c.id === "c3").colorLabel ?? null, null);
+        assert.ok(!seq.cuts.find(c => c.id === "c4").disabled);
+        assert.ok(seq.markers.some(m => m.id === mk.id), "1 undo devolve cor, ativação e marcador");
+    }
+
+    // 9f. Remover clipes (lift) mantém o espaço
+    {
+        const { seq } = buildOndaISequence();
+        const res = removeClipsFromTimeline(seq, ["c3"]);
+        assert.equal(res.removed, 1);
+        assert.equal(seq.cuts.find(c => c.id === "c4").timelineStartFrame, 157, "lift não puxa os clipes seguintes");
+        seq.history.undo();
+        assert.ok(seq.cuts.some(c => c.id === "c3"));
+    }
+}
+console.log("✔ 9 passou: unir, fechar gap, remover flash, desativar, cor e remover — cada lote desfeito com 1 undo.");
+
+console.log("\n--- PARTE 10: Marcadores To-Do (checklist de direção) ---");
+{
+    const { seq, catalog } = buildOndaISequence();
+    const legacy = seq.addMarker({ frame: 10, label: "Antigo" });
+    assert.equal(legacy.kind, "standard", "marcador comum ganha kind=standard");
+    assert.equal(legacy.completed, false);
+
+    const t1 = addTodoMarker(seq, { frame: 100, label: "Trocar plano" });
+    const t2 = addTodoMarker(seq, { frame: 220 });
+    assert.equal(t1.kind, "todo");
+    assert.equal(t2.label, "To-Do 2", "rótulo automático numerado");
+
+    // Converter marcador existente no mesmo ponto em To-Do
+    const converted = addTodoMarker(seq, { frame: 10 });
+    assert.equal(converted.id, legacy.id, "não duplica marcador no mesmo ponto");
+    assert.equal(seq.getMarker(legacy.id).kind, "todo");
+
+    let rows = buildSequenceIndexRows(seq, catalog);
+    let summary = computeSequenceIndexSummary(rows);
+    assert.equal(summary.todoPending, 3);
+    assert.ok(rows.find(r => r.id === `marker:${t1.id}`).badges.some(b => b.text === "TO-DO"));
+    assert.equal(rows.find(r => r.id === `marker:${t1.id}`).typeLabel, "To-Do");
+
+    assert.equal(findNextPendingTodo(rows, 50).targetId, t1.id, "próximo pendente após a agulha");
+    assert.equal(findNextPendingTodo(rows, 500).targetId, legacy.id, "volta ao início");
+
+    setTodoCompleted(seq, t1.id, true);
+    rows = buildSequenceIndexRows(seq, catalog);
+    assert.equal(computeSequenceIndexSummary(rows).todoPending, 2);
+    assert.ok(rows.find(r => r.id === `marker:${t1.id}`).badges.some(b => b.text === "FEITO"));
+    assert.deepEqual(filterSequenceIndexRows(rows, { filter: "todo" }).map(r => r.targetId).sort(), [legacy.id, t2.id].sort());
+    assert.equal(findNextPendingTodo(rows, 50).targetId, t2.id, "concluído sai da fila");
+
+    seq.history.undo();
+    assert.equal(seq.getMarker(t1.id).completed, false, "1 undo reabre o To-Do");
+
+    // Persistência: setMarkers (autosave) e snapshot preservam kind/completed; projeto antigo vira standard
+    setTodoCompleted(seq, t2.id, true);
+    const saved = JSON.parse(JSON.stringify(seq.markers));
+    seq.setMarkers(saved);
+    assert.equal(seq.getMarker(t2.id).kind, "todo");
+    assert.equal(seq.getMarker(t2.id).completed, true);
+    seq.setMarkers([{ id: "old_1", frame: 5, label: "Projeto 2A" }]);
+    assert.equal(seq.getMarker("old_1").kind, "standard", "marcador sem kind (projeto salvo antes) carrega como standard");
+    assert.equal(seq.getMarker("old_1").completed, false);
+    assert.equal(normalizeMarkerKind("qualquer"), "standard");
+}
+console.log("✔ 10 passou: To-Do cria, converte, conclui, filtra, navega, desfaz e persiste retrocompatível.");
+
+console.log("\n--- PARTE 11: Colunas configuráveis (localStorage) ---");
+{
+    const mem = new Map();
+    const fakeStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+    assert.deepEqual(loadSequenceIndexColumns(fakeStorage), { ...SEQ_INDEX_DEFAULT_COLUMNS }, "padrão sem nada salvo");
+    saveSequenceIndexColumns({ ...SEQ_INDEX_DEFAULT_COLUMNS, thumb: true, notes: false }, fakeStorage);
+    assert.deepEqual(loadSequenceIndexColumns(fakeStorage), { source: true, notes: false, color: true, thumb: true });
+    mem.set(SEQ_INDEX_COLUMNS_STORAGE_KEY, "{corrompido");
+    assert.deepEqual(loadSequenceIndexColumns(fakeStorage), { ...SEQ_INDEX_DEFAULT_COLUMNS }, "JSON corrompido cai no padrão");
+    assert.equal(SEQ_INDEX_DEFAULT_COLUMNS.thumb, false, "miniatura desligada por padrão (sem requisições)");
+}
+console.log("✔ 11 passou: colunas persistem e degradam com segurança.");
+
+console.log("\n--- PARTE 12: Integração estrutural da Onda I ---");
+{
+    const indexHtml = read("src", "ui", "index.html");
+    const stylesCss = read("src", "ui", "styles.css");
+    const seqJs = read("src", "ui", "js", "sequenceIndex.js");
+    for (const id of ["btn-seq-index-add-todo", "btn-seq-index-columns", "seq-index-columns-popover", "seq-index-batch-bar"]) {
+        assert.equal(indexHtml.match(new RegExp(`id="${id}"`, "g"))?.length, 1, `index.html tem exatamente 1 #${id}`);
+    }
+    assert.ok(stylesCss.includes(".seq-index-batch-bar") && stylesCss.includes(".seq-index-columns-popover"), "CSS da barra de lote e do popover");
+    assert.ok(!/position:\s*fixed/.test(stylesCss.slice(stylesCss.indexOf("ONDA I (2A.2)"), stylesCss.indexOf("ONDA I (2A.2)") + 8000)), "nada fixo sobre a timeline");
+    assert.ok(seqJs.includes("thumbnail-at") && seqJs.includes('loading="lazy"'), "miniatura sob demanda e preguiçosa");
+}
+console.log("✔ 12 passou: botões, barra de lote, popover de colunas e CSS presentes.");
 
 console.log("\n=== AUTOTESTE ÍNDICE DE SEQUÊNCIA CONCLUÍDO COM SUCESSO ===");
