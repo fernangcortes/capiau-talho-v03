@@ -76,11 +76,14 @@ Nenhuma execução de `pytest` pode gravar em [`referencias/`](./referencias) (g
 
 # Migrar schemas de JSONs de cenários quando necessário
 .venv\Scripts\python.exe scripts/render_regressao.py migrar
+
+# Gerar pacote completo de evidências pré-commit (MP4, receipt, PNGs, folha de contato, waveform e Markdown)
+.venv\Scripts\python.exe scripts/gerar_evidencia_entrega.py --cenario 19_vitrine_ampla_integrada
 ```
 
 ---
 
-## 5. Matriz de Rastreabilidade (Contratos `P1–P8` / Regras NLE × Cenários `01–18`)
+## 5. Matriz de Rastreabilidade (Contratos `P1–P8` / Regras NLE × Cenários `01–19`)
 
 | Cenário | Arquivo / Teste | Contratos & Regras Cobertos | Oráculo / Referência |
 |---|---|---|---|
@@ -102,3 +105,4 @@ Nenhuma execução de `pytest` pode gravar em [`referencias/`](./referencias) (g
 | `16_audio_eq_dinamica_gate` | [`test_export_audio.py`](./test_export_audio.py) | Topologia WebAudio E2 (`audio_eq` HPF/low/mid/high, `acompressor`, `agate`) | Rajadas `100/1000/8000 Hz` + degraus dB |
 | `17_titulo_caixa_desfoque` | [`test_export_quadros.py`](./test_export_quadros.py) | Captura HTML via `src.navegador` (D1), caixa translúcida, `gblur@tdf` máscara `backdrop-filter`, bypass **P5** | Referência dourada + Laplaciano |
 | `18_audio_velocidade_mix_limiter` | [`test_export_audio.py`](./test_export_audio.py) | `speed=2.0` com `pitch_correction` (`atempo` vs `asetrate`), mixagem multipista sob `alimiter` (`-0.2 dBTP`), determinismo (`envelope`/`null`), regra **P3** | FFT + `pico_dbfs` + residual RMS |
+| `19_vitrine_ampla_integrada` | [`test_vitrine_ampla_evidencias.py`](./test_vitrine_ampla_evidencias.py) | Vitrine integrada (`T1` texto D1 + `V3` ajuste `soft-light`/crop + `V2` PiP crop/transform + `V1` dissolve/`speed=2x`/`dip_black` + `A1` J/L-cut EQ/dinâmica + `A2` cama + `gerar_evidencia_entrega.py`), bypass **P5** | `ffprobe` + receipt + LUFS/True Peak + waveform + PNGs |
