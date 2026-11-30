@@ -141,6 +141,7 @@
 ### Estágio 2 — Prioridade 1: Ferramentas NLE Restantes & Fluxo de Áudio/Sequência — 🟡 EM ANDAMENTO (2A concluído)
 1. **Estágio 2A — Índice de Sequência (*Sequence Index*) — ✅ CONCLUÍDO (`2cac41f`):**
    * Nova aba nativa `"Índice"` (`tabpanel-index` em `tabPanels.js` / `dockModel.js` / `workspaceManager.js`), alimentada somente leitura via fachada `TIMELINE_STATE` (`src/ui/js/sequenceIndex.js`: clipes, mídias offline, *flash frames* `<= 5f`, trilhas mutadas/ocultas, clipes desativados, dessincronia A/V, transições e marcadores), com busca e filtros combinados, salto direto ao corte, modo *Seguir agulha*, destaque em janela própria, layout `@container seq-index` e exportação CSV + `tests/autoteste_sequence_index.mjs`.
+   * *Correção lateral achada no teste da Onda I:* a aba direita salva voltou a reabrir certa ao recarregar e o cabeçalho do Painel Lateral/Biblioteca acompanha a aba ativa (`c645973` + `12214c1`, merge `8f12ef0`; `main.js` + `tabPanels.js`).
    * **Onda I / `2A.2` — ✅ ENTREGUE (`acb8198`, na `main`):** micro-gaps, *through edits*, *duplicate frames*, mismatch FPS/resolução, `fora_do_projeto`, seleção múltipla + ações em lote (1 Undo), marcadores *To-Do*, revisão de títulos e somatório de duração — ver [`PLANO_INDICE_SEQUENCIA_EVOLUCAO.md`](./PLANO_INDICE_SEQUENCIA_EVOLUCAO.md).
 2. **Estágio 2B — Áudio Completo com Paridade (`Frente A` + `Task 19` + `Task 20` + `Task 21`) (~2,5–3 sem):**
    * **`Frente A` Etapa 1:** extrair `audioCadeia.js` de `player.js:5684+`.
