@@ -191,12 +191,38 @@ def test_06_cor_hd_matriz_e_fidelidade_cromatica(tmp_path: Path) -> None:
     assert b_b > 160 and r_b < 40 and g_b < 40
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="HD_SEM_ETIQUETA_BT709: comando.py ainda não emite -colorspace bt709 / out_color_matrix=bt709 (Estágio 4A Frente G1a)",
-)
-def test_06_cor_hd_semtag_recebe_etiqueta_e_matriz_bt709(tmp_path: Path) -> None:
-    """Divergência conhecida: fonte HD sem metadado BT.709 sai sem tag e sofre shift 601/709."""
+_ETIQUETA_BT709 = {"color_space": "bt709", "color_primaries": "bt709",
+                   "color_transfer": "bt709", "color_range": "tv"}
+
+
+@pytest.mark.parametrize("video_id", [1, 2], ids=["fonte_com_tag", "fonte_sem_tag"])
+def test_06_cor_hd_export_sai_etiquetado_bt709(tmp_path: Path, video_id: int) -> None:
+    """G1a: todo export sai com as 4 etiquetas Rec.709, com ou sem tag na fonte."""
+    cenario = referencias.carregar_cenario("06_cor_hd_matriz")
+    res = ajudantes.renderizar_cenario(
+        cenario,
+        tmp_path,
+        modo="real",
+        mutar_sequencia=lambda s: s["clips"][0].__setitem__("video_id", video_id),
+        nome_saida=f"smpte_out_{video_id}.mp4",
+    )
+    info = ajudantes.sondar_video(res["caminho"])
+    assert {k: info.get(k) for k in _ETIQUETA_BT709} == _ETIQUETA_BT709
+    assert info["pix_fmt"] == "yuv420p"
+
+
+def test_06_cor_hd_com_tag_lido_pela_etiqueta_bate_com_fonte(tmp_path: Path) -> None:
+    """G1a: lido pela PROPRIA etiqueta (como um player faz), o export bate com a fonte 709."""
+    cenario = referencias.carregar_cenario("06_cor_hd_matriz")
+    fontes = ajudantes.resolver_caminhos_fontes(cenario)
+    res = ajudantes.renderizar_cenario(cenario, tmp_path, modo="real", nome_saida="smpte_auto.mp4")
+    q_src = ajudantes.extrair_quadros(fontes["1"], indices=[0], matriz_in="bt709")[0]
+    q_auto = ajudantes.extrair_quadros(res["caminho"], indices=[0], matriz_in="auto")[0]
+    assert metricas.psnr(q_src, q_auto) >= 42.0
+
+
+def test_06_cor_hd_semtag_decodifica_com_matriz_bt709(tmp_path: Path) -> None:
+    """G1b (ex-xfail HD_SEM_ETIQUETA_BT709): fonte HD sem tag é lida como Rec.709 e sai igual à etiquetada."""
     cenario = referencias.carregar_cenario("06_cor_hd_matriz")
     res_709 = ajudantes.renderizar_cenario(
         cenario,
@@ -211,8 +237,6 @@ def test_06_cor_hd_semtag_recebe_etiqueta_e_matriz_bt709(tmp_path: Path) -> None
         mutar_sequencia=lambda s: s["clips"][0].__setitem__("video_id", 2),
         nome_saida="smpte_out_semtag.mp4",
     )
-    info_sem = ajudantes.sondar_video(res_semtag["caminho"])
     q_709 = ajudantes.extrair_quadros(res_709["caminho"], indices=[0], matriz_in="bt709")[0]
     q_sem = ajudantes.extrair_quadros(res_semtag["caminho"], indices=[0], matriz_in="bt709")[0]
-    assert info_sem["color_space"] == "bt709"
     assert metricas.psnr(q_709, q_sem) >= 50.0

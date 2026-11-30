@@ -25,6 +25,12 @@ aparece), fotos, fade por clipe (o alfa compoe contra o que esta embaixo:
 dissolvencia com clipe embaixo, fade para preto sem) e a ordem das pistas
 (`pistas_video()` devolve topo->fundo; empilha com reversed()).
 
+Espaco de cor (Frente G1a, Estagio 4A): TODO overlay leva `format=gbrp` e a
+composicao anda em RGB 4:4:4 do decode ate a cadeia final de comando.py, que
+converte para YUV uma unica vez com `out_color_matrix=bt709`. O overlay sem
+`format` devolve yuv420p e converteria cada clipe RGBA com a matriz padrao do
+swscale (601) no meio do grafo -- remendar so no fim perdia ~8 dB (G_cor 4.1).
+
 Mesclagem (blend mode != normal) NAO passa pela camada da pista: o player
 mescla com tudo o que esta embaixo, entao o clipe e composto direto no
 acumulado, so na janela dele (`_compor_em_janela` + `_corpo_blend`): lut2 com
@@ -757,7 +763,7 @@ def camada_pista(pista, clipes, seq, escopo, inicio_s: float, fim_s: float,
         depois = f"{prefixo}c{i}l"
         declaracoes.append(
             f"{_col(acumulado)}{_col(fonte['rotulo'])}"
-            f"overlay=x={_n(ox)}:y={_n(oy)}:"
+            f"overlay=x={_n(ox)}:y={_n(oy)}:format=gbrp:"
             f"{_enable_janela(loc, loc + dur_total, seq.fps)}"
             f"{_col(depois)}"
         )
@@ -795,7 +801,7 @@ def camada_pista(pista, clipes, seq, escopo, inicio_s: float, fim_s: float,
             depois_w = f"{prefixo}dw{i}l"
             declaracoes.append(
                 f"{_col(acumulado)}{_col(rot_w)}"
-                f"overlay=x=0:y=0:{_enable_janela(loc_w, loc_w + dur_w, seq.fps)}{_col(depois_w)}"
+                f"overlay=x=0:y=0:format=gbrp:{_enable_janela(loc_w, loc_w + dur_w, seq.fps)}{_col(depois_w)}"
             )
             acumulado = depois_w
 
@@ -987,9 +993,9 @@ def _corpo_blend(modo: str, pfx: str, fps: float, fonte_rgba, copia_do_fundo: bo
         linhas.extend(fonte_linhas)
         linhas.append(f"[{pfx}_bd]{_col(rot_fonte)}{_filtro_lut2_blend(modo)}[{pfx}_bl]")
         linhas.append(
-            f"[{pfx}_w2][{pfx}_bl]overlay=x=0:y=0:eof_action=pass:"
+            f"[{pfx}_w2][{pfx}_bl]overlay=x=0:y=0:format=gbrp:eof_action=pass:"
             f"{_enable_janela(ini_rel, ini_rel + dur_clipe, fps)},"
-            f"format=yuv420p[{pfx}_mix]")
+            f"format=gbrp[{pfx}_mix]")
         return linhas, f"{pfx}_mix"
     return corpo
 
@@ -1124,7 +1130,7 @@ def grafo_completo(seq, escopo, inicio_s: float, fim_s: float,
                 entradas.extend(ents)
                 depois = f"_apos_t{indice}"
                 declaracoes.append(
-                    f"{_col(acumulado)}{_col(rotulo)}overlay=x=0:y=0{_col(depois)}"
+                    f"{_col(acumulado)}{_col(rotulo)}overlay=x=0:y=0:format=gbrp{_col(depois)}"
                 )
                 acumulado = depois
 
@@ -1189,7 +1195,7 @@ def grafo_completo(seq, escopo, inicio_s: float, fim_s: float,
 
             depois_adj = f"_apos_{adj_pfx}"
             declaracoes.append(
-                f"{_col(base_split)}{_col(out_adj)}overlay=x=0:y=0:"
+                f"{_col(base_split)}{_col(out_adj)}overlay=x=0:y=0:format=gbrp:"
                 f"{_enable_janela(loc, loc + dur_adj, seq.fps)}{_col(depois_adj)}"
             )
             acumulado = depois_adj

@@ -400,15 +400,30 @@ def generate_video_proxy(
         process.communicate()
         return process.returncode == 0
 
+    def _etiquetar(ok: bool) -> bool:
+        # Frente G1b: o proxy nasce com a etiqueta de cor VERDADEIRA (a do
+        # original), para o navegador nao adivinhar a matriz. Melhor esforco:
+        # falha aqui so registra -- o proxy sem etiqueta continua utilizavel.
+        if ok and proxy_path.exists():
+            try:
+                from src.color import etiqueta_proxy, matriz_entrada
+                r = etiqueta_proxy.etiquetar_arquivo(proxy_path, matriz_entrada.sondar_cor(original_path))
+                if r["estado"] not in ("etiquetado", "ja_etiquetado"):
+                    print(f"[FFmpeg] Proxy de {original_path.name} sem etiqueta de cor: "
+                          f"{r['estado']} ({r['motivo']})")
+            except Exception as e:  # noqa: BLE001
+                print(f"[FFmpeg] Etiqueta de cor do proxy falhou ({original_path.name}): {e}")
+        return ok
+
     try:
         ok = _run_ffmpeg_process(cmd)
         if ok and proxy_path.exists() and proxy_path.stat().st_size > 0:
-            return True
-            
+            return _etiquetar(True)
+
         if is_hw:
             print(f"[FFmpeg] Aceleração de hardware ({encoder_name}) falhou ao gerar proxy para {original_path.name}. Executando fallback para CPU (libx264)...")
             fallback_cmd = _build_cmd('libx264', ['-preset', preset, '-crf', str(crf)])
-            return _run_ffmpeg_process(fallback_cmd)
+            return _etiquetar(_run_ffmpeg_process(fallback_cmd))
         return False
     except Exception as e:
         print(f"[FFmpeg] Erro na geração de proxy para {original_path.name}: {e}")
@@ -416,7 +431,7 @@ def generate_video_proxy(
             try:
                 print(f"[FFmpeg] Tentando fallback para CPU (libx264)...")
                 fallback_cmd = _build_cmd('libx264', ['-preset', preset, '-crf', str(crf)])
-                return _run_ffmpeg_process(fallback_cmd)
+                return _etiquetar(_run_ffmpeg_process(fallback_cmd))
             except Exception as fe:
                 print(f"[FFmpeg] Fallback também falhou: {fe}")
         return False

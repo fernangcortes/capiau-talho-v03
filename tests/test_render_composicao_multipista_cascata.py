@@ -217,7 +217,7 @@ def test_composicao_multipista_camada_ajuste_com_overlay_normal():
 
     # Não deve usar blend=all_mode, e sim overlay habilitado
     assert "blend=all_mode=" not in fc
-    assert f"overlay=x=0:y=0:{_janela(2, 8)}" in fc
+    assert f"overlay=x=0:y=0:format=gbrp:{_janela(2, 8)}" in fc  # G1a: composicao em RGB
 
 
 def test_composicao_multipista_bypass_camada_ajuste():

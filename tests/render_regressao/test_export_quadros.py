@@ -335,7 +335,10 @@ def test_09_cor_css_filters_e_grampeamento(tmp_path: Path, efeito_color: Dict[st
             "effects", [{"type": "fit", "mode": "fill"}, efeito_color]
         ),
     )
-    q_cor = ajudantes.extrair_quadros(res_cor["caminho"], indices=[0])[0]
+    # Leitura pela etiqueta do arquivo com o conversor preciso (accurate_rnd +
+    # full_chroma_int): contra um oraculo o leitor nao pode somar erro proprio.
+    # O leitor padrao do swscale ja deixava o caso 5 em 40,09 dB na base (G1a).
+    q_cor = ajudantes.extrair_quadros(res_cor["caminho"], indices=[0], matriz_in="auto")[0]
 
     esperado = oraculos.aplicar_cor_css_numpy(raw_foto, efeito_color)
     # Faixa de gradiente contínua [48:80, 55:145] livre dos marcadores (evita rung 4:2:0 em bordas secas)

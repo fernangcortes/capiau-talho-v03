@@ -17,7 +17,5 @@
     ]
   },
   "pedido": {"kind": "master", "faixa": null, "overrides": {"mute_audio": true}},
-  "conhecidas": [
-    {"codigo": "HD_SEM_ETIQUETA_BT709", "motivo": "comando.py ainda não emite -colorspace bt709 / out_color_matrix=bt709 (entra no Estágio 4A Frente G1a)", "xfail": ["color_space_bt709"]}
-  ]
+  "conhecidas": []
 }
