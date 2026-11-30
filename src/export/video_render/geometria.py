@@ -95,22 +95,29 @@ def _num_param(efeito: Optional[dict], chave: str, padrao: float) -> float:
 # ---------------------------------------------------------------------------
 
 def filtro_fit(modo: Optional[str], largura: int, altura: int,
-               letterbox_transparente: bool = True) -> List[str]:
+               letterbox_transparente: bool = True,
+               aplicar_pad: bool = True) -> List[str]:
     """Modo de enquadramento -> filtros que deixam o conteudo NA CAIXA W x H.
 
     "fit"   = object-fit: contain -> scale decrease + pad (barras).
     outro   = object-fit: cover   -> scale increase + crop central.
     Sem bloco o player usa contain (padrao NLE), entao quem chama passa
     "fit" nesse caso.
+
+    Com `aplicar_pad=False` no modo "fit", devolve apenas o `scale=...:decrease`
+    para permitir que `filtros_crop_em_fit` recorte o content rect antes do pad.
     """
     w = int(largura)
     h = int(altura)
     if str(modo or "").strip().lower() == "fit":
+        scale_fit = f"scale={w}:{h}:force_original_aspect_ratio=decrease"
+        if not aplicar_pad:
+            return [scale_fit]
         # contain: cabe inteira, barras onde sobrar. Pad transparente porque a
         # caixa do elemento nao tem fundo proprio na tela (item aberto 12.4).
         cor = "black@0" if letterbox_transparente else "black"
         return [
-            f"scale={w}:{h}:force_original_aspect_ratio=decrease",
+            scale_fit,
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={cor}",
         ]
     # cover: cobre a moldura e recorta o excesso, centrado (default do crop).
@@ -158,6 +165,54 @@ def filtros_crop(top: float, right: float, bottom: float, left: float,
     return [
         f"crop={w_vis}:{h_vis}:{x}:{y}",
         f"pad={int(largura)}:{int(altura)}:{x}:{y}:color=black@0",
+    ]
+
+
+def filtros_crop_em_fit(top: float, right: float, bottom: float, left: float,
+                        largura: int, altura: int,
+                        letterbox_transparente: bool = True) -> List[str]:
+    """Crop sobre o retangulo visivel da midia em modo `fit` + pad para W x H.
+
+    Em CSS/Canvas, `clip-path: inset()` recorta a caixa do elemento sem
+    deslocar o conteudo, mas o player renderiza o retangulo visivel (`content
+    rect`) ja encaixado e recorta proporcionalmente a ele. Aqui recebemos o
+    stream logo apos `scale=...:force_original_aspect_ratio=decrease` (ainda no
+    tamanho `iw x ih` do conteudo escalado, sem barras), recortamos `crop` em
+    coordenadas desse retangulo e so entao aplicamos `pad` ate `W x H` na
+    mesma posicao original.
+    """
+    w = int(largura)
+    h = int(altura)
+    t = min(max(_num_param({"v": top}, "v", 0.0), 0.0), 100.0)
+    r = min(max(_num_param({"v": right}, "v", 0.0), 0.0), 100.0)
+    b = min(max(_num_param({"v": bottom}, "v", 0.0), 0.0), 100.0)
+    l = min(max(_num_param({"v": left}, "v", 0.0), 0.0), 100.0)
+    cor = "black@0" if letterbox_transparente else "black"
+
+    if _neutro_zero(t) and _neutro_zero(r) and _neutro_zero(b) and _neutro_zero(l):
+        return [f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={cor}"]
+
+    fx = max(0.01, 1.0 - (l + r) / 100.0)
+    fy = max(0.01, 1.0 - (t + b) / 100.0)
+    lf = l / 100.0
+    tf = t / 100.0
+
+    fx_s = _n(fx)
+    fy_s = _n(fy)
+    lf_s = _n(lf)
+    tf_s = _n(tf)
+
+    crop_w = f"min(iw\\,max(2\\,round(iw*{fx_s})))"
+    crop_h = f"min(ih\\,max(2\\,round(ih*{fy_s})))"
+    crop_x = f"max(0\\,min(iw-ow\\,round(iw*{lf_s})))"
+    crop_y = f"max(0\\,min(ih-oh\\,round(ih*{tf_s})))"
+
+    pad_x = f"max(0\\,min(ow-iw\\,round((ow-iw/{fx_s})/2+(iw/{fx_s})*{lf_s})))"
+    pad_y = f"max(0\\,min(oh-ih\\,round((oh-ih/{fy_s})/2+(ih/{fy_s})*{tf_s})))"
+
+    return [
+        f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y}",
+        f"pad={w}:{h}:{pad_x}:{pad_y}:color={cor}",
     ]
 
 

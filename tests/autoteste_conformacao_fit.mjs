@@ -51,8 +51,10 @@ console.log("   ✔ Fallback fit + resolução de aspecto intrínseco presentes.
 console.log("2. Verificando caixa conformada em % (acompanha o zoom) e translação equivalente...");
 
 assert.ok(
-    playerJs.includes("const effAspect = (rotNorm === 90 || rotNorm === 270) ? (1 / mediaAspect) : mediaAspect;"),
-    "Aspecto efetivo deve inverter em rotações de 90/270"
+    playerJs.includes("export function computeContentRect(") &&
+    (playerJs.includes("(rotNorm === 90 || rotNorm === 270) ? (1 / safeAspect) : safeAspect") ||
+     playerJs.includes("(rotNorm === 90 || rotNorm === 270) ? (1 / mediaAspect) : mediaAspect")),
+    "computeContentRect deve inverter o aspecto efetivo em rotações de 90/270"
 );
 assert.ok(
     playerJs.includes("fracW = effAspect / frameAspect;") && playerJs.includes("fracH = frameAspect / effAspect;"),
@@ -62,6 +64,12 @@ assert.ok(
     playerJs.includes("const elWPct = ((sideways ? fracH * pH : fracW * pW) / pW) * 100;") &&
     playerJs.includes("const elHPct = ((sideways ? fracW * pW : fracH * pH) / pH) * 100;"),
     "Caixa da mídia deve ser expressa em % do contêiner (derivada do aspecto) — acompanha o zoom livre sem recomputo"
+);
+assert.ok(
+    count(playerJs, "this.computeContentRect(") >= 2 &&
+    playerJs.includes("const { elWPct, elHPct } = this.computeContentRect(") &&
+    playerJs.includes("const { boxWPct, boxHPct } = this.computeContentRect("),
+    "applyMediaEffects e syncTransformOverlay devem ambos chamar this.computeContentRect( (fonte única de verdade)"
 );
 assert.ok(
     count(playerJs, 'el.style.setProperty("width", `${elWPct}%`, "important");') >= 1,
@@ -83,18 +91,22 @@ console.log("   ✔ Caixa em % (zoom-safe) + translação com equivalência de p
 console.log("3. Verificando espelhamento do overlay de Transform (alças fiéis à mídia)...");
 
 assert.ok(
-    timelineInteractionJs.length > 0 && playerJs.includes("const mediaAspect = this.getMediaAspect(mediaEl, media);"),
-    "syncTransformOverlay deve resolver o aspecto pela mesma fonte da mídia (elemento ativo)"
+    timelineInteractionJs.length > 0 &&
+    playerJs.includes("const mediaAspect = this.getMediaAspect(el, media);") &&
+    playerJs.includes("const { boxWPct, boxHPct } = this.computeContentRect(mediaEl, media, fitMode, rotation, pW, pH);"),
+    "syncTransformOverlay deve resolver o aspecto pela mesma fonte da mídia via this.computeContentRect"
 );
 assert.ok(
-    playerJs.includes('(["program-player-photo", "program-player-photo-b"]') &&
-    playerJs.includes('(["program-video-a", "program-video-b", "program-video-c", "program-video-d"]'),
-    "Overlay deve localizar o elemento ativo (foto ou buffer de vídeo em exibição) pelo activeClipId"
+    playerJs.includes("this._photoPool().find(") &&
+    playerJs.includes("this._videoPool().find(") &&
+    playerJs.includes('const baseIds = ["program-player-photo", "program-player-photo-b"];') &&
+    playerJs.includes('const baseIds = ["program-video-a", "program-video-b", "program-video-c", "program-video-d"];'),
+    "Overlay deve localizar o elemento ativo usando _photoPool() e _videoPool() com os slots canônicos"
 );
 assert.ok(
-    playerJs.includes("const boxWPct = ((sideways ? fracH * pH : fracW * pW) / pW) * 100;") &&
-    playerJs.includes("const boxHPct = ((sideways ? fracW * pW : fracH * pH) / pH) * 100;"),
-    "Overlay deve compartilhar a MESMA caixa em % da mídia (alças e zoom sempre em sincronia)"
+    playerJs.includes("boxWPct: elWPct,") &&
+    playerJs.includes("boxHPct: elHPct"),
+    "Overlay deve compartilhar a MESMA caixa em % da mídia via computeContentRect (alças e zoom sempre em sincronia)"
 );
 assert.ok(
     playerJs.includes("cursorQuadrant") &&

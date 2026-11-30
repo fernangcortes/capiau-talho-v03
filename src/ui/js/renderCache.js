@@ -481,11 +481,14 @@ export class RenderCacheManager {
                     ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
                     if (window.player && window.player.programPlayer) {
                         const prog = window.player.programPlayer;
-                        const imgA = prog.el ? prog.el("program-player-photo") : (typeof document !== "undefined" ? document.getElementById("program-player-photo") : null);
-                        const imgB = prog.el ? prog.el("program-player-photo-b") : (typeof document !== "undefined" ? document.getElementById("program-player-photo-b") : null);
+                        const photoPool = prog._photoPool
+                            ? prog._photoPool()
+                            : [
+                                prog.el ? prog.el("program-player-photo") : (typeof document !== "undefined" ? document.getElementById("program-player-photo") : null),
+                                prog.el ? prog.el("program-player-photo-b") : (typeof document !== "undefined" ? document.getElementById("program-player-photo-b") : null)
+                            ].filter(Boolean);
                         const src = cut.src || cut.filepath;
-                        const imgEl = (imgA && (imgA.dataset?.activeClipId === String(cut.id) || (imgA.src && src && imgA.src.includes(src)))) ? imgA :
-                                      ((imgB && (imgB.dataset?.activeClipId === String(cut.id) || (imgB.src && src && imgB.src.includes(src)))) ? imgB : (imgA || imgB));
+                        const imgEl = photoPool.find(img => img && (img.dataset?.activeClipId === String(cut.id) || (img.src && src && img.src.includes(src)))) || photoPool[0] || null;
                         if (imgEl && (imgEl.naturalWidth > 0 || imgEl.width > 0)) {
                             try { ctx.drawImage(imgEl, 0, 0, width, height); } catch (_) {}
                         }

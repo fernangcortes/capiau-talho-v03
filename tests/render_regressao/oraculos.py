@@ -125,11 +125,12 @@ def ids_esperados_clipe(
         return saida
 
     if formula == "player":
-        # player.js:4540 -> outSec - offsetSec
+        # player.js (_targetSecondsFor): outSec - (1 / fps) - offsetSec (alinhado ao export no Estágio 2C)
+        min_idx = max(0, int(round(in_s * fps)))
         for q in range(n_quadros):
-            t_fonte = out_s - (q / fps) * vel
+            t_fonte = out_s - (1.0 / fps) - (q / fps) * vel
             idx = int(round(t_fonte * fps))
-            saida.append(max(0, idx))
+            saida.append(max(min_idx, idx))
         return saida
 
     # formula == "export": reverse do FFmpeg sobre o trecho [in_s, out_s)

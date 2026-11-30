@@ -79,6 +79,75 @@ export function evaluateVideoTransitionOpacities(t, type = "video_cross_dissolve
     return { opacityA: 1.0, opacityB: 0.0, overlayWhite: 0.0 };
 }
 
+/**
+ * Calcula o retângulo do conteúdo visível (content rect) dentro do viewport do Program
+ * para o modo de enquadramento (`fit` ou `fill`) e rotação, em pixels e em % do contêiner.
+ */
+export function computeContentRect({
+    mediaAspect = 16 / 9,
+    fitMode = "fit",
+    rotation = 0,
+    viewportWidth = 1920,
+    viewportHeight = 1080
+} = {}) {
+    const pW = (typeof viewportWidth === "number" && Number.isFinite(viewportWidth) && viewportWidth > 0) ? viewportWidth : 1920;
+    const pH = (typeof viewportHeight === "number" && Number.isFinite(viewportHeight) && viewportHeight > 0) ? viewportHeight : 1080;
+    const safeAspect = (typeof mediaAspect === "number" && Number.isFinite(mediaAspect) && mediaAspect > 0) ? mediaAspect : (pW / pH);
+    const rotNorm = ((Math.round(Number(rotation) || 0) % 360) + 360) % 360;
+    const effAspect = (rotNorm === 90 || rotNorm === 270) ? (1 / safeAspect) : safeAspect;
+    let fracW = 1;
+    let fracH = 1;
+    if (fitMode !== "fill" && pW > 0 && pH > 0 && effAspect > 0) {
+        const frameAspect = pW / pH;
+        if (effAspect < frameAspect) {
+            fracW = effAspect / frameAspect;
+        } else {
+            fracH = frameAspect / effAspect;
+        }
+    }
+    const sideways = (rotNorm === 90 || rotNorm === 270);
+    const elWPct = ((sideways ? fracH * pH : fracW * pW) / pW) * 100;
+    const elHPct = ((sideways ? fracW * pW : fracH * pH) / pH) * 100;
+    const w = fracW * pW;
+    const h = fracH * pH;
+    return {
+        x: (pW - w) / 2,
+        y: (pH - h) / 2,
+        w,
+        h,
+        fracW,
+        fracH,
+        sideways,
+        rotNorm,
+        mediaAspect: safeAspect,
+        effAspect,
+        elWPct,
+        elHPct,
+        boxWPct: elWPct,
+        boxHPct: elHPct
+    };
+}
+
+/**
+ * Normaliza e aplica trava defensiva par-a-par para crop inset em CSS (`[0, 90]`, soma <= 90).
+ */
+export function normalizeCropInset(cropEffect) {
+    if (!cropEffect || cropEffect.disabled) {
+        return { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+    const clamp90 = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(90, n)) : 0;
+    };
+    const top = clamp90(cropEffect.top);
+    const rightRaw = clamp90(cropEffect.right);
+    const bottomRaw = clamp90(cropEffect.bottom);
+    const left = clamp90(cropEffect.left);
+    const right = (left + rightRaw > 90) ? Math.max(0, 90 - left) : rightRaw;
+    const bottom = (top + bottomRaw > 90) ? Math.max(0, 90 - top) : bottomRaw;
+    return { top, right, bottom, left };
+}
+
 if (typeof window !== "undefined") {
     window.evaluateVideoTransitionOpacities = evaluateVideoTransitionOpacities;
 }
@@ -2551,30 +2620,47 @@ export function updateProgramMinimap() {
         }
 
         let frameDrawn = false;
-        const photoA = getActiveElement("program-player-photo");
-        const photoB = getActiveElement("program-player-photo-b");
-        const activePhoto = (photoA && photoA.style.display !== "none" && photoA.complete && photoA.naturalWidth > 0) ? photoA :
-                           ((photoB && photoB.style.display !== "none" && photoB.complete && photoB.naturalWidth > 0) ? photoB : null);
-
-        if (activePhoto) {
-            try {
-                ctx.drawImage(activePhoto, dx, dy, dw, dh);
-                frameDrawn = true;
-            } catch (_) {}
-        }
-
-        if (!frameDrawn) {
-            const vids = ["program-video-a", "program-video-b", "program-video-c", "program-video-d"]
-                .map(id => getActiveElement(id))
-                .filter(v => v && v.style.display !== "none" && v.readyState >= 2);
-
-            const activeVid = vids[0];
-            if (activeVid) {
-                try {
-                    ctx.drawImage(activeVid, dx, dy, dw, dh);
-                    frameDrawn = true;
-                } catch (_) {}
+        const collectVisibleMedia = (prefixIds, extraPrefix, checkReady) => {
+            const seen = new Set();
+            const out = [];
+            for (const id of prefixIds) {
+                const el = getActiveElement(id);
+                if (el && !seen.has(el)) {
+                    seen.add(el);
+                    out.push(el);
+                }
             }
+            if (typeof document !== "undefined") {
+                const doc = out[0]?.ownerDocument || document;
+                doc.querySelectorAll(`[id^="${extraPrefix}"]`).forEach(el => {
+                    if (!seen.has(el)) {
+                        seen.add(el);
+                        out.push(el);
+                    }
+                });
+            }
+            return out.filter(el => el.style.display !== "none" && checkReady(el));
+        };
+
+        const activePhotos = collectVisibleMedia(
+            ["program-player-photo", "program-player-photo-b"],
+            "program-player-photo-",
+            el => el.complete && el.naturalWidth > 0
+        );
+        const activeVids = collectVisibleMedia(
+            ["program-video-a", "program-video-b", "program-video-c", "program-video-d"],
+            "program-video-extra-",
+            el => el.readyState >= 2
+        );
+        const visualCandidates = [...activePhotos, ...activeVids]
+            .sort((a, b) => (Number(b.style.zIndex || 0) - Number(a.style.zIndex || 0)));
+
+        for (const el of visualCandidates) {
+            try {
+                ctx.drawImage(el, dx, dy, dw, dh);
+                frameDrawn = true;
+                break;
+            } catch (_) {}
         }
 
         if (!frameDrawn) {
@@ -4106,14 +4192,12 @@ export class ProgramPlayer {
             pool.forEach(el => {
                 if (el.style.display !== "none") el.style.display = "none";
             });
-            const imgA = this.el("program-player-photo");
-            const imgB = this.el("program-player-photo-b");
-            if (imgA) imgA.style.display = "none";
-            if (imgB) imgB.style.display = "none";
-            const matteA = this.el("program-player-matte");
-            const matteB = this.el("program-player-matte-b");
-            if (matteA) matteA.style.display = "none";
-            if (matteB) matteB.style.display = "none";
+            this._photoPool().forEach(img => {
+                if (img && img.style.display !== "none") img.style.display = "none";
+            });
+            this._mattePool().forEach(matte => {
+                if (matte && matte.style.display !== "none") matte.style.display = "none";
+            });
             const adjEl = this.el("program-player-adjustment");
             if (adjEl) this._adjustmentEls(adjEl, 0).forEach(el => { el.style.display = "none"; });
             const dipWhiteOverlay = document.getElementById("program-player-dip-white-overlay");
@@ -4129,9 +4213,7 @@ export class ProgramPlayer {
             renderCacheCanvas.style.display = "none";
         }
 
-        // ────────── COMPOSIÇÃO MULTIPISTA COM TRANSIÇÕES ──────────
-        // Camada base = clipe ou transição da pista de vídeo MAIS BAIXA no playhead.
-        // Camada de sobreposição = clipe ou transição da pista MAIS ALTA acima da base.
+        // ────────── COMPOSIÇÃO MULTIPISTA COM TRANSIÇÕES (N PISTAS VISÍVEIS) ──────────
         const videoTracks = TIMELINE_STATE.getVideoTracks().filter(t => !TIMELINE_STATE.muteHiddenTracksPlayback || !t.hidden); // ordem visual: topo → base
         const clipAtPlayhead = (trackId) => cuts.find(c =>
             c.track === trackId &&
@@ -4150,10 +4232,39 @@ export class ProgramPlayer {
             );
         };
 
-        let baseTrack = null;
-        let baseTrans = null;
-        let baseCut = null;
+        const computeTransitionOpacities = (tr) => {
+            const halfA = tr.halfAFrames !== undefined ? tr.halfAFrames : Math.floor((tr.durationFrames || 24) / 2);
+            const halfB = tr.halfBFrames !== undefined ? tr.halfBFrames : Math.ceil((tr.durationFrames || 24) / 2);
+            const tStart = tr.cutFrame - halfA;
+            const tEnd = tr.cutFrame + halfB;
+            const span = Math.max(1, tEnd - tStart);
+            const progress = Math.max(0.0, Math.min(1.0, (currentFrame - tStart) / span));
 
+            const tType = tr.type || "video_cross_dissolve";
+            const evaluated = evaluateVideoTransitionOpacities(progress, tType);
+            let appliedA = evaluated.opacityA;
+            const appliedB = evaluated.opacityB;
+            if (tType === "video_cross_dissolve" || tType === "cross_dissolve") {
+                // Cross-dissolve: Clipe A mantém 1.0 por baixo e Clipe B sobe suavemente de 0.0 a 1.0 por cima
+                appliedA = 1.0;
+            }
+            return {
+                opacityA: appliedA,
+                opacityB: appliedB,
+                overlayWhite: evaluated.overlayWhite,
+                type: tType
+            };
+        };
+
+        const getTrackLevel = (trackId) => {
+            if (TIMELINE_STATE && typeof TIMELINE_STATE.getTrackLevel === "function") {
+                return TIMELINE_STATE.getTrackLevel(trackId);
+            }
+            const m = String(trackId || "").match(/^V(\d+)$/i);
+            return m ? parseInt(m[1], 10) : 0;
+        };
+
+        const activeTrackLayers = [];
         for (let i = videoTracks.length - 1; i >= 0; i--) { // de baixo para cima
             const tr = videoTracks[i];
             const trans = findActiveVideoTransition(tr.id);
@@ -4161,110 +4272,80 @@ export class ProgramPlayer {
                 const cA = cuts.find(c => c.id === trans.clipAId && !c.disabled && c.kind !== "adjustment");
                 const cB = cuts.find(c => c.id === trans.clipBId && !c.disabled && c.kind !== "adjustment");
                 if (cA && cB) {
-                    baseTrack = tr;
-                    baseTrans = { transition: trans, clipA: cA, clipB: cB };
-                    break;
+                    activeTrackLayers.push({
+                        track: tr,
+                        level: getTrackLevel(tr.id),
+                        trans: { transition: trans, clipA: cA, clipB: cB },
+                        cut: null,
+                        opacities: computeTransitionOpacities(trans)
+                    });
+                    continue;
                 }
             }
             const hit = clipAtPlayhead(tr.id);
             if (hit) {
-                baseTrack = tr;
-                baseCut = hit;
-                break;
+                activeTrackLayers.push({
+                    track: tr,
+                    level: getTrackLevel(tr.id),
+                    trans: null,
+                    cut: hit,
+                    opacities: null
+                });
             }
         }
 
-        let overlayTrack = null;
-        let overlayTrans = null;
-        let overlayCut = null;
+        const baseEntry = activeTrackLayers.length > 0 ? activeTrackLayers[0] : null;
+        const overlayEntry = activeTrackLayers.length > 1 ? activeTrackLayers[activeTrackLayers.length - 1] : null;
+        const baseTrack = baseEntry ? baseEntry.track : null;
+        const overlayTrack = overlayEntry ? overlayEntry.track : null;
 
-        for (let i = 0; i < videoTracks.length; i++) { // de cima para baixo
-            const tr = videoTracks[i];
-            if (baseTrack && tr.id === baseTrack.id) continue;
+        let maxWhite = 0.0;
+        const allLayerItems = [];
+        const mediaTracksPayload = [];
 
-            const trans = findActiveVideoTransition(tr.id);
-            if (trans) {
-                const cA = cuts.find(c => c.id === trans.clipAId && !c.disabled && c.kind !== "adjustment");
-                const cB = cuts.find(c => c.id === trans.clipBId && !c.disabled && c.kind !== "adjustment");
-                if (cA && cB) {
-                    overlayTrack = tr;
-                    overlayTrans = { transition: trans, clipA: cA, clipB: cB };
-                    break;
-                }
+        activeTrackLayers.forEach((entry, idx) => {
+            const zBase = 1 + idx * 4;
+            mediaTracksPayload.push({
+                trackId: entry.track.id,
+                level: entry.level,
+                zBase
+            });
+            if (entry.trans) {
+                maxWhite = Math.max(maxWhite, entry.opacities?.overlayWhite || 0.0);
+                allLayerItems.push({
+                    cut: entry.trans.clipA,
+                    key: `track_${entry.track.id}_a`,
+                    zIndex: zBase,
+                    opacity: entry.opacities.opacityA
+                });
+                allLayerItems.push({
+                    cut: entry.trans.clipB,
+                    key: `track_${entry.track.id}_b`,
+                    zIndex: zBase + 1,
+                    opacity: entry.opacities.opacityB
+                });
+            } else if (entry.cut) {
+                allLayerItems.push({
+                    cut: entry.cut,
+                    key: `track_${entry.track.id}_a`,
+                    zIndex: zBase,
+                    opacity: null
+                });
             }
-            const hit = clipAtPlayhead(tr.id);
-            if (hit && (!baseCut || hit.id !== baseCut.id)) {
-                overlayTrack = tr;
-                overlayCut = hit;
-                break;
-            }
-        }
+        });
 
-        // Calcula interpolações matemáticas das transições ativas
-        let baseOpacities = null;
-        if (baseTrans) {
-            const tr = baseTrans.transition;
-            const halfA = tr.halfAFrames !== undefined ? tr.halfAFrames : Math.floor((tr.durationFrames || 24) / 2);
-            const halfB = tr.halfBFrames !== undefined ? tr.halfBFrames : Math.ceil((tr.durationFrames || 24) / 2);
-            const tStart = tr.cutFrame - halfA;
-            const tEnd = tr.cutFrame + halfB;
-            const span = Math.max(1, tEnd - tStart);
-            const progress = Math.max(0.0, Math.min(1.0, (currentFrame - tStart) / span));
-
-            const tType = tr.type || "video_cross_dissolve";
-            const evaluated = evaluateVideoTransitionOpacities(progress, tType);
-            let appliedA = evaluated.opacityA;
-            let appliedB = evaluated.opacityB;
-            if (tType === "video_cross_dissolve" || tType === "cross_dissolve") {
-                // Cross-dissolve: Clipe A mantém 1.0 por baixo e Clipe B sobe suavemente de 0.0 a 1.0 por cima
-                appliedA = 1.0;
-                appliedB = evaluated.opacityB;
-            }
-            baseOpacities = {
-                opacityA: appliedA,
-                opacityB: appliedB,
-                overlayWhite: evaluated.overlayWhite,
-                type: tType
-            };
-        }
-
-        let overlayOpacities = null;
-        if (overlayTrans) {
-            const tr = overlayTrans.transition;
-            const halfA = tr.halfAFrames !== undefined ? tr.halfAFrames : Math.floor((tr.durationFrames || 24) / 2);
-            const halfB = tr.halfBFrames !== undefined ? tr.halfBFrames : Math.ceil((tr.durationFrames || 24) / 2);
-            const tStart = tr.cutFrame - halfA;
-            const tEnd = tr.cutFrame + halfB;
-            const span = Math.max(1, tEnd - tStart);
-            const progress = Math.max(0.0, Math.min(1.0, (currentFrame - tStart) / span));
-
-            const tType = tr.type || "video_cross_dissolve";
-            const evaluated = evaluateVideoTransitionOpacities(progress, tType);
-            let appliedA = evaluated.opacityA;
-            let appliedB = evaluated.opacityB;
-            if (tType === "video_cross_dissolve" || tType === "cross_dissolve") {
-                appliedA = 1.0;
-                appliedB = evaluated.opacityB;
-            }
-            overlayOpacities = {
-                opacityA: appliedA,
-                opacityB: appliedB,
-                overlayWhite: evaluated.overlayWhite,
-                type: tType
-            };
+        const maxZ = activeTrackLayers.length > 0 ? (1 + (activeTrackLayers.length - 1) * 4 + 3) : 10;
+        if (renderCacheCanvas) {
+            renderCacheCanvas.style.zIndex = String(Math.max(45, maxZ + 5));
         }
 
         // Overlay global de Dip to White (#program-player-dip-white-overlay)
         const dipWhiteOverlay = document.getElementById("program-player-dip-white-overlay");
-        const maxWhite = Math.max(
-            baseOpacities ? (baseOpacities.overlayWhite || 0.0) : 0.0,
-            overlayOpacities ? (overlayOpacities.overlayWhite || 0.0) : 0.0
-        );
         if (dipWhiteOverlay) {
             if (maxWhite > 0.001) {
                 dipWhiteOverlay.style.display = "block";
                 dipWhiteOverlay.style.opacity = String(maxWhite);
-                dipWhiteOverlay.style.zIndex = "50";
+                dipWhiteOverlay.style.zIndex = String(Math.max(50, maxZ + 10));
             } else {
                 dipWhiteOverlay.style.display = "none";
                 dipWhiteOverlay.style.opacity = "0";
@@ -4272,11 +4353,17 @@ export class ProgramPlayer {
         }
 
         // ────────── COMPOSIÇÃO EM BUFFERS (VIRADA DE CLIPE SEM PISCA) ──────────
-        const pool = this._videoPool();
+        const videoLayers = allLayerItems.filter(item => item.cut && this._videoSrcForCut(item.cut));
+        const pool = this._videoPool(Math.max(4, videoLayers.length + 2));
         const claimed = new Set();
         const liveEls = new Set();
         const onAirVideos = new Set();
         if (!this._layerShown) this._layerShown = {};
+
+        const activeVideoKeys = new Set(videoLayers.map(layer => layer.key));
+        Object.keys(this._layerShown).forEach(k => {
+            if (!activeVideoKeys.has(k)) delete this._layerShown[k];
+        });
 
         // Escolhe o buffer que vai exibir um clipe, nesta ordem:
         // 1) o buffer que já contém o clipe (pré-carregado ou já no ar) — troca instantânea;
@@ -4335,21 +4422,9 @@ export class ProgramPlayer {
             return (prev && prev !== el) ? prev : el;
         };
 
-        // Renderiza camadas de vídeo (Base A, Base B na transição, Overlay A, Overlay B na transição)
-        const videoLayers = [
-            { cut: baseTrans ? baseTrans.clipA : baseCut, key: "base", zIndex: 1, opacity: baseTrans ? baseOpacities.opacityA : null },
-            { cut: baseTrans ? baseTrans.clipB : null, key: "base_trans", zIndex: 2, opacity: baseTrans ? baseOpacities.opacityB : null },
-            { cut: overlayTrans ? overlayTrans.clipA : overlayCut, key: "overlay", zIndex: 10, opacity: overlayTrans ? overlayOpacities.opacityA : null },
-            { cut: overlayTrans ? overlayTrans.clipB : null, key: "overlay_trans", zIndex: 11, opacity: overlayTrans ? overlayOpacities.opacityB : null }
-        ];
-
         videoLayers.forEach(layer => {
-            if (layer.cut && this._videoSrcForCut(layer.cut)) {
-                const el = applyLayer(layer.cut, layer.key, layer.zIndex, layer.opacity);
-                if (el) onAirVideos.add(el);
-            } else {
-                this._layerShown[layer.key] = null;
-            }
+            const el = applyLayer(layer.cut, layer.key, layer.zIndex, layer.opacity);
+            if (el) onAirVideos.add(el);
         });
 
         // Pré-carrega os próximos clipes nos buffers ociosos
@@ -4374,56 +4449,35 @@ export class ProgramPlayer {
         });
 
         // ────────── CAMADAS DE FOTO (STILL) ──────────
-        const photoCuts = [
-            { cut: baseTrans ? baseTrans.clipA : baseCut, zIndex: 1, opacity: baseTrans ? baseOpacities.opacityA : null },
-            { cut: baseTrans ? baseTrans.clipB : null, zIndex: 2, opacity: baseTrans ? baseOpacities.opacityB : null },
-            { cut: overlayTrans ? overlayTrans.clipA : overlayCut, zIndex: 10, opacity: overlayTrans ? overlayOpacities.opacityA : null },
-            { cut: overlayTrans ? overlayTrans.clipB : null, zIndex: 11, opacity: overlayTrans ? overlayOpacities.opacityB : null }
-        ].filter(item => item.cut && item.cut.type === "photo" && !item.cut.disabled);
-
-        const imgA = this.el("program-player-photo");
-        const imgB = this.el("program-player-photo-b");
-
-        if (photoCuts.length >= 1) {
-            this.applyPhotoSlot(imgA, photoCuts[0].cut, currentFrame, photoCuts[0].zIndex, photoCuts[0].opacity);
-        } else {
-            this.applyPhotoSlot(imgA, null, currentFrame, 2);
-        }
-
-        if (photoCuts.length >= 2) {
-            this.applyPhotoSlot(imgB, photoCuts[1].cut, currentFrame, photoCuts[1].zIndex, photoCuts[1].opacity);
-        } else {
-            this.applyPhotoSlot(imgB, null, currentFrame, 11);
-        }
+        const photoCuts = allLayerItems.filter(item => item.cut && item.cut.type === "photo" && !item.cut.disabled);
+        const photoPool = this._photoPool(photoCuts.length);
+        photoPool.forEach((imgSlot, idx) => {
+            const item = photoCuts[idx];
+            if (item) {
+                this.applyPhotoSlot(imgSlot, item.cut, currentFrame, item.zIndex, item.opacity);
+            } else {
+                this.applyPhotoSlot(imgSlot, null, currentFrame, idx === 0 ? 2 : 11);
+            }
+        });
 
         // ────────── CAMADAS DE COR SÓLIDA (COLOR MATTE) ──────────
-        const matteCuts = [
-            { cut: baseTrans ? baseTrans.clipA : baseCut, zIndex: 1, opacity: baseTrans ? baseOpacities.opacityA : null },
-            { cut: baseTrans ? baseTrans.clipB : null, zIndex: 2, opacity: baseTrans ? baseOpacities.opacityB : null },
-            { cut: overlayTrans ? overlayTrans.clipA : overlayCut, zIndex: 10, opacity: overlayTrans ? overlayOpacities.opacityA : null },
-            { cut: overlayTrans ? overlayTrans.clipB : null, zIndex: 11, opacity: overlayTrans ? overlayOpacities.opacityB : null }
-        ].filter(item => item.cut && (item.cut.kind === "color_matte" || item.cut.type === "color_matte") && !item.cut.disabled);
-
-        const matteA = this.el("program-player-matte");
-        const matteB = this.el("program-player-matte-b");
-
-        if (matteCuts.length >= 1) {
-            this.applyMatteSlot(matteA, matteCuts[0].cut, currentFrame, matteCuts[0].zIndex, matteCuts[0].opacity);
-        } else {
-            this.applyMatteSlot(matteA, null, currentFrame, 1);
-        }
-
-        if (matteCuts.length >= 2) {
-            this.applyMatteSlot(matteB, matteCuts[1].cut, currentFrame, matteCuts[1].zIndex, matteCuts[1].opacity);
-        } else {
-            this.applyMatteSlot(matteB, null, currentFrame, 10);
-        }
+        const matteCuts = allLayerItems.filter(item => item.cut && (item.cut.kind === "color_matte" || item.cut.type === "color_matte") && !item.cut.disabled);
+        const mattePool = this._mattePool(matteCuts.length);
+        mattePool.forEach((matteSlot, idx) => {
+            const item = matteCuts[idx];
+            if (item) {
+                this.applyMatteSlot(matteSlot, item.cut, currentFrame, item.zIndex, item.opacity);
+            } else {
+                this.applyMatteSlot(matteSlot, null, currentFrame, idx === 0 ? 1 : 10);
+            }
+        });
 
         // ────────── CAMADA DE AJUSTE CUMULATIVA (ADJUSTMENT LAYER) ──────────
         const adjEl = this.el("program-player-adjustment");
         this.applyAdjustmentLayer(adjEl, cuts, currentFrame, {
             base: baseTrack ? baseTrack.id : null,
-            overlay: overlayTrack ? overlayTrack.id : null
+            overlay: overlayTrack ? overlayTrack.id : null,
+            mediaTracks: mediaTracksPayload
         });
 
         // Cada pista de áudio tem seu próprio elemento <audio> tocando o clipe sob o playhead
@@ -4444,10 +4498,16 @@ export class ProgramPlayer {
     /**
      * Pool de buffers <video> do Program: 2 camadas no ar (base + sobreposição) e 2 buffers
      * livres para o pré-carregamento do próximo clipe de cada camada. Os buffers extras são
-     * criados sob demanda caso o HTML não os traga.
+     * criados sob demanda caso o HTML não os traga ou haja 3+ pistas simultâneas.
      */
-    _videoPool() {
-        const ids = ["program-video-a", "program-video-b", "program-video-c", "program-video-d"];
+    _videoPool(minSize = 4) {
+        const baseIds = ["program-video-a", "program-video-b", "program-video-c", "program-video-d"];
+        const targetSize = Math.max(4, minSize || 4, this._videoPoolSize || 4);
+        if (targetSize > (this._videoPoolSize || 4)) this._videoPoolSize = targetSize;
+        const ids = [...baseIds];
+        for (let n = 5; n <= targetSize; n++) {
+            ids.push(`program-video-extra-${n}`);
+        }
         const mediaContainer = this.el("program-media-viewport") || this.el("program-player-viewport");
         const pool = [];
 
@@ -4459,7 +4519,7 @@ export class ProgramPlayer {
                 el.preload = "auto";
                 el.muted = true;
                 el.playsInline = true;
-                el.style.cssText = "position:absolute; inset:0; width:100%; height:100%; display:none;";
+                el.style.cssText = "position:absolute; inset:0; width:100%; height:100%; max-width:none; max-height:none; display:none;";
                 mediaContainer.appendChild(el);
             }
             if (!el) return;
@@ -4492,6 +4552,73 @@ export class ProgramPlayer {
                 if (this._layerShown[k] && !pool.includes(this._layerShown[k])) this._layerShown[k] = null;
             });
         }
+        return pool;
+    }
+
+    /** Pool expansível de slots <img> para fotos em múltiplas pistas simultâneas. */
+    _photoPool(minSize = 2) {
+        const baseIds = ["program-player-photo", "program-player-photo-b"];
+        const targetSize = Math.max(2, minSize || 2, this._photoPoolSize || 2);
+        if (targetSize > (this._photoPoolSize || 2)) this._photoPoolSize = targetSize;
+        const ids = [...baseIds];
+        for (let n = 3; n <= targetSize; n++) {
+            ids.push(`program-player-photo-${n}`);
+        }
+        const mediaContainer = this.el("program-media-viewport") || this.el("program-player-viewport");
+        const pool = [];
+        ids.forEach(id => {
+            let el = this.el(id);
+            if (!el) {
+                const prev = pool[pool.length - 1];
+                const parent = prev?.parentNode || mediaContainer;
+                const doc = prev?.ownerDocument || parent?.ownerDocument || (typeof document !== "undefined" ? document : null);
+                if (doc && parent) {
+                    el = (prev && typeof prev.cloneNode === "function") ? prev.cloneNode(false) : doc.createElement("img");
+                    el.id = id;
+                    el.src = "";
+                    el.style.cssText = "display:none; position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;";
+                    if (prev && prev.parentNode === parent) {
+                        parent.insertBefore(el, prev.nextSibling);
+                    } else {
+                        parent.appendChild(el);
+                    }
+                }
+            }
+            if (el) pool.push(el);
+        });
+        return pool;
+    }
+
+    /** Pool expansível de slots <div> para color mattes em múltiplas pistas simultâneas. */
+    _mattePool(minSize = 2) {
+        const baseIds = ["program-player-matte", "program-player-matte-b"];
+        const targetSize = Math.max(2, minSize || 2, this._mattePoolSize || 2);
+        if (targetSize > (this._mattePoolSize || 2)) this._mattePoolSize = targetSize;
+        const ids = [...baseIds];
+        for (let n = 3; n <= targetSize; n++) {
+            ids.push(`program-player-matte-${n}`);
+        }
+        const mediaContainer = this.el("program-media-viewport") || this.el("program-player-viewport");
+        const pool = [];
+        ids.forEach(id => {
+            let el = this.el(id);
+            if (!el) {
+                const prev = pool[pool.length - 1];
+                const parent = prev?.parentNode || mediaContainer;
+                const doc = prev?.ownerDocument || parent?.ownerDocument || (typeof document !== "undefined" ? document : null);
+                if (doc && parent) {
+                    el = (prev && typeof prev.cloneNode === "function") ? prev.cloneNode(false) : doc.createElement("div");
+                    el.id = id;
+                    el.style.cssText = "display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;";
+                    if (prev && prev.parentNode === parent) {
+                        parent.insertBefore(el, prev.nextSibling);
+                    } else {
+                        parent.appendChild(el);
+                    }
+                }
+            }
+            if (el) pool.push(el);
+        });
         return pool;
     }
 
@@ -4536,8 +4663,12 @@ export class ProgramPlayer {
         const startFrame = (typeof cut.timelineStartFrame === "number" && !isNaN(cut.timelineStartFrame)) ? cut.timelineStartFrame : 0;
         const curFrame = (typeof frame === "number" && !isNaN(frame)) ? frame : 0;
         const offsetSec = ((curFrame - startFrame) / fps) * clipSpeed;
+        const frameDurSec = 1 / fps;
 
-        let rawSec = cut.reverse ? (outSec - offsetSec) : (inSec + offsetSec);
+        // Reverso alinhado ao Export (out - 1 frame): corte [in, out) sem vazar o quadro seguinte.
+        let rawSec = cut.reverse
+            ? (outSec - frameDurSec - offsetSec)
+            : (inSec + offsetSec);
 
         // Clamping de handles vs hard boundaries:
         // Clipes com hard_boundaries congelam no primeiro/último frame.
@@ -4547,7 +4678,7 @@ export class ProgramPlayer {
 
         if (cut.hard_boundaries) {
             minAllowed = inSec;
-            maxAllowed = outSec;
+            maxAllowed = cut.reverse ? Math.max(inSec, outSec - frameDurSec) : outSec;
         } else {
             if (cut.is_subclip && typeof cut.subclip_in === "number") {
                 minAllowed = cut.subclip_in;
@@ -4634,10 +4765,18 @@ export class ProgramPlayer {
             }
             if (el.playbackRate !== 1.0) el.playbackRate = 1.0;
         } else if (isClipReversed || this.playbackSpeed < 0) {
-            // Clipe reverso ou shuttle reverso: mantenha o vídeo pausado e atualize currentTime suavemente
-            el._pendingSeekTarget = null;
-            if (!el.seeking && Math.abs(drift) > 0.03) {
-                el.currentTime = Math.max(0, target);
+            // Clipe reverso ou shuttle reverso: mantenha o vídeo pausado e enfileire seeks se já estiver buscando
+            const fpsVal = TIMELINE_STATE?.fps || 24;
+            const minStep = Math.min(0.03, 0.5 / fpsVal);
+            if (Math.abs(drift) > minStep) {
+                if (el.seeking) {
+                    el._pendingSeekTarget = Math.max(0, target);
+                } else {
+                    el._pendingSeekTarget = null;
+                    el.currentTime = Math.max(0, target);
+                }
+            } else if (!el.seeking) {
+                el._pendingSeekTarget = null;
             }
         } else if (srcChanged || (clipChanged && Math.abs(drift) > BUFFER_CONTINUITY_TOLERANCE)) {
             // Buffer entrando num clipe novo: posiciona antes de ir ao ar (está escondido).
@@ -4990,10 +5129,7 @@ export class ProgramPlayer {
         if (rot !== 0) tfParts.push(`rotate(${rot}deg)`);
         matteEl.style.transform = tfParts.length > 0 ? tfParts.join(" ") : "";
 
-        const cropTop = crop ? (crop.top || 0) : 0;
-        const cropRight = crop ? (crop.right || 0) : 0;
-        const cropBottom = crop ? (crop.bottom || 0) : 0;
-        const cropLeft = crop ? (crop.left || 0) : 0;
+        const { top: cropTop, right: cropRight, bottom: cropBottom, left: cropLeft } = normalizeCropInset(crop);
 
         if (cropTop > 0 || cropRight > 0 || cropBottom > 0 || cropLeft > 0) {
             matteEl.style.clipPath = `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)`;
@@ -5009,8 +5145,8 @@ export class ProgramPlayer {
      * crop e com o modo de mesclagem da camada. Os clipes não recebem nada da camada.
      *
      * Cada camada ativa tem o seu elemento, empilhado entre as camadas do monitor que ficam
-     * abaixo e acima da pista dela. `camadas` = { base, overlay }: pistas dos clipes no ar
-     * (z-index 1/2 e 10/11). Sem elas, as camadas ficam acima de tudo.
+     * abaixo e acima da pista dela. `camadas` = { base, overlay, mediaTracks? }: pistas dos
+     * clipes no ar. Sem elas, as camadas ficam acima de tudo.
      */
     applyAdjustmentLayer(adjEl, cuts, currentFrame, camadas = null) {
         if (!adjEl) return;
@@ -5034,6 +5170,10 @@ export class ProgramPlayer {
         const els = this._adjustmentEls(adjEl, activeAdjustments.length);
         els.slice(activeAdjustments.length).forEach(el => this._hideAdjustmentEl(el));
 
+        const mediaTracksSorted = (camadas && Array.isArray(camadas.mediaTracks))
+            ? [...camadas.mediaTracks].sort((a, b) => a.level - b.level)
+            : null;
+        const gapOffsets = new Map();
         const nivelBase = camadas && camadas.base ? getTrackLevel(camadas.base) : null;
         const nivelSobre = camadas && camadas.overlay ? getTrackLevel(camadas.overlay) : null;
         const fps = window.TIMELINE_STATE?.fps || 24;
@@ -5063,6 +5203,20 @@ export class ProgramPlayer {
             const nivel = getTrackLevel(adj.track);
             if (!camadas) {
                 z = 25 + i;
+            } else if (mediaTracksSorted) {
+                let below = null;
+                for (let mIdx = 0; mIdx < mediaTracksSorted.length; mIdx++) {
+                    if (mediaTracksSorted[mIdx].level < nivel) {
+                        below = mediaTracksSorted[mIdx];
+                    }
+                }
+                if (!below) {
+                    z = 0; // abaixo de todas as pistas de mídia ativas
+                } else {
+                    const countInGap = gapOffsets.get(below.zBase) || 0;
+                    gapOffsets.set(below.zBase, countInGap + 1);
+                    z = below.zBase + 2 + Math.min(1, countInGap);
+                }
             } else if (nivelSobre !== null && nivel > nivelSobre) {
                 z = 20 + i; // acima da sobreposição
             } else if (nivelBase !== null && nivel > nivelBase) {
@@ -5082,10 +5236,7 @@ export class ProgramPlayer {
             el.style.opacity = String(Number.isFinite(op) ? Math.max(0, Math.min(1, op)) : 1.0);
             el.style.mixBlendMode = (adj.blend_mode || adj.blendMode || tfBruto?.blend_mode || tfBruto?.blendMode || "normal").toLowerCase();
 
-            const top = crop ? (crop.top || 0) : 0;
-            const right = crop ? (crop.right || 0) : 0;
-            const bottom = crop ? (crop.bottom || 0) : 0;
-            const left = crop ? (crop.left || 0) : 0;
+            const { top, right, bottom, left } = normalizeCropInset(crop);
             el.style.clipPath = (top > 0 || right > 0 || bottom > 0 || left > 0)
                 ? `inset(${top}% ${right}% ${bottom}% ${left}%)`
                 : "";
@@ -5178,37 +5329,13 @@ export class ProgramPlayer {
             ty = fy + (tyy - fy) * ease;
         }
 
-        const rotNorm = ((Math.round(rotation) % 360) + 360) % 360;
         const parent = el.parentElement;
         let pW = parent ? parent.clientWidth : 0;
         let pH = parent ? parent.clientHeight : 0;
         if (!pW || pW <= 0) pW = TIMELINE_STATE?.width || 1920;
         if (!pH || pH <= 0) pH = TIMELINE_STATE?.height || 1080;
 
-        // Conformação fiel da caixa (Padrão NLE "fit"): o elemento assume a proporção
-        // intrínseca da mídia (invertida em rotações de 90/270), cabendo por inteiro
-        // dentro do quadro — sem crop destrutivo de topo/base (pillarbox/letterbox).
-        // Em "fill" a caixa permanece o quadro inteiro (cover recorta para preencher).
-        // A caixa é expressa em % derivadas do ASPECTO (não em px): assim acompanha
-        // automaticamente o zoom livre do Program (Shift+wheel) e qualquer
-        // redimensionamento — em px a mídia ficaria presa/cortada ao dar zoom.
-        const mediaAspect = this.getMediaAspect(el, media);
-        const effAspect = (rotNorm === 90 || rotNorm === 270) ? (1 / mediaAspect) : mediaAspect;
-        let fracW = 1;
-        let fracH = 1;
-        if (fitMode !== "fill" && pW > 0 && pH > 0 && effAspect > 0) {
-            const frameAspect = pW / pH;
-            if (effAspect < frameAspect) {
-                fracW = effAspect / frameAspect;
-            } else {
-                fracH = frameAspect / effAspect;
-            }
-        }
-        // Frações do quadro → % do contêiner (largura% é relativa à largura; altura% à altura).
-        // Em 90°/270° a caixa do elemento é a transposta da caixa visual.
-        const sideways = (rotNorm === 90 || rotNorm === 270);
-        const elWPct = ((sideways ? fracH * pH : fracW * pW) / pW) * 100;
-        const elHPct = ((sideways ? fracW * pW : fracH * pH) / pH) * 100;
+        const { elWPct, elHPct } = this.computeContentRect(el, media, fitMode, rotation, pW, pH);
 
         el.style.position = "absolute";
         el.style.setProperty("left", "50%", "important");
@@ -5287,20 +5414,31 @@ export class ProgramPlayer {
 
         // 5. Recorte Dinâmico (Crop)
         const cropEffect = effects.find(e => e.type === "crop") || {};
-        let cropTop = 0, cropRight = 0, cropBottom = 0, cropLeft = 0;
-
-        if (!cropEffect.disabled) {
-            cropTop = cropEffect.top !== undefined ? cropEffect.top : 0;
-            cropRight = cropEffect.right !== undefined ? cropEffect.right : 0;
-            cropBottom = cropEffect.bottom !== undefined ? cropEffect.bottom : 0;
-            cropLeft = cropEffect.left !== undefined ? cropEffect.left : 0;
-        }
+        const { top: cropTop, right: cropRight, bottom: cropBottom, left: cropLeft } = normalizeCropInset(cropEffect);
 
         if (cropTop > 0 || cropRight > 0 || cropBottom > 0 || cropLeft > 0) {
             el.style.clipPath = `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)`;
         } else {
             el.style.clipPath = "";
         }
+    }
+
+    /**
+     * Helper central (Fase 4/5): calcula o content rect visível da mídia dentro do viewport
+     * do Program em px e em %, compartilhado por applyMediaEffects e syncTransformOverlay.
+     */
+    computeContentRect(el, media, fitMode = "fit", rotation = 0, pW = 0, pH = 0) {
+        const parent = el ? el.parentElement : null;
+        const vw = (pW && pW > 0) ? pW : ((parent && parent.clientWidth > 0) ? parent.clientWidth : (TIMELINE_STATE?.width || 1920));
+        const vh = (pH && pH > 0) ? pH : ((parent && parent.clientHeight > 0) ? parent.clientHeight : (TIMELINE_STATE?.height || 1080));
+        const mediaAspect = this.getMediaAspect(el, media);
+        return computeContentRect({
+            mediaAspect,
+            fitMode,
+            rotation,
+            viewportWidth: vw,
+            viewportHeight: vh
+        });
     }
 
     /**
@@ -6393,35 +6531,14 @@ export class ProgramPlayer {
         if (!pW || pW <= 0) pW = TIMELINE_STATE?.width || 1920;
         if (!pH || pH <= 0) pH = TIMELINE_STATE?.height || 1080;
 
-        // Caixa conformada idêntica à da mídia (mesmo cálculo do applyMediaEffects):
-        // as alças contornam exatamente o retângulo visível, não o quadro inteiro.
+        // Caixa conformada idêntica à da mídia via computeContentRect:
+        // as alças contornam exatamente o retângulo visível e acompanham o zoom livre sem recomputo.
         const fitEffect = effects.find(e => e.type === "fit");
         const fitMode = fitEffect ? fitEffect.mode : "fit";
         const mediaEl = activeClip.type === "photo"
-            ? (["program-player-photo", "program-player-photo-b"]
-                .map(nodeId => this.el(nodeId))
-                .find(node => node && node.dataset.activeClipId === String(activeClip.id)) || null)
-            : (["program-video-a", "program-video-b", "program-video-c", "program-video-d"]
-                .map(nodeId => this.el(nodeId))
-                .find(node => node && node.dataset.activeClipId === String(activeClip.id)) || null);
-        const mediaAspect = this.getMediaAspect(mediaEl, media);
-        const effAspect = (rotNorm === 90 || rotNorm === 270) ? (1 / mediaAspect) : mediaAspect;
-
-        // Mesma caixa em % do applyMediaEffects: as alças contornam exatamente o
-        // retângulo visível e acompanham o zoom livre sem recomputo.
-        let fracW = 1;
-        let fracH = 1;
-        if (fitMode !== "fill" && pW > 0 && pH > 0 && effAspect > 0) {
-            const frameAspect = pW / pH;
-            if (effAspect < frameAspect) {
-                fracW = effAspect / frameAspect;
-            } else {
-                fracH = frameAspect / effAspect;
-            }
-        }
-        const sideways = (rotNorm === 90 || rotNorm === 270);
-        const boxWPct = ((sideways ? fracH * pH : fracW * pW) / pW) * 100;
-        const boxHPct = ((sideways ? fracW * pW : fracH * pH) / pH) * 100;
+            ? (this._photoPool().find(node => node && node.dataset.activeClipId === String(activeClip.id)) || null)
+            : (this._videoPool().find(node => node && node.dataset.activeClipId === String(activeClip.id)) || null);
+        const { boxWPct, boxHPct } = this.computeContentRect(mediaEl, media, fitMode, rotation, pW, pH);
 
         overlay.style.left = "50%";
         overlay.style.top = "50%";
@@ -6440,14 +6557,7 @@ export class ProgramPlayer {
 
         // Aplica o mesmo clip-path para o Crop (Fase 5)
         const cropEffect = effects.find(e => e.type === "crop") || {};
-        let cropTop = 0, cropRight = 0, cropBottom = 0, cropLeft = 0;
-
-        if (!cropEffect.disabled) {
-            cropTop = cropEffect.top !== undefined ? cropEffect.top : 0;
-            cropRight = cropEffect.right !== undefined ? cropEffect.right : 0;
-            cropBottom = cropEffect.bottom !== undefined ? cropEffect.bottom : 0;
-            cropLeft = cropEffect.left !== undefined ? cropEffect.left : 0;
-        }
+        const { top: cropTop, right: cropRight, bottom: cropBottom, left: cropLeft } = normalizeCropInset(cropEffect);
 
         if (cropTop > 0 || cropRight > 0 || cropBottom > 0 || cropLeft > 0) {
             overlay.style.clipPath = `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)`;

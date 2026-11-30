@@ -98,20 +98,20 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · feat/3a-mcp-webmcp @ 80b0eda</span>
-                            <span class="pl-board__ref">E0–E1 ✅ · E2 (2A ✅ · Onda I ✅) · E3 (3A ✅)</span>
+                            <span class="pl-board__eyebrow">Status da obra · main (fechamento Trem 1)</span>
+                            <span class="pl-board__ref">E0–E1 ✅ · E2 2/5 (2A+Onda I, 2C ✅) · E3 (3A ✅)</span>
                         </div>
                         <div class="pl-stats">
                             <div class="pl-stat pl-stat--done">
                                 <span class="pl-stat__val" data-count-to="8">8</span>
-                                <span class="pl-stat__lbl">frentes concluídas (0A–2A, 3A)</span>
+                                <span class="pl-stat__lbl">frentes concluídas (0A–2A, 2C, 3A)</span>
                             </div>
                             <div class="pl-stat pl-stat--wip">
                                 <span class="pl-stat__val" data-count-to="0">0</span>
                                 <span class="pl-stat__lbl">em andamento (próx: Gate H3 → Trem 2)</span>
                             </div>
                             <div class="pl-stat pl-stat--plan">
-                                <span class="pl-stat__val" data-count-to="23">23</span>
+                                <span class="pl-stat__val" data-count-to="22">22</span>
                                 <span class="pl-stat__lbl">frentes planejadas (restantes)</span>
                             </div>
                             <div class="pl-stat pl-stat--all">
@@ -123,12 +123,12 @@
                         <div class="pl-stagebar">
                             <div class="pl-stagebar__label">
                                 <span>Progresso por estágio (0 → 7)</span>
-                                <span>E0 ✅ · E1 ✅ · E2 1/5 · E3 1/3</span>
+                                <span>E0 ✅ · E1 ✅ · E2 2/5 · E3 1/3</span>
                             </div>
                             <div class="pl-stagebar__segments" aria-label="Linha de progresso dos 8 estágios">
                                 <div class="pl-seg pl-seg--done" title="Estágio 0 (0A, 0B, 0C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E0</span></div>
                                 <div class="pl-seg pl-seg--done" title="Estágio 1 (1A, 1B, 1C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E1</span></div>
-                                <div class="pl-seg pl-seg--wip" style="--seg-p: 20%" title="Estágio 2 (1/5): 2A Índice de Sequência ✅; próximos: 2B–2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
+                                <div class="pl-seg pl-seg--wip" style="--seg-p: 40%" title="Estágio 2 (2/5): 2A e 2C ✅; próximos: 2B, 2D, 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 33%" title="Estágio 3 (1/3): 3A + 3A-web MCP/WebMCP ✅; próximos: 3B–3C"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E3</span></div>
                                 <div class="pl-seg pl-seg--plan" title="Estágio 4: Cor Técnica, Legendas, Parakeet e Proofcut"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E4</span></div>
                                 <div class="pl-seg pl-seg--plan" title="Estágio 5: Busca, OCR, Capítulos e Visualizações"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E5</span></div>
@@ -535,12 +535,12 @@
 
                     <article class="card" data-reveal data-glow>
                         <div class="pl-decision__head">
-                            <span class="chip chip--amber">Decisão Adiada #3</span>
+                            <span class="chip chip--emerald">Decisão Resolvida ✅</span>
                             <span class="pl-decision__stage">Estágio 2C</span>
                         </div>
                         <h3 class="card__title">Política do Reverso (1 quadro)</h3>
-                        <p class="card__text">Ao rodar um clipe de trás para frente, o Player hoje mostra 1 quadro à frente do que o Export entrega. O inspetor quadro a quadro ajuda a decidir se o Player adota o padrão exato do Export (<code class="inline">out - 1</code>) ou se o Export muda.</p>
-                        <p class="pl-decision__meta">politica-reverso.html · player.js:4540 · modelo.py:172</p>
+                        <p class="card__text">Aprovada a <strong>Opção A (<code class="inline">out - 1</code> frame)</strong> no Estágio <code class="inline">2C</code> (<code class="inline">0fbef6a</code> / <code class="inline">b4d30b5</code>): o Player foi alinhado ao Export para respeitar o corte semi-aberto <code class="inline">[in, out)</code> sem vazar o quadro seguinte, zerando a divergência e removendo o <code class="inline">xfail</code> de regressão.</p>
+                        <p class="pl-decision__meta">politica-reverso.html · player.js (_targetSecondsFor) · modelo.py:172</p>
                         <a class="link-arrow pl-decision__link" href="https://github.com/fernangcortes/capiau-talho-v03/blob/main/docs/planos/explicativos/politica-reverso.html">Ver inspetor quadro a quadro no GitHub
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                         </a>
