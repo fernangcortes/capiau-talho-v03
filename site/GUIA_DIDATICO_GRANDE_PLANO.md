@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 29/11/2026 (`feat/3a-mcp-webmcp` @ `1f829cb`, Estágios `0A–1C`, `2A` e `3A + 3A-web` concluídos + evolução do Índice em 5 ondas + execução multiagente em 6 trens de worktrees, WebMCP, ponte SSE ao vivo e relatório conciso de evidências).
+**Data-base do acompanhamento:** 30/11/2026 (`feat/3a-mcp-webmcp` @ `80b0eda`, sincronizado com `main` @ `e501f17`; Estágios `0A–1C`, `2A + 2A.2` e `3A + 3A-web` concluídos). **Próximo passo:** fechar e mergear as frentes do Trem 1 (`2A-evid`, `2C`, `3A + 3A-web`, `4A`) → rodar o Gate `H3` na `main` → iniciar o **Trem 2** (`2B`, `2D`, `4B`, `4C`) → destravar **`3B`** (Timeline "Clone" da IA + `D1–D6` + `Frente H`) no **Trem 3**.
 
 ---
 
@@ -356,7 +356,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 
 ## 6. Estágio 3 — Prioridade 2: MCP Multi-Harness, Registro Único & Sequência Fantasma
 
-### 3A — Registro Único de Ferramentas, Servidor MCP Multi-Harness, WebMCP & Ponte SSE ao Vivo (`✅ Concluído: 1f829cb`)
+### 3A — Registro Único de Ferramentas, Servidor MCP Multi-Harness, WebMCP & Ponte SSE ao Vivo (`✅ Concluído: 1f829cb, c928eea, 615a5a3`)
 - 🎬 **Na Sala de Corte:** **Metáfora:** Em vez de ter portas dos fundos improvisadas, construir **uma portaria única com crachá** por onde qualquer assistente externo (`Claude Code`, `Antigravity`, `Hermes Agent`, `Cursor`, `Gemini CLI` e `DeepSeek dsh`) entra, consulta seu acervo e opera cortes, transições, PiP, títulos, camada de ajuste e áudio ao vivo na tela — com o Talho aberto diante de você e zero conflito no Qdrant.
 - ⚙️ **Debaixo do Capô:**
   ```text
@@ -371,10 +371,11 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
      Streamable HTTP ◄── stdlib + Bearer ──► src/ui/js/webmcp.js (5 WebMCP + 6 nle_live_*)
             │                                      │
             ▼                                      ▼
-     1 única instância do Qdrant (ZERO lock!)   Broadcast multi-aba + HUD + POST /ui-ack
+     1 única instância do Qdrant (ZERO lock!)   Aba única em foco (/ui-focus) + HUD + POST /ui-ack
   ```
   - Eliminou imports privados em `chat_agent.py`, criou `src/mcp/` (`server.py`, `safety.py`, `ui_bridge.py`, `stdio_bridge.py` + `6` templates em `src/mcp/configs/`), `src/api/routes/mcp.py` e `src/ui/js/webmcp.js` (`3A-web`, em paridade estrita com `src/tools/webmcp_schemas.py`).
-  - **📓 O que mudou pelo caminho:** Além do plano original (`5` harnesses + WebMCP passivo), a entrega incluiu template para o **DeepSeek Harness (`dsh`)** e a **ponte SSE/ACK ao vivo** (`nle_live_*`) com broadcast multi-aba e HUD na tela, validada em suítes `pytest`/`node` e montagem documental real ponta a ponta com `45` chamadas MCP.
+  - **📓 O que mudou pelo caminho:** Além do plano original (`5` harnesses + WebMCP passivo), a entrega incluiu template para o **DeepSeek Harness (`dsh`)** e a **ponte SSE/ACK ao vivo** (`nle_live_*`), endereçando os achados da revisão cruzada (`c928eea`, `615a5a3`: execução bloqueada no perfil `lite`, roteamento estrito para a aba única em foco, paginação sem salto e truncamento `capiau/*`).
+  - **➡️ Próximo passo no Estágio 3:** **`3B`** (Timeline "Clone" da IA + correções `D1–D6` + `3B-idx` + revisão visual `Frente H`), disparado no **Trem 3** após mergear o Trem 1 (`80b0eda`, `2A-evid`, `2C`, `4A`), executar o Gate `H3` na `main` e entregar `2D` (Abas) no **Trem 2**.
 
 ### 3B — Edição da IA em Timeline "Clone", Fixes `D1–D6`, Bypass & Revisão Visual (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** **Metáfora:** Quando você pede para o assistente tentar uma montagem nova, ele **nunca** mexe na sua mesa principal: ele copia sua sequência para uma mesa ao lado ("Clone / Sequência Fantasma"), faz os cortes lá, mostra uma aba **Changes** com tudo o que mexeu e permite aceitar, comparar A/B ou desfazer o turno inteiro em um clique. Além disso, a IA passa a enxergar o que está exatamente debaixo da sua agulha e "olhar" uma foto real dos títulos antes de te entregar (**Frente H**).

@@ -98,7 +98,7 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · feat/3a-mcp-webmcp @ 615a5a3</span>
+                            <span class="pl-board__eyebrow">Status da obra · feat/3a-mcp-webmcp @ 80b0eda</span>
                             <span class="pl-board__ref">E0–E1 ✅ · E2 (2A ✅ · Onda I ✅) · E3 (3A ✅)</span>
                         </div>
                         <div class="pl-stats">
@@ -108,7 +108,7 @@
                             </div>
                             <div class="pl-stat pl-stat--wip">
                                 <span class="pl-stat__val" data-count-to="0">0</span>
-                                <span class="pl-stat__lbl">em andamento (Trem 1)</span>
+                                <span class="pl-stat__lbl">em andamento (próx: Gate H3 → Trem 2)</span>
                             </div>
                             <div class="pl-stat pl-stat--plan">
                                 <span class="pl-stat__val" data-count-to="23">23</span>
@@ -449,18 +449,18 @@
                                 <span class="pl-wave-card__stage">Hotspots H1–H6</span>
                             </div>
                             <h4 class="pl-wave-card__title">Worktrees Simultâneas sem Colisão</h4>
-                            <p class="pl-wave-card__text">As frentes restantes foram organizadas em <strong>6 trens paralelos</strong> isolados em <code class="inline">git worktree</code> (<code class="inline">Trem 1</code> pronto: <code class="inline">2A-evid</code>, <code class="inline">2C</code>, <code class="inline">2A.2</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A</code>). O detector <code class="inline">status_worktrees.py</code> bloqueia colisões nos 6 arquivos-gargalo e exige Gate na <code class="inline">main</code> para <code class="inline">schema.py</code>.</p>
-                            <p class="pl-wave-card__foot">1 arquivo = 1 dono · AGENTS.md + CLAUDE.md</p>
+                            <p class="pl-wave-card__text">As frentes foram organizadas em <strong>6 trens paralelos</strong> (<code class="inline">Trem 1</code> com <code class="inline">2A.2</code> na <code class="inline">main</code> e <code class="inline">3A + 3A-web</code> ✅). <strong>Próximo passo:</strong> fechar <code class="inline">2A-evid</code>/<code class="inline">2C</code>/<code class="inline">4A</code> → Gate <code class="inline">H3</code> na <code class="inline">main</code> → <strong>Trem 2</strong> (<code class="inline">2B</code>, <code class="inline">2D</code>, <code class="inline">4B</code>, <code class="inline">4C</code>) → <strong>Trem 3</strong> (<code class="inline">3B</code>).</p>
+                            <p class="pl-wave-card__foot">1 arquivo = 1 dono · status_worktrees.py</p>
                         </article>
 
                         <article class="card pl-wave-card" data-reveal data-glow>
                             <div class="pl-wave-card__top">
                                 <span class="chip chip--emerald">3A + 3A-web ✅</span>
-                                <span class="pl-wave-card__stage">Entregue em 1f829cb</span>
+                                <span class="pl-wave-card__stage">1f829cb · c928eea · 615a5a3</span>
                             </div>
                             <h4 class="pl-wave-card__title">Backend Sem Lock + WebMCP + Controle SSE ao Vivo</h4>
-                            <p class="pl-wave-card__text">O servidor <code class="inline">/mcp</code> dentro do FastAPI atende 6 harnesses via <code class="inline">stdio_bridge.py</code> sem travar o Qdrant, enquanto <code class="inline">webmcp.js</code> (<code class="inline">navigator.modelContext</code>) expõe estado ao vivo e a ponte SSE/ACK executa comandos <code class="inline">nle_live_*</code> direto na timeline aberta.</p>
-                            <p class="pl-wave-card__foot">Broadcast multi-aba · HUD ao vivo · zero scraping de DOM</p>
+                            <p class="pl-wave-card__text">O servidor <code class="inline">/mcp</code> dentro do FastAPI atende 6 harnesses via <code class="inline">stdio_bridge.py</code> sem travar o Qdrant, enquanto <code class="inline">webmcp.js</code> (<code class="inline">navigator.modelContext</code>) expõe estado ao vivo e a ponte SSE/ACK roteia <code class="inline">nle_live_*</code> para a aba única em foco.</p>
+                            <p class="pl-wave-card__foot">Aba única em foco · HUD ao vivo · revisão cruzada OK</p>
                         </article>
 
                         <article class="card pl-wave-card" data-reveal data-glow>

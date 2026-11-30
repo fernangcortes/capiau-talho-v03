@@ -93,10 +93,10 @@
             title: "Estágio 3A + 3A-web — MCP Multi-Harness, WebMCP & Controle ao Vivo",
             status: "done",
             statusLabel: "✅ Concluído",
-            commits: "1f829cb",
+            commits: "1f829cb · c928eea · 615a5a3",
             planned: "Unificar todas as ferramentas em src/tools/ (Pydantic), servir MCP Streamable HTTP (/mcp) dentro do FastAPI (sem lock do Qdrant), entregar ponte stdio_bridge.py + configs para harnesses externos e implementar WebMCP (3A-web) em src/ui/js/webmcp.js.",
-            delivered: "Registro único Pydantic em src/tools/ (17 tools de chat, perfil MCP lite com 10 tools e full com 29 tools), servidor Streamable HTTP embutido (/mcp em src/mcp/server.py + src/api/routes/mcp.py + src/mcp/safety.py), ponte stdio_bridge.py em stdlib com 6 templates (Claude Code, Antigravity, Hermes Agent, Cursor, Gemini CLI e DeepSeek dsh), WebMCP client-side em webmcp.js (5 tools em paridade com webmcp_schemas.py) e ponte SSE/ACK ao vivo (src/mcp/ui_bridge.py + HUD + 6 tools nle_live_*).",
-            changed: "Além do escopo inicial, adicionamos a ponte SSE/ACK ao vivo (GET /api/mcp/ui-events + POST /api/mcp/ui-ack) com broadcast multi-aba, 6 ferramentas nle_live_* para cortar, ajustar J-cut, inserir transições, PiP/Grading, títulos, camada de ajuste e EQ de áudio em tempo real direto no navegador, expandimos os templates para 6 harnesses (incluindo dsh) e validamos 45 chamadas MCP ponta a ponta montando uma cena documental real.",
+            delivered: "Registro único Pydantic em src/tools/ (17 tools de chat, perfil MCP lite com 10 tools e full com 29 tools), servidor Streamable HTTP embutido (/mcp em src/mcp/server.py + src/api/routes/mcp.py + src/mcp/safety.py), ponte stdio_bridge.py em stdlib com 6 templates (Claude Code, Antigravity, Hermes Agent, Cursor, Gemini CLI e DeepSeek dsh), WebMCP client-side em webmcp.js (5 tools em paridade com webmcp_schemas.py) e ponte SSE/ACK para aba única em foco (src/mcp/ui_bridge.py + HUD + 6 tools nle_live_*).",
+            changed: "Além do escopo inicial, entregamos o 6º template (dsh), a ponte SSE/ACK ao vivo (6 tools nle_live_*) e fechamos a revisão cruzada (c928eea, 615a5a3: perfil lite estrito na execução, roteamento à aba única em foco via /api/mcp/ui-focus, paginação sem salto e metadados capiau/*). Próximo passo: mergear o Trem 1 na main, rodar Gate H3 e disparar o Trem 2 (2B, 2D, 4B, 4C) para destravar o 3B (Timeline Clone) no Trem 3.",
         },
     ];
 
@@ -415,7 +415,7 @@
         },
         {
             id: "3A", stage: 3, track: "a1", status: "done", statusLabel: "✅ Concluído",
-            meta: "Commit 1f829cb · 29/11/2026",
+            meta: "Commits 1f829cb · c928eea · 615a5a3 · 30/11/2026",
             origin: "PLANO_IMPLEMENTACAO.md (E4) · NOVOS_PLANOS_IAS (§10)",
             title: "Registro Único src/tools/ + MCP Multi-Harness + WebMCP",
             deps: ["0C", "1B"], unlocks: ["3B", "3C"],
@@ -439,7 +439,7 @@
                 ],
             },
             files: ["src/tools/", "src/mcp/", "src/api/routes/mcp.py", "src/services/chat_agent.py", "src/ui/js/webmcp.js", "tests/test_mcp_3a.py", "tests/autoteste_webmcp.mjs"],
-            journey: "Entregue em 1f829cb: eliminou imports privados no chat_agent.py, subiu /mcp embutido no FastAPI, empacotou 6 configs de harnesses via stdio_bridge.py, lançou WebMCP em webmcp.js e incluiu ponte SSE/ACK multi-aba com 6 tools nle_live_* testadas em 45 chamadas ao vivo.",
+            journey: "Entregue em 1f829cb e endurecido na revisão cruzada (c928eea, 615a5a3): bloqueio de execução no perfil lite, roteamento para aba única em foco (/api/mcp/ui-focus), paginação sem salto, metadados capiau/* e TimelineShadowCopy seguro com camadas sem video_id. Próximo passo: mergear na main com as irmãs do Trem 1, rodar Gate H3 e executar 2D (Abas) no Trem 2 para liberar o 3B (Clone IA) no Trem 3.",
         },
         {
             id: "3B", stage: 3, track: "v1", status: "plan", statusLabel: "⏳ Planejado (Prioridade 2)",
