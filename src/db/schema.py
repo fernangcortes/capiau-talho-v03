@@ -6,7 +6,7 @@ from pathlib import Path
 from src.config import CONFIG
 from src.db.backup import create_consistent_sqlite_backup
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def get_schema_version(conn: sqlite3.Connection) -> int:
@@ -84,7 +84,11 @@ CREATE TABLE IF NOT EXISTS video (
     hover_loop_duration REAL,      -- Duracao customizada de hover play unitario em segundos (NULL = usa global)
     rotation INTEGER DEFAULT 0,    -- Rotacao em graus (0, 90, 180, 270)
     thumbnail_time REAL DEFAULT NULL, -- Timestamp da miniatura principal escolhida
-    
+
+    -- Transformação técnica de cor por mídia (Frente G / Estágio 4A G2b)
+    input_transform TEXT,          -- JSON: {"tipo":"lut","lut_id":"...","interp":"tetrahedral"} | {"tipo":"hdr_sdr","tonemap":"hable"} | NULL
+    proxy_transform_hash TEXT,     -- hash do que está assado no proxy (NULL = nada)
+
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id, hash)
 );
@@ -218,14 +222,21 @@ CREATE TABLE IF NOT EXISTS transcript_theme (
     PRIMARY KEY (transcript_id, theme_id)
 );
 
--- Linha de Tempo / Timeline (Pre-edicoes / Rascunhos de corte)
+-- Linha de Tempo / Timeline (Pre-edicoes / Rascunhos de corte / Abas e Clones IA)
 CREATE TABLE IF NOT EXISTS timeline (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     description TEXT,
     sequence_json TEXT NOT NULL, -- JSON contendo a sequencia ordenada: [{video_id, in, out, track}, ...]
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    kind TEXT CHECK(kind IN ('sequence', 'ai_clone')) DEFAULT 'sequence',
+    parent_timeline_id INTEGER REFERENCES timeline(id) ON DELETE SET NULL,
+    is_open INTEGER DEFAULT 0,
+    tab_order INTEGER DEFAULT 0,
+    is_active INTEGER DEFAULT 0,
+    ui_state_json TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Entidades Nomeadas (Pessoas, Objetos/Equipamentos, Locacoes)
@@ -573,6 +584,21 @@ CREATE TABLE IF NOT EXISTS qdrant_outbox (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_qdrant_outbox_status_project ON qdrant_outbox(status, project_id);
+
+-- Catálogo de LUTs .cube importadas (Frente G / Estágio 4A G3a / 6B)
+CREATE TABLE IF NOT EXISTS lut (
+    id TEXT PRIMARY KEY,
+    nome TEXT NOT NULL,
+    dimensao INTEGER,
+    tamanho INTEGER,
+    dominio_min TEXT,
+    dominio_max TEXT,
+    papel TEXT CHECK(papel IN ('tecnica', 'criativa', 'ambas')) DEFAULT 'criativa',
+    entrada TEXT,
+    saida TEXT,
+    bytes INTEGER,
+    importada_em TEXT
+);
 """
 
 
@@ -751,6 +777,8 @@ _VIDEO_CANONICAL_COLUMNS = [
     ("color_profile_origem", "TEXT"),
     ("proxy_color_range", "TEXT"),
     ("proxy_pix_fmt", "TEXT"),
+    ("input_transform", "TEXT"),
+    ("proxy_transform_hash", "TEXT"),
     ("color_auditado_em", "TIMESTAMP"),
     ("palette_temp", "TEXT"),
     ("palette_hex", "TEXT"),
@@ -911,7 +939,77 @@ def _migrate_v0_to_v1(conn: sqlite3.Connection) -> None:
     else:
         _ensure_v1_indexes(conn)
 
-    set_schema_version(conn, SCHEMA_VERSION)
+    set_schema_version(conn, 1)
+    conn.commit()
+
+
+def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
+    """Migração versionada 1 -> 2 (Gate H3): colunas de cor técnica em video, tabela lut e abas/clones em timeline."""
+    cursor = conn.cursor()
+
+    # 1. Colunas de transformação técnica de entrada na tabela video (Frente G / 4A G2b)
+    cursor.execute("PRAGMA table_info(video)")
+    video_cols = {row[1] for row in cursor.fetchall()}
+    if "input_transform" not in video_cols:
+        cursor.execute("ALTER TABLE video ADD COLUMN input_transform TEXT")
+        print("[MIGRATION v2] Coluna 'input_transform' adicionada à tabela video.")
+    if "proxy_transform_hash" not in video_cols:
+        cursor.execute("ALTER TABLE video ADD COLUMN proxy_transform_hash TEXT")
+        print("[MIGRATION v2] Coluna 'proxy_transform_hash' adicionada à tabela video.")
+
+    # 2. Colunas de múltiplas abas (Task 25 / 2D) e timeline clone (3B) em timeline
+    cursor.execute("PRAGMA table_info(timeline)")
+    timeline_cols = {row[1] for row in cursor.fetchall()}
+    timeline_additions = (
+        ("kind", "TEXT CHECK(kind IN ('sequence', 'ai_clone')) DEFAULT 'sequence'"),
+        ("parent_timeline_id", "INTEGER REFERENCES timeline(id) ON DELETE SET NULL"),
+        ("is_open", "INTEGER DEFAULT 0"),
+        ("tab_order", "INTEGER DEFAULT 0"),
+        ("is_active", "INTEGER DEFAULT 0"),
+        ("ui_state_json", "TEXT"),
+    )
+    for col_name, col_def in timeline_additions:
+        if col_name not in timeline_cols:
+            cursor.execute(f"ALTER TABLE timeline ADD COLUMN {col_name} {col_def}")
+            print(f"[MIGRATION v2] Coluna '{col_name}' adicionada à tabela timeline.")
+
+    # SQLite proíbe DEFAULT CURRENT_TIMESTAMP em ALTER TABLE ADD COLUMN; usar backfill separado.
+    if "updated_at" not in timeline_cols:
+        cursor.execute("ALTER TABLE timeline ADD COLUMN updated_at TIMESTAMP")
+        cursor.execute(
+            "UPDATE timeline SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP) WHERE updated_at IS NULL"
+        )
+        print("[MIGRATION v2] Coluna 'updated_at' adicionada e preenchida na tabela timeline.")
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_timeline_project_tabs ON timeline(project_id, is_open, tab_order)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_timeline_parent ON timeline(parent_timeline_id)")
+
+    # 3. Tabela lut (Frente G / G3a / 6B)
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS lut (
+            id TEXT PRIMARY KEY,
+            nome TEXT NOT NULL,
+            dimensao INTEGER,
+            tamanho INTEGER,
+            dominio_min TEXT,
+            dominio_max TEXT,
+            papel TEXT CHECK(papel IN ('tecnica', 'criativa', 'ambas')) DEFAULT 'criativa',
+            entrada TEXT,
+            saida TEXT,
+            bytes INTEGER,
+            importada_em TEXT
+        )
+        """
+    )
+
+    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if fk_errors:
+        raise RuntimeError(
+            f"Falha na verificação de chaves estrangeiras após migração 1->2: {[tuple(r) for r in fk_errors]}"
+        )
+
+    set_schema_version(conn, 2)
     conn.commit()
 
 
@@ -1245,9 +1343,13 @@ def init_db(db_path: Path = None):
 
         conn.commit()
 
-        # Migração versionada de schema (0 -> 1)
-        if get_schema_version(conn) < SCHEMA_VERSION:
+        # Migrações versionadas de schema (0 -> 1 -> 2)
+        current_version = get_schema_version(conn)
+        if current_version < 1:
             _migrate_v0_to_v1(conn)
+            current_version = 1
+        if current_version < 2:
+            _migrate_v1_to_v2(conn)
         
         # Limpeza automática de menções órfãs/stale de rostos que foram renomeados/mesclados no passado
         try:

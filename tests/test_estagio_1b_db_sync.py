@@ -110,6 +110,7 @@ def test_sync_cobre_todas_tabelas_do_schema(isolated_env):
     assert set(SyncService.PROJECT_TABLES).isdisjoint(SyncService.GLOBAL_EXCLUDED_TABLES)
     assert "app_setting" in SyncService.GLOBAL_EXCLUDED_TABLES
     assert "qdrant_outbox" in SyncService.GLOBAL_EXCLUDED_TABLES
+    assert "lut" in SyncService.GLOBAL_EXCLUDED_TABLES
     assert (set(SyncService.PROJECT_TABLES) | set(SyncService.GLOBAL_EXCLUDED_TABLES)) == actual_tables
 
     exported = SyncService.get_project_all_data(proj_id)
@@ -732,7 +733,7 @@ def test_migracao_v0_para_v1_com_backup_automatico_e_unicidade_por_projeto(tmp_p
     init_db(legacy_db)
 
     # Backup pré-migração criado automaticamente e íntegro
-    backups = list(tmp_path.glob("legacy_v0.db.pre_v1_*.bak"))
+    backups = list(tmp_path.glob(f"legacy_v0.db.pre_v{SCHEMA_VERSION}_*.bak"))
     assert len(backups) == 1
     bkp_conn = sqlite3.connect(backups[0])
     assert bkp_conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -741,7 +742,7 @@ def test_migracao_v0_para_v1_com_backup_automatico_e_unicidade_por_projeto(tmp_p
 
     mig_conn = sqlite3.connect(legacy_db)
     mig_conn.execute("PRAGMA foreign_keys = ON")
-    assert get_schema_version(mig_conn) == 1
+    assert get_schema_version(mig_conn) == SCHEMA_VERSION
     assert mig_conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
     # Dados e filhos preservados
@@ -776,9 +777,9 @@ def test_migracao_v0_para_v1_com_backup_automatico_e_unicidade_por_projeto(tmp_p
         mig_conn.execute("INSERT INTO theme (project_id, title) VALUES (2, 'Tema Unico')")
     mig_conn.close()
 
-    # Segunda execução de init_db não cria novo backup quando user_version == 1
+    # Segunda execução de init_db não cria novo backup quando user_version == SCHEMA_VERSION
     init_db(legacy_db)
-    assert len(list(tmp_path.glob("legacy_v0.db.pre_v1_*.bak"))) == 1
+    assert len(list(tmp_path.glob(f"legacy_v0.db.pre_v{SCHEMA_VERSION}_*.bak"))) == 1
 
 
 def test_backup_wal_consistente_restore_e_pragmas_conexao(tmp_path):
@@ -910,5 +911,5 @@ def test_migracao_seletiva_reconstroi_apenas_tabela_afetada(tmp_path, monkeypatc
     init_db(db_path)
     assert rebuilt == ["theme"]
     check = sqlite3.connect(db_path)
-    assert get_schema_version(check) == 1
+    assert get_schema_version(check) == SCHEMA_VERSION
     check.close()

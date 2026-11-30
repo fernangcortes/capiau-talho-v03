@@ -32,20 +32,23 @@ python scripts/status_worktrees.py
 
 ---
 
-## 3. Onda Atual Autorizada — **Trem 1** (Imediato pós-`2A`)
+## 3. Onda Atual Autorizada — **Trem 2** (Pós-Fechamento do Trem 1 & Gate `H3` `SCHEMA_VERSION = 2`)
 
-As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **worktrees simultâneas**:
+> **Trem 1 encerrado na `main`:** `2A.2` (`acb8198`), `3A + 3A-web` (`efd3088`), `2A-evid` (`f78a287`), `2C` (`958e8df`) e `4A` parcial `G0–G1b` (`c2e7aa6`) já estão integrados. O **Gate `H3`** (`SCHEMA_VERSION = 2`: colunas `timeline` para `2D`/`3B` + `video.input_transform`/`proxy_transform_hash` + tabela `lut` para `4A G2b`/`6B`) prepara o terreno único na `main` antes de abrir as worktrees do **Trem 2**.
+
+As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **worktrees simultâneas** após o Gate `H3`:
 
 | Worktree / Branch | Bloco | Dificuldade | Hotspots Reservados | Comando de Criação |
 | :--- | :---: | :---: | :--- | :--- |
-| `wt-2a-evid` / `feat/2a-evidencia-render` | **2A-evid** (Vitrine Ampla & Evidências) | `D2` | Sem hotspot (`tests/render_regressao/`, `scripts/`) | `git worktree add ../.worktrees/wt-2a-evid -b feat/2a-evidencia-render origin/main` |
-| `wt-2c-viewport` / `feat/2c-viewport` | **2C** (Multi-Track & Reverso) | `D2/D3` | `H1` (`player.js`) | `git worktree add ../.worktrees/wt-2c-viewport -b feat/2c-viewport origin/main` |
-| `wt-2a2-indice` / `feat/2a2-indice-onda1` | **2A.2** (Onda I do Índice) | `D2` | `H5` (`sequenceIndex.js`) | `git worktree add ../.worktrees/wt-2a2-indice -b feat/2a2-indice-onda1 origin/main` |
-| `wt-3a-mcp` / `feat/3a-mcp-webmcp` | **3A + 3A-web** (MCP + WebMCP) | `D3` | `H4` (`src/tools/`, `src/mcp/`, `webmcp.js`) | `git worktree add ../.worktrees/wt-3a-mcp -b feat/3a-mcp-webmcp origin/main` |
-| `wt-4a-cor` / `feat/4a-cor-tecnica` | **4A** (Cor Técnica `G0–G2c`) | `D4` | `src/color/`, `capacidades.py`, `cor.py` | `git worktree add ../.worktrees/wt-4a-cor -b feat/4a-cor-tecnica origin/main` |
+| `wt-2b-audio` / `feat/2b-audio-completo` | **2B** (Áudio Completo + `F` + `19–21`) | `D4` | `H1` (`player.js` → `audioCadeia.js`) | `git worktree add ../.worktrees/wt-2b-audio -b feat/2b-audio-completo origin/main` |
+| `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** (Task 25 Abas & base Clones) | `D3` | `H2` (`timelineState.js`) + `renderCache.js` *(coordenar `H1` pós `2B.1`)* | `git worktree add ../.worktrees/wt-2d-abas -b feat/2d-multi-timelines origin/main` |
+| `wt-4b-legendas` / `feat/4b-legendas` | **4B** (Legendas `Frente C`) | `D2/D3` | `H6` (isolado em `subtitles_export.py`) | `git worktree add ../.worktrees/wt-4b-legendas -b feat/4b-legendas origin/main` |
+| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** (Parakeet + `fa-models`) | `D3` | Sem hotspot (`sherpa_worker.py`, `dialogue_*`) | `git worktree add ../.worktrees/wt-4c-parakeet -b feat/4c-parakeet origin/main` |
+| `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** (Fechamento `G2a–G2c` + `CR2` + `4A-idx`) | `D3/D4` | `src/color/`, `capacidades.py`, `cor.py`, `image_processing.py` | `git worktree add ../.worktrees/wt-4a-cor-g2 -b feat/4a-cor-g2 origin/main` |
 
 > **Notas operacionais:**
-> - `2C` entra no **Trem 1** por ser curto (~3–4 dias) e fechar os defeitos #6 e #8 do `player.js` antes de `2B` extrair `audioCadeia.js` no **Trem 2**.
+> - `2B` extrai `audioCadeia.js` (`2B.1`) antes de `2D` tocar em escopo por `sequence_id` no `player.js`/`renderCache.js`.
+> - **`4A-idx`** (gancho do Índice em `sequenceIndex.js`, `H5`) só deve ser ligado após ou em coordenação com `2D` se não colidir com `H5` (ou em sub-etapa na `main`).
 > - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini 4) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---

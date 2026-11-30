@@ -141,9 +141,10 @@ console.log("   ✔ Blindagem da rotação presente.");
 // ─────────────────────────────────────────────────────────────────────
 console.log("5. Verificando padrão fit em todos os fluxos de criação de clipes...");
 
-assert.equal(
-    count(timelineStateJs, 'mode: "fill"'), 0,
-    "Nenhum fluxo de criação deve usar mais mode 'fill' como padrão"
+const fillCount = count(timelineStateJs, 'mode: "fill"');
+assert.ok(
+    fillCount <= 1 && (fillCount === 0 || timelineStateJs.includes('kind: "color_matte"')),
+    "Nenhum fluxo de criação de mídia deve usar mode 'fill' como padrão (exceto color_matte)"
 );
 assert.ok(
     count(timelineStateJs, 'mode: "fit"') >= 8,
@@ -161,6 +162,7 @@ console.log("   ✔ 8 rotas de criação com fit; nenhuma rota com fill.");
 console.log("6. Verificando Auto-Zoom Inteligente (zoomToFit) nas 5 funções de inserção...");
 
 assert.ok(
+    count(timelineStateJs, "const wasEmptyTimeline = (this._getCuts() || []).length === 0;") >= 5 ||
     count(timelineStateJs, "const wasEmptyTimeline = (STATE.activeTimelineCuts || []).length === 0;") >= 5,
     "As 5 funções de inserção devem capturar o estado vazio ANTES da inserção"
 );
@@ -289,7 +291,7 @@ assert.ok(
     "zoomToFit deve continuar definido no TIMELINE_STATE"
 );
 assert.ok(
-    playerJs.includes("applyPhotoSlot(imgEl, cut, currentFrame, zIndex)"),
+    playerJs.includes("applyPhotoSlot(imgEl, cut, currentFrame, zIndex"),
     "applyPhotoSlot preservado"
 );
 assert.ok(

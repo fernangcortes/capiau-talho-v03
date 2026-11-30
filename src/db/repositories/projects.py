@@ -3,6 +3,8 @@ import sqlite3
 import json
 from typing import List, Dict, Any, Optional
 
+_UNSET = object()
+
 class ProjectRepository:
     @staticmethod
     def create(conn: sqlite3.Connection, name: str, description: str = "", drive_link: str = "") -> int:
@@ -147,7 +149,13 @@ class ProjectRepository:
         tracks: Optional[List[Dict[str, Any]]] = None,
         fps: float = 24.0,
         width: Optional[int] = 1920,
-        height: Optional[int] = 1080
+        height: Optional[int] = 1080,
+        kind: str = "sequence",
+        parent_timeline_id: Optional[int] = None,
+        is_open: bool = False,
+        tab_order: int = 0,
+        is_active: bool = False,
+        ui_state_json: Optional[str] = None,
     ) -> int:
         """Salva uma timeline no formato v2 multipista (tracks + clips com posição absoluta)."""
         payload = {
@@ -160,9 +168,23 @@ class ProjectRepository:
         }
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO timeline (project_id, name, description, sequence_json)
-            VALUES (?, ?, ?, ?)
-        """, (project_id, name, description, json.dumps(payload)))
+            INSERT INTO timeline (
+                project_id, name, description, sequence_json,
+                kind, parent_timeline_id, is_open, tab_order, is_active, ui_state_json, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (
+            project_id,
+            name,
+            description,
+            json.dumps(payload),
+            kind,
+            parent_timeline_id,
+            int(bool(is_open)),
+            int(tab_order),
+            int(bool(is_active)),
+            ui_state_json,
+        ))
         return cursor.lastrowid
 
     @staticmethod
@@ -176,7 +198,9 @@ class ProjectRepository:
         """
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, name, description, created_at, sequence_json
+            SELECT id, name, description, kind, parent_timeline_id,
+                   is_open, tab_order, is_active, ui_state_json,
+                   created_at, updated_at, sequence_json
             FROM timeline
             WHERE project_id = ?
             ORDER BY id DESC
@@ -266,7 +290,13 @@ class ProjectRepository:
     def get_timeline(conn: sqlite3.Connection, timeline_id: int) -> Optional[Dict[str, Any]]:
         """Retorna os dados detalhados e cortes de uma timeline pelo ID (normalizado para v2)."""
         cursor = conn.cursor()
-        cursor.execute("SELECT id, name, description, sequence_json FROM timeline WHERE id = ?", (timeline_id,))
+        cursor.execute("""
+            SELECT id, project_id, name, description, kind, parent_timeline_id,
+                   is_open, tab_order, is_active, ui_state_json,
+                   created_at, updated_at, sequence_json
+            FROM timeline
+            WHERE id = ?
+        """, (timeline_id,))
         row = cursor.fetchone()
         if not row:
             return None
@@ -276,3 +306,92 @@ class ProjectRepository:
         except Exception:
             result["sequence"] = {"version": 2, "fps": 24.0, "tracks": ProjectRepository.DEFAULT_TRACKS, "clips": []}
         return result
+
+    @staticmethod
+    def update_timeline(
+        conn: sqlite3.Connection,
+        timeline_id: int,
+        *,
+        name: Any = _UNSET,
+        description: Any = _UNSET,
+        cuts: Any = _UNSET,
+        tracks: Any = _UNSET,
+        fps: Any = _UNSET,
+        width: Any = _UNSET,
+        height: Any = _UNSET,
+        kind: Any = _UNSET,
+        parent_timeline_id: Any = _UNSET,
+        is_open: Any = _UNSET,
+        tab_order: Any = _UNSET,
+        is_active: Any = _UNSET,
+        ui_state_json: Any = _UNSET,
+    ) -> bool:
+        """Atualiza seletivamente campos de metadados e/ou sequence_json de uma timeline existente."""
+        cursor = conn.cursor()
+        seq_fields_given = any(x is not _UNSET for x in (cuts, tracks, fps, width, height))
+        sets: List[str] = []
+        params: List[Any] = []
+
+        if seq_fields_given:
+            cursor.execute("SELECT sequence_json FROM timeline WHERE id = ?", (timeline_id,))
+            row = cursor.fetchone()
+            if not row:
+                return False
+            try:
+                seq = ProjectRepository.parse_sequence(row["sequence_json"])
+            except Exception:
+                seq = {"version": 2, "fps": 24.0, "tracks": ProjectRepository.DEFAULT_TRACKS, "clips": []}
+            seq["version"] = 2
+            if cuts is not _UNSET:
+                seq["clips"] = cuts
+            if tracks is not _UNSET:
+                seq["tracks"] = tracks if tracks else ProjectRepository.DEFAULT_TRACKS
+            if fps is not _UNSET:
+                seq["fps"] = fps
+            if width is not _UNSET:
+                seq["width"] = width
+            if height is not _UNSET:
+                seq["height"] = height
+            sets.append("sequence_json = ?")
+            params.append(json.dumps(seq))
+
+        if name is not _UNSET:
+            sets.append("name = ?")
+            params.append(name)
+        if description is not _UNSET:
+            sets.append("description = ?")
+            params.append(description)
+        if kind is not _UNSET:
+            sets.append("kind = ?")
+            params.append(kind)
+        if parent_timeline_id is not _UNSET:
+            sets.append("parent_timeline_id = ?")
+            params.append(parent_timeline_id)
+        if is_open is not _UNSET:
+            sets.append("is_open = ?")
+            params.append(int(bool(is_open)))
+        if tab_order is not _UNSET:
+            sets.append("tab_order = ?")
+            params.append(int(tab_order))
+        if is_active is not _UNSET:
+            sets.append("is_active = ?")
+            params.append(int(bool(is_active)))
+        if ui_state_json is not _UNSET:
+            sets.append("ui_state_json = ?")
+            params.append(ui_state_json)
+
+        if not sets:
+            cursor.execute("SELECT 1 FROM timeline WHERE id = ?", (timeline_id,))
+            return cursor.fetchone() is not None
+
+        sets.append("updated_at = CURRENT_TIMESTAMP")
+        params.append(timeline_id)
+        cursor.execute(f"UPDATE timeline SET {', '.join(sets)} WHERE id = ?", params)
+        return cursor.rowcount > 0
+
+    @staticmethod
+    def delete_timeline(conn: sqlite3.Connection, timeline_id: int) -> bool:
+        """Remove uma timeline pelo ID e retorna True se alguma linha foi apagada."""
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM timeline WHERE id = ?", (timeline_id,))
+        return cursor.rowcount > 0

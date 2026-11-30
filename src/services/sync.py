@@ -265,6 +265,7 @@ class SyncService:
     GLOBAL_EXCLUDED_TABLES: Dict[str, str] = {
         "app_setting": "Configuração global da instância (inclui credenciais/chaves); excluída por segurança.",
         "qdrant_outbox": "Fila operacional local de reconciliação vetorial com o Qdrant.",
+        "lut": "Catálogo local compartilhado de arquivos .cube em data/luts/ (portabilidade de LUTs gerida por hash em G3a/Fase 3).",
     }
 
     # Mapeamento tabela SQLite -> chave no JSON exportado (preserva chaves legadas)
@@ -689,12 +690,16 @@ class SyncService:
                             conn, new_tr, new_th, tt.get("relevance", 1.0)
                         )
 
-                # 12. timeline (suporta v1 lista e v2 dict + alternatives[])
+                # 12. timeline (suporta v1 lista e v2 dict + alternatives[], 2 passes para parent_timeline_id)
+                timeline_id_map: Dict[int, int] = {}
+                timeline_parent_links: List[Tuple[int, int]] = []
                 for tl in cls._extract_table_rows(data, "timeline"):
+                    old_tl_id = tl.get("id")
+                    old_parent_id = tl.get("parent_timeline_id")
                     updated_seq = _remap_timeline_sequence(
                         tl.get("sequence_json"), video_id_map, photo_id_map
                     )
-                    _insert_mapped_row(
+                    new_tl_id = _insert_mapped_row(
                         cursor,
                         "timeline",
                         cols_cache["timeline"],
@@ -702,8 +707,21 @@ class SyncService:
                         overrides={
                             "project_id": new_project_id,
                             "sequence_json": updated_seq,
+                            "parent_timeline_id": None,
                         },
                     )
+                    if old_tl_id is not None:
+                        timeline_id_map[int(old_tl_id)] = new_tl_id
+                    if old_parent_id is not None:
+                        timeline_parent_links.append((new_tl_id, int(old_parent_id)))
+
+                for new_tl_id, old_parent_id in timeline_parent_links:
+                    mapped_parent = timeline_id_map.get(old_parent_id)
+                    if mapped_parent is not None:
+                        cursor.execute(
+                            "UPDATE timeline SET parent_timeline_id = ? WHERE id = ?",
+                            (mapped_parent, new_tl_id),
+                        )
 
                 # 13. entity (2 passes para linked_entity_id auto-referenciado)
                 entity_links: List[Tuple[int, int]] = []
