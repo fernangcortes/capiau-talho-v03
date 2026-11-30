@@ -54,13 +54,22 @@ class UIBridgeBroker:
                 loop=loop,
                 queue=queue,
                 connected_at=now,
-                last_active_at=now,
+                last_active_at=0.0,
             )
         return client_id, queue
 
     def unsubscribe(self, client_id: str) -> None:
         with self._lock:
             self._clients.pop(client_id, None)
+            for req_id, pending in list(self._pending.items()):
+                if pending.target_client_id == client_id and not pending.event.is_set():
+                    pending.result = {
+                        "ok": False,
+                        "req_id": req_id,
+                        "target_client_id": client_id,
+                        "error": "A aba alvo desconectou antes de confirmar o comando.",
+                    }
+                    pending.event.set()
 
     def mark_active(self, client_id: str) -> bool:
         """Marca a aba como a mais recente em uso (foco/visibilidade); ela passa a receber os comandos."""
@@ -121,6 +130,10 @@ class UIBridgeBroker:
 
         target_id: Optional[str] = None
         for sub in subs:
+            with self._lock:
+                if sub.client_id not in self._clients:
+                    continue
+                pending.target_client_id = sub.client_id
             payload = {
                 "req_id": req_id,
                 "tool": tool,
@@ -131,6 +144,11 @@ class UIBridgeBroker:
             try:
                 sub.loop.call_soon_threadsafe(_make_enqueue(sub, payload))
             except RuntimeError:
+                with self._lock:
+                    pending.target_client_id = None
+                    if pending.event.is_set():
+                        pending.result = None
+                        pending.event.clear()
                 self.unsubscribe(sub.client_id)
                 continue
             target_id = sub.client_id
@@ -145,8 +163,6 @@ class UIBridgeBroker:
                 "tool": tool,
                 "error": "Nenhuma aba conectada permaneceu ativa antes do envio do comando.",
             }
-        with self._lock:
-            pending.target_client_id = target_id
 
         signaled = pending.event.wait(timeout=max(0.5, float(timeout)))
         with self._lock:

@@ -29,12 +29,15 @@ class TimelineShadowCopy:
         
         # Conformar clipes vindos do frontend
         for index, c in enumerate(clips or []):
+            raw_in = c.get("in_s") if c.get("in_s") is not None else c.get("in")
+            raw_out = c.get("out_s") if c.get("out_s") is not None else c.get("out")
+            raw_tl = c.get("timeline_start_s") if c.get("timeline_start_s") is not None else c.get("timeline_start")
             self.clips.append({
                 "id": c.get("id") or f"cut_{int(time.time())}_{random.randint(100,999)}_{index}",
-                "video_id": int(c.get("video_id", 0)),
-                "in": float(c.get("in_s") if c.get("in_s") is not None else c.get("in", 0.0)),
-                "out": float(c.get("out_s") if c.get("out_s") is not None else c.get("out", 0.0)),
-                "timeline_start": float(c.get("timeline_start_s") if c.get("timeline_start_s") is not None else c.get("timeline_start", 0.0)),
+                "video_id": int(c.get("video_id") or 0),
+                "in": float(raw_in if raw_in is not None else 0.0),
+                "out": float(raw_out if raw_out is not None else 0.0),
+                "timeline_start": float(raw_tl if raw_tl is not None else 0.0),
                 "track": c.get("track") or "V1",
                 "link_id": c.get("link_id"),
                 "effects": c.get("effects") or [],

@@ -602,6 +602,41 @@ def test_mcp_ui_bridge_entrega_a_uma_aba_so(isolated_env):
         assert r_focus.status_code == 200 and r_focus.json()["target_client_id"] == id_a
         cmd = _dispatch_and_ack(q_a, q_b, "após foco em A")
         assert cmd["target_client_id"] == id_a
+
+        # Aba C conecta em segundo plano (sem ui-focus) -> não rouba o foco de A
+        time.sleep(0.01)
+        id_c, q_c = UI_BRIDGE.subscribe(loop)
+        try:
+            assert UI_BRIDGE.status()["target_client_id"] == id_a
+            cmd_c = _dispatch_and_ack(q_a, q_c, "aba C sem foco não rouba A")
+            assert cmd_c["target_client_id"] == id_a
+
+            # Desconectar a aba alvo acorda dispatch_and_wait imediatamente (sem aguardar timeout)
+            disc_holder: dict = {}
+
+            def _run_disc():
+                t0 = time.monotonic()
+                disc_holder["resp"] = UI_BRIDGE.dispatch_and_wait(
+                    "nle_live_edit_cut", {"action": "color_label", "clip_id": "cut_int_1"}, timeout=10.0
+                )
+                disc_holder["elapsed"] = time.monotonic() - t0
+
+            t_disc = threading.Thread(target=_run_disc, daemon=True)
+            t_disc.start()
+
+            async def _wait_and_unsub():
+                await asyncio.wait_for(q_a.get(), timeout=2.0)
+                UI_BRIDGE.unsubscribe(id_a)
+
+            loop.run_until_complete(_wait_and_unsub())
+            t_disc.join(timeout=2.0)
+            assert not t_disc.is_alive(), "unsubscribe deve acordar dispatch_and_wait imediatamente"
+            assert disc_holder["elapsed"] < 2.0
+            assert disc_holder["resp"]["ok"] is False
+            assert "desconectou" in disc_holder["resp"]["error"]
+        finally:
+            UI_BRIDGE.unsubscribe(id_c)
+
         assert client.post("/api/mcp/ui-focus", headers=auth,
                            json={"client_id": "ui_inexistente"}).json()["ok"] is False
     finally:
@@ -650,10 +685,11 @@ def test_mcp_perfil_lite_bloqueia_execucao_de_tool_full(isolated_env):
     assert len(down.json()["result"]["tools"]) == 10
 
 
-def test_mcp_falha_do_handler_vira_isError(isolated_env):
-    """Handler que devolve {"ok": false} ou texto 'Erro...' deve sair com isError=True."""
+def test_mcp_falha_do_handler_vira_isError(isolated_env, monkeypatch):
+    """Handler que devolve {"ok": false} ou texto 'Erro...'/'Recusado:' deve sair com isError=True."""
     from src.api.server import app
     from src.mcp.server import _format_tool_success
+    from src.services.rag import RAGService
 
     client = TestClient(app)
     resp = _mcp_tools_call(client, isolated_env, "full", "get_timeline_by_id", {"timeline_id": 999999})
@@ -661,11 +697,22 @@ def test_mcp_falha_do_handler_vira_isError(isolated_env):
     assert resp["result"]["structuredContent"]["ok"] is False
 
     assert _format_tool_success("Erro: clipe inexistente")["isError"] is True
+    assert _format_tool_success("Recusado: 'auphonic' e o motor de NUVEM")["isError"] is True
     assert _format_tool_success('{"ok": true, "x": 1}')["isError"] is False
     assert _format_tool_success("Clipe inserido em V1.")["isError"] is False
     grande = json.dumps({"ok": True, "blob": "x" * 40000})
     out = _format_tool_success(grande)
     assert out["isError"] is False and "structuredContent" not in out
+
+    monkeypatch.setattr(
+        RAGService,
+        "search_hybrid",
+        staticmethod(lambda *a, **kw: {"index_status": "unavailable", "warning": "qdrant offline", "results": []}),
+    )
+    sm_err = _mcp_tools_call(client, isolated_env, "lite", "search_media", {"query": "entrevista"})
+    assert sm_err["result"]["isError"] is True
+    assert sm_err["result"]["structuredContent"]["ok"] is False
+    assert sm_err["result"]["structuredContent"]["index_status"] == "unavailable"
 
 
 def _mcp_call_headers(client, isolated_env, name, args, *, project=True, timeline_id=None):
@@ -732,9 +779,36 @@ def test_mcp_transcricao_paginada_e_limites_soltos(isolated_env):
                                          {"video_id": vid, "limit": 100, "offset": 100}))
     assert "palavras 101–200 de 502" in por_offset
 
+    # Precisão de milissegundos (12.346 não arredonda para 12.35 pulando palavra)
+    # e palavra cruzando fronteira de janelas contíguas [0, 60) e [60, 120)
+    vid2 = isolated_env["vid2"]
+    with get_db() as conn:
+        conn.executemany(
+            "INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id) VALUES (?, ?, ?, ?, ?)",
+            [
+                (vid2, "antes", 12.100, 12.200, "Speaker B"),
+                (vid2, "exata", 12.346, 12.400, "Speaker B"),
+                (vid2, "fronteira", 59.800, 60.200, "Speaker B"),
+            ],
+        )
+        conn.commit()
+    ms1 = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                  {"video_id": vid2, "start_time": 12.0, "limit": 1}))
+    prox_ms = float(_re.search(r"start_time=(\d+\.\d+)", ms1).group(1))
+    assert prox_ms <= 12.346
+    ms2 = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                  {"video_id": vid2, "start_time": prox_ms, "limit": 5}))
+    assert "exata" in ms2
+
+    win_a = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                    {"video_id": vid2, "start_time": 0.0, "end_time": 60.0}))
+    win_b = _text(_mcp_call_headers(client, isolated_env, "get_transcript",
+                                    {"video_id": vid2, "start_time": 60.0, "end_time": 120.0}))
+    assert "fronteira" in win_a and "fronteira" not in win_b
+
 
 def test_mcp_limite_de_saida_sinaliza_truncado(isolated_env, monkeypatch):
-    """Acima do limite: sem structuredContent, `_meta.truncado` e dica de continuação no texto."""
+    """Acima do limite: sem structuredContent, `_meta["capiau/truncado"]` e dica de continuação no texto."""
     from src.api.server import app
 
     vid2 = isolated_env["vid2"]
@@ -750,7 +824,7 @@ def test_mcp_limite_de_saida_sinaliza_truncado(isolated_env, monkeypatch):
 
     res = _mcp_call_headers(client, isolated_env, "get_video_segments", {"video_id": vid2, "limit": 500})
     assert "structuredContent" not in res
-    assert res["_meta"]["truncado"] is True and res["_meta"]["limite"] == 2000
+    assert res["_meta"]["capiau/truncado"] is True and res["_meta"]["capiau/limite"] == 2000
     assert len(_text(res)) <= 2000 and "próxima parte" in _text(res)
 
     # Paginação de segmentos: offset + tem_mais/proximo_offset (cabe no limite)
@@ -761,7 +835,7 @@ def test_mcp_limite_de_saida_sinaliza_truncado(isolated_env, monkeypatch):
     assert "_meta" not in pag
 
 
-def test_mcp_timeline_com_janela_e_projeto_resolvido(isolated_env):
+def test_mcp_timeline_com_janela_e_projeto_resolvido(isolated_env, monkeypatch):
     """Timeline longa sai em janelas com total/tem_mais; projeto nunca cai calado no 1."""
     from src.api.server import app
 
@@ -797,9 +871,10 @@ def test_mcp_timeline_com_janela_e_projeto_resolvido(isolated_env):
                                      {"offset": 100, "limit": 50}, timeline_id=tl_longa))
     assert "clipes 101–120 de 120" in state2 and "tem_mais: não" in state2
 
-    # Sem projeto (2+ projetos no banco) -> erro claro, não projeto 1
+    # Sem projeto (2+ projetos no banco) -> erro claro, não projeto 1, e sem sugerir list_timelines
     sem = _mcp_call_headers(client, isolated_env, "get_timeline_state", {}, project=False)
     assert sem["isError"] is True and "Projeto não informado" in _text(sem)
+    assert "list_timelines" not in _text(sem) and "get_project_overview" not in _text(sem)
     # Timeline informada resolve o projeto dela
     via_tl = _mcp_call_headers(client, isolated_env, "list_timelines", {}, project=False, timeline_id=tl_longa)
     assert via_tl["isError"] is False and via_tl["structuredContent"]["project_id"] == pid
@@ -810,6 +885,41 @@ def test_mcp_timeline_com_janela_e_projeto_resolvido(isolated_env):
     seg = _mcp_call_headers(client, isolated_env, "get_video_segments",
                             {"video_id": isolated_env["vid2"]}, project=False)
     assert seg["isError"] is False
+
+    # nle_live_transport_and_view sem project_id explícito NÃO recebe injeção de project_id do cabeçalho
+    captured_live: dict = {}
+
+    def _fake_dispatch(tool_name, args, timeout=35.0):
+        captured_live["tool"] = tool_name
+        captured_live["args"] = dict(args)
+        return {"ok": True, "action": args.get("action")}
+
+    monkeypatch.setattr("src.mcp.ui_bridge.UI_BRIDGE.dispatch_and_wait", _fake_dispatch)
+    live_res = _mcp_call_headers(
+        client, isolated_env, "nle_live_transport_and_view",
+        {"action": "focus_ui", "open_tab": "inspector"},
+    )
+    assert live_res["isError"] is False
+    assert captured_live["tool"] == "nle_live_transport_and_view"
+    assert "project_id" not in captured_live["args"]
+
+    # Timeline com camada de ajuste / título (video_id=None) não pode quebrar TimelineShadowCopy
+    with get_db() as conn:
+        tl_sint = ProjectRepository.save_timeline(
+            conn, pid, "Com Ajuste e Titulo", "Clipes sem video_id",
+            cuts=[
+                {"id": "v1", "type": "video", "video_id": isolated_env["vid1"],
+                 "in": 0.0, "out": 4.0, "timeline_start": 0.0, "track": "V1"},
+                {"id": "adj1", "type": "adjustment", "video_id": None,
+                 "in": 0.0, "out": 2.0, "timeline_start": 1.0, "track": "V2"},
+                {"id": "txt1", "type": "text", "video_id": None,
+                 "in": 0.0, "out": 3.0, "timeline_start": 0.5, "track": "T1"},
+            ],
+            fps=24.0,
+        )
+        conn.commit()
+    st_sint = _mcp_call_headers(client, isolated_env, "get_timeline_state", {}, timeline_id=tl_sint)
+    assert st_sint["isError"] is False and "v1" in _text(st_sint)
 
 
 def test_stdio_bridge_e2e_subprocess_and_configs(isolated_env):

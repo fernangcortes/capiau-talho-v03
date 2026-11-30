@@ -112,7 +112,7 @@ def _resolve_int_arg(
     return default
 
 
-_ERRO_TEXTUAL_RE = re.compile(r"^\s*(?:Erro\b|Error\b)", re.IGNORECASE)
+_ERRO_TEXTUAL_RE = re.compile(r"^\s*(?:Erro\b|Error\b|Recusado\s*:)", re.IGNORECASE)
 
 
 def _handler_reported_failure(raw_output: Any, parsed: Any) -> bool:
@@ -165,10 +165,10 @@ def _format_tool_success(raw_output: str) -> Dict[str, Any]:
 
 def _truncation_meta(original_chars: int, limit: int) -> Dict[str, Any]:
     return {
-        "truncado": True,
-        "caracteres_originais": int(original_chars),
-        "limite": int(limit),
-        "como_continuar": TRUNCATION_HINT,
+        "capiau/truncado": True,
+        "capiau/caracteres_originais": int(original_chars),
+        "capiau/limite": int(limit),
+        "capiau/como_continuar": TRUNCATION_HINT,
     }
 
 
@@ -202,6 +202,8 @@ def _resolve_project_for_call(
     Ordem: argumento do schema -> cabeçalho/query -> projeto da timeline informada ->
     único projeto do banco. Sem nenhum deles, erro explícito (se a tool precisar de projeto).
     """
+    if not _tool_needs_project(name):
+        return None, "dispensado"
     if "project_id" in schema_fields:
         from_args = _resolve_int_arg(arguments.get("project_id"), None, default=None)
         if from_args is not None:
@@ -218,14 +220,12 @@ def _resolve_project_for_call(
         ids = [int(r["id"]) for r in conn.execute("SELECT id FROM project ORDER BY id LIMIT 2").fetchall()]
     if len(ids) == 1:
         return ids[0], "unico_projeto"
-    if not _tool_needs_project(name):
-        return None, "dispensado"
     raise _ProjectResolutionError(
         f"Projeto não informado para '{name}'. Informe o projeto pelo cabeçalho "
         "'X-Capiau-Project-Id', pela query '?project_id=' (no stdio_bridge: --project-id "
         "ou CAPIAU_PROJECT_ID)"
         + (" ou pelo argumento 'project_id'" if "project_id" in schema_fields else "")
-        + (". Use list_timelines/get_project_overview para descobrir os IDs." if ids else
+        + (". Há mais de um projeto cadastrado; peça o ID do projeto ao usuário ou configure X-Capiau-Project-Id / --project-id." if ids else
            ". Não há projetos cadastrados.")
     )
 
@@ -595,7 +595,7 @@ class MCPStreamableHTTPServer:
                 "content": [{"type": "text", "text": neutralize_prompt_injection(str(exc))}],
                 "isError": True,
             }
-        if "project_id" in schema_fields and resolved_project_id is not None:
+        if _tool_needs_project(name) and "project_id" in schema_fields and resolved_project_id is not None:
             arguments.setdefault("project_id", resolved_project_id)
         ctx = ToolExecutionContext(
             project_id=int(resolved_project_id) if resolved_project_id is not None else 0,

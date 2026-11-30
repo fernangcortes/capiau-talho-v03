@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -698,8 +699,20 @@ def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
         ctx.project_id, q, media_type=mtype, limit=limit, return_meta=True
     )
     if search_meta["index_status"] != "ok":
+        warning = search_meta["warning"] or "motivo desconhecido"
+        if ctx.source == "mcp":
+            return json.dumps(
+                {
+                    "ok": False,
+                    "index_status": search_meta["index_status"],
+                    "warning": warning,
+                    "error": f"Índice de busca indisponível agora ({warning}).",
+                    "results": [],
+                },
+                ensure_ascii=False,
+            )
         return (
-            f"Índice de busca indisponível agora ({search_meta['warning'] or 'motivo desconhecido'}). "
+            f"Índice de busca indisponível agora ({warning}). "
             "Nenhum resultado de mídia pode ser retornado neste momento — avise o usuário."
         )
     simplified = []
@@ -720,6 +733,15 @@ def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     return json.dumps(simplified, ensure_ascii=False)
 
 
+def _format_cursor_ts(val: float) -> str:
+    """Formata timestamp sem arredondar para cima (evita pular a próxima palavra na paginação)."""
+    for casas in (2, 3, 6):
+        s = f"{val:.{casas}f}"
+        if float(s) <= val:
+            return s
+    return f"{math.floor(val * 1_000_000.0) / 1_000_000.0:.6f}"
+
+
 def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     """Transcrição paginada: cada limite de tempo vale sozinho e o corte nunca é silencioso."""
     vid = int(args.get("video_id", 0))
@@ -734,7 +756,7 @@ def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> st
         where.append("start_time >= ?")
         params.append(float(s_time))
     if e_time is not None:
-        where.append("end_time <= ?")
+        where.append("start_time < ?")
         params.append(float(e_time))
     where_sql = " AND ".join(where)
 
@@ -793,9 +815,10 @@ def handle_get_transcript(args: Dict[str, Any], ctx: ToolExecutionContext) -> st
         rodape = f"\n\n[{faixa} ({_descricao_filtro_tempo(s_time, e_time)})"
         if tem_mais:
             rodape += (
-                f"; tem_mais: sim — próxima parte: start_time={proximo_start:.2f}"
+                f"; tem_mais: sim — próxima parte: offset={offset + len(t_rows)} com os mesmos limites "
+                f"(ou start_time={_format_cursor_ts(proximo_start)}"
                 + (f" e end_time={float(e_time):.2f}" if e_time is not None else "")
-                + f" (ou offset={offset + len(t_rows)} com os mesmos limites)]"
+                + ")]"
             )
         else:
             rodape += "; tem_mais: não]"

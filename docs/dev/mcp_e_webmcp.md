@@ -41,16 +41,16 @@ Todas as definições tipadas residem em [`src/tools/schemas.py`](../../src/tool
 | **MCP `lite` (`?profile=lite`)** | `10` | `get_timeline_state`, `search_media`, `get_transcript`, `analyze_coverage`, `propose_bulk_edit`, `analisar_audio`, `get_project_overview`, `search_visual`, `get_video_segments`, `list_timelines` | Somente leitura + proposta fantasma (`propose_bulk_edit` só propõe; não grava no SQLite) |
 | **MCP `full` (`?profile=full`)** | `29` | Todas as `10` do `lite` + `13` ações de corte/ácido/áudio/`export_timeline_otio` + **`6` tools `nle_live_*`** | `src/mcp/safety.py` + caminhos restritos |
 
-O perfil vale na **execução**, não só na listagem: em uma conexão `lite`, `tools/call` de uma tool exclusiva do `full` responde erro JSON-RPC `-32602` ("indisponível no perfil 'lite'"), e `tools/list` com `params.profile` só pode reduzir o perfil (`full` → `lite`), nunca ampliar. Quando o handler relata falha (`{"ok": false, ...}` ou texto iniciado por `Erro`), o resultado sai com `isError: true`; `structuredContent` só é enviado quando o JSON cabe inteiro no limite.
+O perfil vale na **execução**, não só na listagem: em uma conexão `lite`, `tools/call` de uma tool exclusiva do `full` responde erro JSON-RPC `-32602` ("indisponível no perfil 'lite'"), e `tools/list` com `params.profile` só pode reduzir o perfil (`full` → `lite`), nunca ampliar. Quando o handler relata falha (`{"ok": false, ...}` ou texto iniciado por `Erro` / `Recusado:`), o resultado sai com `isError: true`; `structuredContent` só é enviado quando o JSON cabe inteiro no limite.
 
 ### Limite de saída e recorte (o corte nunca é silencioso)
 
-- O limite por resposta vem de `CAPIAU_MCP_MAX_OUTPUT_CHARS` (padrão `32000`, mínimo `1000`; ver `.env.example`). Acima dele, o texto é cortado com a dica de como pedir a próxima parte, o `structuredContent` não é enviado e o resultado traz `_meta.truncado: true` (com `caracteres_originais`, `limite` e `como_continuar`).
+- O limite por resposta vem de `CAPIAU_MCP_MAX_OUTPUT_CHARS` (padrão `32000`, mínimo `1000`; ver `.env.example`). Acima dele, o texto é cortado com a dica de como pedir a próxima parte, o `structuredContent` não é enviado e o resultado traz `_meta["capiau/truncado"]: true` (com `capiau/caracteres_originais`, `capiau/limite` e `capiau/como_continuar`).
 - As ferramentas de leitura recortam por conta própria e dizem o que ficou de fora:
 
 | Ferramenta | Janela / paginação | O que a resposta informa |
 | :--- | :--- | :--- |
-| `get_transcript` | `start_time` e `end_time` valem cada um sozinho; `offset`/`limit` em palavras (padrão `1500`, máx. `4000`) | Rodapé `palavras X–Y de N` com `tem_mais` e o próximo `start_time`/`offset`; carimbo de tempo a cada `40` palavras do mesmo falante |
+| `get_transcript` | `start_time` e `end_time` valem cada um sozinho (intervalo `[start_time, end_time)` sem lacuna na fronteira); `offset`/`limit` em palavras (padrão `1500`, máx. `4000`) | Rodapé `palavras X–Y de N` com `tem_mais`, `offset` exato e `start_time` sem arredondamento para cima; carimbo de tempo a cada `40` palavras do mesmo falante |
 | `get_timeline_state` | `start_s`/`end_s` na timeline; `offset`/`limit` em clipes (no MCP, padrão `50`; no chat interno, sem limite) | Rodapé `JANELA: clipes X–Y de N` com `tem_mais` e o próximo `offset` |
 | `get_timeline_by_id` | `start_s`/`end_s`; `offset`/`limit` em clipes (padrão `40`) | Bloco `janela` com `total_clips`, `tem_mais` e `proximo_offset`; transições só dos clipes devolvidos |
 | `get_video_segments` | `offset`/`limit` (até `500`) | `total`, `tem_mais`, `proximo_offset` |
@@ -58,7 +58,7 @@ O perfil vale na **execução**, não só na listagem: em uma conexão `lite`, `
 
 ### Projeto de cada chamada
 
-O projeto vem, nesta ordem, do argumento `project_id` (só nas ferramentas que o declaram: `get_project_overview`, `search_visual`, `list_timelines`), do cabeçalho `X-Capiau-Project-Id` / `?project_id=`, do projeto da timeline informada (`X-Capiau-Timeline-Id` / `?timeline_id=`) ou do único projeto do banco. Sem nenhum deles, a chamada responde `isError: true` com a instrução de como informar o projeto, em vez de cair calada no projeto `1`. Ferramentas que usam só IDs explícitos (`get_transcript`, `get_video_segments`, `get_timeline_by_id`, `export_timeline_otio` e as `nle_live_*`) dispensam o projeto.
+O projeto vem, nesta ordem, do argumento `project_id` (nas 3 ferramentas de leitura que o declaram: `get_project_overview`, `search_visual`, `list_timelines` — nunca injetado em `nle_live_*`), do cabeçalho `X-Capiau-Project-Id` / `?project_id=`, do projeto da timeline informada (`X-Capiau-Timeline-Id` / `?timeline_id=`) ou do único projeto do banco. Sem nenhum deles, a chamada responde `isError: true` com a instrução de como informar o projeto, em vez de cair calada no projeto `1`. Ferramentas que usam só IDs explícitos (`get_transcript`, `get_video_segments`, `get_timeline_by_id`, `export_timeline_otio` e as `nle_live_*`) dispensam o projeto.
 
 ---
 
@@ -102,7 +102,7 @@ Sob detecção progressiva (`document.modelContext.registerTool` → `navigator.
 Para permitir que agentes externos via `/mcp` operem a interface real do CapIAu-Talho no navegador em tempo real:
 
 1. Ao se inscrever em `GET /api/mcp/ui-events`, cada aba recebe o evento `hello` com o seu `client_id`. Sempre que ganha foco ou volta a ficar visível, a aba avisa `POST /api/mcp/ui-focus`.
-2. `UIBridgeBroker` (`src/mcp/ui_bridge.py`) recebe a chamada de uma ferramenta `nle_live_*` e entrega o evento `mcp_command` a **uma única aba**: a usada por último (foco mais recente; sem foco, a conectada por último). Com o painel Browser e o Chrome abertos ao mesmo tempo, só uma aba aplica a edição (antes, cada aba aplicava a sua cópia e `save_timeline` criava uma timeline por aba). O `target_client_id` volta no resultado e em `GET /api/mcp/ui-status`.
+2. `UIBridgeBroker` (`src/mcp/ui_bridge.py`) recebe a chamada de uma ferramenta `nle_live_*` e entrega o evento `mcp_command` a **uma única aba**: a usada por último (foco mais recente; sem foco, a conectada por último — abas novas ou reconectadas em segundo plano nascem com `last_active_at=0.0` para não roubar o foco ativo, e a desconexão da aba alvo encerra imediatamente comandos pendentes sem aguardar timeout). Com o painel Browser e o Chrome abertos ao mesmo tempo, só uma aba aplica a edição (antes, cada aba aplicava a sua cópia e `save_timeline` criava uma timeline por aba). O `target_client_id` volta no resultado e em `GET /api/mcp/ui-status`.
 3. O cliente em `src/ui/js/webmcp.js` executa `executeLiveMcpCommand()`, atualiza player/timeline/inspector/HUD (`#capiau-mcp-live-hud`) e envia `POST /api/mcp/ui-ack`.
 4. O broker resolve atomicamente a requisição pendente no ACK.
 

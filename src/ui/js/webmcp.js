@@ -1501,11 +1501,11 @@ export async function executeLiveMcpCommand(toolName, args = {}) {
     }
 }
 
-async function _resolveLocalAuthToken() {
+async function _resolveLocalAuthToken(forceRefresh = false) {
     try {
         const mod = await import("./api.js");
         if (mod?.CapIAuAPI && typeof mod.CapIAuAPI.getLocalToken === "function") {
-            const tok = await mod.CapIAuAPI.getLocalToken(true);
+            const tok = await mod.CapIAuAPI.getLocalToken(Boolean(forceRefresh));
             if (tok) return tok;
         }
     } catch {}
@@ -1538,7 +1538,7 @@ let _uiBridgeFocusCleanup = null;
 async function _sendUiFocus(token) {
     if (!_uiBridgeClientId || !token) return;
     try {
-        await fetch("/api/mcp/ui-focus", {
+        const resp = await fetch("/api/mcp/ui-focus", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -1546,6 +1546,19 @@ async function _sendUiFocus(token) {
             },
             body: JSON.stringify({ client_id: _uiBridgeClientId }),
         });
+        if (resp && resp.status === 401) {
+            const refreshed = await _resolveLocalAuthToken(true);
+            if (refreshed && refreshed !== token) {
+                await fetch("/api/mcp/ui-focus", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${refreshed}`,
+                    },
+                    body: JSON.stringify({ client_id: _uiBridgeClientId }),
+                });
+            }
+        }
     } catch {}
 }
 
@@ -1560,8 +1573,9 @@ function _installUiFocusReporter(win, doc) {
     }
     if (!win?.addEventListener) return;
     const report = async () => {
+        if (!_uiBridgeClientId) return;
         if (doc?.visibilityState && doc.visibilityState !== "visible") return;
-        const token = await _resolveLocalAuthToken();
+        const token = await _resolveLocalAuthToken(false);
         await _sendUiFocus(token);
     };
     const onVisibility = () => { if (doc?.visibilityState === "visible") report(); };
@@ -1590,7 +1604,7 @@ function _startUiBridgeStream() {
     const pump = async () => {
         while (!signal?.aborted) {
             try {
-                const token = await _resolveLocalAuthToken();
+                const token = await _resolveLocalAuthToken(false);
                 if (!token || signal?.aborted) {
                     await new Promise(r => setTimeout(r, 1000));
                     continue;
@@ -1603,6 +1617,9 @@ function _startUiBridgeStream() {
                     },
                     signal,
                 });
+                if (resp && resp.status === 401) {
+                    await _resolveLocalAuthToken(true);
+                }
                 if (!resp || !resp.ok || !resp.body || typeof resp.body.getReader !== "function") {
                     await new Promise(r => setTimeout(r, 1500));
                     continue;
