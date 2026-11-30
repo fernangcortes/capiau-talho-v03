@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 30/11/2026 (`main` — fechamento Trem 1; Estágios `0A–1C`, `2A + 2A.2 + 2A-evid`, `2C` e `3A + 3A-web` concluídos + guia de evidência visual em UI real `docs/GUIA_TESTES_EVIDENCIA_UI_E_WEBMCP.md`). **Próximo passo:** integrar `4A` (`G0–G1b`) → rodar o Gate `H3` na `main` → iniciar o **Trem 2** (`2B`, `2D`, `4B`, `4C`, fechamento `4A G2a–G2c`) → destravar **`3B`** (Timeline "Clone" da IA + `D1–D6` + `Frente H`) no **Trem 3**.
+**Data-base do acompanhamento:** 30/11/2026 (`main` @ `6890ae8` — Trem 1 encerrado + `4A` parcial `G0–G1b` + **Gate `H3` `SCHEMA_VERSION = 2` (`13d5e7a`) concluído**; worktrees do **Trem 2** prontas para início imediato). **Próximo passo:** executar o **Trem 2** (`2B`, `2D`, `4B`, `4C`, fechamento `4A G2a–G2c + CR2`) → destravar **`3B`** (Timeline "Clone" da IA + `D1–D6` + `Frente H`) no **Trem 3**.
 
 ---
 
@@ -25,13 +25,13 @@ Se tentássemos construir tudo ao mesmo tempo ou na ordem errada, um recurso que
 
 ### O que o CapIAu-Talho entrega ao final do plano
 
-| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 29/11/2026 |
+| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 30/11/2026 |
 |---|---|---|
 | **Estágio 0 (`0A`–`0C`)** | Conserta bugs que atrapalham hoje (arraste de alças, Crop seguro, cores nos clipes, áudio mono/EQ no export, segurança XSS e preflight real). | ✅ **100% Concluído** |
 | **Estágio 1 (`1A`–`1C`)** | Prepara o chassi: transforma a timeline única em várias "bandejas" independentes, blinda o banco/sync/segurança local e entrega o navegador único, Video Receipts e a suíte de regressão do render (18 cenários). | ✅ **100% Concluído** (`1A`, `1B` e `1C`) |
 | **Estágio 2 (`2A`–`2E`)** | Fecha a **Suíte NLE Clássica**: Índice de Sequência pesquisável (`2A` ✅), paridade multi-track/viewport/reverso (`2C` ✅), VU Meter, Borracha de Volume e Auto-Ducking com som idêntico no export (`2B`) e **Abas de Múltiplas Timelines** (`2D`). | 🟡 **Em andamento** (`2A` e `2C` ✅; próximos: `2B`, `2D`–`2E`) |
 | **Estágio 3 (`3A`–`3C`)** | Abre o Talho para **6 IAs externas via MCP + WebMCP (`3A` ✅)** sem travar o banco, incluindo **controle ao vivo via SSE**, seguido pela **Timeline "Clone" isolada**, painel *Changes*, *Undo* em 1 clique e revisão visual (`3B`–`3C`). | 🟡 **Em andamento** (`3A + 3A-web` ✅; próximos: `3B`–`3C`) |
-| **Estágio 4 (`4A`–`4D`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra e prova final do vídeo (**Proofcut** + *Smart Cut*). | ⏳ **Planejado** |
+| **Estágio 4 (`4A`–`4D`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra e prova final do vídeo (**Proofcut** + *Smart Cut*). | 🟡 **Em andamento** (`4A G0–G1b` ✅; fechamento `4A G2` + `4B`–`4C` no Trem 2) |
 | **Estágio 5 (`5A`–`5E`)** | Busca por objetos e barras pretas corrigida, leitura de **claquetes por OCR local**, capítulos automáticos de cena, **5 mapas visuais do acervo**, busca com Gemma 2 int8 e reconhecimento facial real (**ArcFace 512-d**). | ⏳ **Planejado** |
 | **Estágio 6 (`6A`–`6D`)** | Decisão inteligente calibrada com gabarito (`talho-bench`), cor criativa (LUT `.cube`, curvas PCHIP), animações HTML nativas (WAAPI), rampas de áudio e conciliação com o banco principal (~506 vídeos). | ⏳ **Planejado** |
 | **Estágio 7 (`7A`–`7D`)** | Nuvem criptografada (Cloudflare R2 + cofre de chaves), *Editorial DNA* (o programa aprende seu estilo de corte), micro-renders em GPU na nuvem e satélites (Blender MCP, Resolve, proxies Wi-Fi). | ⏳ **Sob Demanda** |

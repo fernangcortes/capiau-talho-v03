@@ -108,6 +108,16 @@
             delivered: "Registro único Pydantic em src/tools/ (17 tools de chat, perfil MCP lite com 10 tools e full com 29 tools), servidor Streamable HTTP embutido (/mcp em src/mcp/server.py + src/api/routes/mcp.py + src/mcp/safety.py), ponte stdio_bridge.py em stdlib com 6 templates (Claude Code, Antigravity, Hermes Agent, Cursor, Gemini CLI e DeepSeek dsh), WebMCP client-side em webmcp.js (5 tools em paridade com webmcp_schemas.py) e ponte SSE/ACK para aba única em foco (src/mcp/ui_bridge.py + HUD + 6 tools nle_live_*).",
             changed: "Além do escopo inicial, entregamos o 6º template (dsh), a ponte SSE/ACK ao vivo (6 tools nle_live_*) e fechamos a revisão cruzada (c928eea, 615a5a3: perfil lite estrito na execução, roteamento à aba única em foco via /api/mcp/ui-focus, paginação sem salto e metadados capiau/*). Próximo passo: mergear o Trem 1 na main, rodar Gate H3 e disparar o Trem 2 (2B, 2D, 4B, 4C) para destravar o 3B (Timeline Clone) no Trem 3.",
         },
+        {
+            id: "H3",
+            title: "Fechamento Trem 1 (4A G0–G1b) & Gate H3 (SCHEMA_VERSION = 2)",
+            status: "done",
+            statusLabel: "✅ Concluído",
+            commits: "6005e77 · 13d5e7a · 6890ae8",
+            planned: "Integrar as frentes do Trem 1 na main (3A, 2A-evid, 2C, 4A G0–G1b), limpar worktrees encerradas e executar o Gate de Schema/Contrato H3 (SCHEMA_VERSION = 2) para destravar o Trem 2.",
+            delivered: "Trem 1 100% integrado na main (incluindo composição RGB gbrp e etiquetas bt709/tv de 4A G0–G1b); migração versionada 0 -> 1 -> 2 em src/db/schema.py (colunas de abas/clones em timeline, video.input_transform/proxy_transform_hash e tabela lut); CRUD update_timeline/delete_timeline em projects.py; sync.py com tabela lut excluída e remapeamento em 2 passes de parent_timeline_id; revisão 3A arquivada em docs/agentes/arquivo/revisao_3a/ e 5 worktrees do Trem 2 preparadas.",
+            changed: "Os índices idx_timeline_project_tabs e idx_timeline_parent foram movidos para _migrate_v1_to_v2 (após ALTER TABLE) para suportar migração direta de bancos v0/v1, e 3 asserções estáticas de autoteste_conformacao_fit.mjs foram alinhadas às mudanças de 1A/2C/color_matte.",
+        },
     ];
 
     const STAGES = [
@@ -509,8 +519,8 @@
             journey: "Remover também _recusa_auphonic hardcoded quando não pertinente à tarefa atual.",
         },
         {
-            id: "4A", stage: 4, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
-            meta: "Estimativa: ~8–9 dias",
+            id: "4A", stage: 4, track: "a2", status: "wip", statusLabel: "🟡 Parcial (G0–G1b ✅)",
+            meta: "G0–G1b ✅ (6005e77) · G2a–G2c + CR2 no Trem 2",
             origin: "G_cor.md (G0–G2c) · PLANO_COR_OCIO.md (§0.3/§1.2)",
             title: "Cor Técnica Unificada (BT.709, HDR→SDR & RAW CR2)",
             deps: ["2C"], unlocks: ["6B"],
@@ -534,7 +544,7 @@
                 ],
             },
             files: ["src/color/transformacao.py", "src/media/capacidades.py", "src/media/image_processing.py", "src/config/settings_registry.py"],
-            journey: "Conflito de planos resolvido: descarta cadeia.py (segundo proxy) do PLANO_COR_OCIO e adota filtro_entrada da Frente G. Gancho Índice (Onda IV / 4A-idx): seção 'color' passa a sinalizar LOG SEM COR / HDR→SDR em clipes Log sem ajuste.",
+            journey: "Conflito de planos resolvido: descarta cadeia.py (segundo proxy) do PLANO_COR_OCIO e adota filtro_entrada da Frente G. G0–G1b (gbrp + bt709/tv + proxies etiquetados) já está na main (6005e77) e o schema v2 do Gate H3 (13d5e7a) já inclui video.input_transform/proxy_transform_hash e tabela lut para fechar G2a–G2c + CR2 + 4A-idx no Trem 2.",
         },
         {
             id: "4B", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Planejado",
