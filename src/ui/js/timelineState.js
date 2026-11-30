@@ -328,6 +328,14 @@ export function computeAdjustmentFadeFactor(cut, currentFrame, fps = 24) {
 export const computeClipFadeFactor = computeAdjustmentFadeFactor;
 
 /**
+ * Normaliza o tipo do marcador (Onda I / 2A.2): "todo" para checklist de direção,
+ * "standard" para qualquer outro valor (inclusive projetos antigos sem a chave).
+ */
+export function normalizeMarkerKind(kind) {
+    return kind === "todo" ? "todo" : "standard";
+}
+
+/**
  * Retorna o status de sincronia A/V de um clipe vinculado.
  * Se o clipe possuir par vinculado e estiver fora de sincronia em relação à mídia original,
  * retorna um objeto com { clip, partner, clipKind, partnerKind, offset, text, diff }.
@@ -1824,7 +1832,7 @@ export class CapiauTimelineState {
     /**
      * Adiciona um novo marcador na timeline (auto-vincula ao clipe sob o frame se houver).
      */
-    addMarker({ frame = this.playheadFrame, label = "", color = "#06b6d4", comment = "", clipId = undefined, offsetFrame = null } = {}) {
+    addMarker({ frame = this.playheadFrame, label = "", color = "#06b6d4", comment = "", clipId = undefined, offsetFrame = null, kind = "standard", completed = false } = {}) {
         const existing = this.getMarkerAtFrame(frame, 2);
         if (existing) {
             this.selectMarker(existing.id, false);
@@ -1872,7 +1880,9 @@ export class CapiauTimelineState {
                 color: color || "#06b6d4",
                 comment: comment || "",
                 clipId: finalClipId,
-                offsetFrame: finalOffset
+                offsetFrame: finalOffset,
+                kind: normalizeMarkerKind(kind),
+                completed: Boolean(completed)
             };
 
             this.markers.push(marker);
@@ -1907,6 +1917,8 @@ export class CapiauTimelineState {
             if (updates.label !== undefined) marker.label = updates.label;
             if (updates.color !== undefined) marker.color = updates.color;
             if (updates.comment !== undefined) marker.comment = updates.comment;
+            if (updates.kind !== undefined) marker.kind = normalizeMarkerKind(updates.kind);
+            if (updates.completed !== undefined) marker.completed = Boolean(updates.completed);
 
             if (updates.clipId !== undefined) {
                 marker.clipId = updates.clipId;
@@ -1962,7 +1974,9 @@ export class CapiauTimelineState {
                 color: m.color || "#06b6d4",
                 comment: m.comment || "",
                 clipId: m.clipId || null,
-                offsetFrame: m.offsetFrame !== undefined ? m.offsetFrame : null
+                offsetFrame: m.offsetFrame !== undefined ? m.offsetFrame : null,
+                kind: normalizeMarkerKind(m.kind),
+                completed: Boolean(m.completed)
             }));
         }
         this._emit("timelineMarkersChanged", this.markers);

@@ -1719,6 +1719,15 @@
                                 <i class="fa-solid fa-table-list" style="color: var(--accent);"></i> <span class="header-title-text">Índice de Sequência</span>
                             </span>
                             <div style="display: flex; gap: var(--sp-4); align-items: center;">
+                                <button id="btn-seq-index-add-todo" class="flat-sub-btn cyan-btn" data-tooltip="Novo marcador To-Do na agulha (T no Índice salta ao próximo pendente)">
+                                    <i class="fa-solid fa-list-check"></i> <span class="btn-text">To-Do</span>
+                                </button>
+                                <div class="seq-index-columns-anchor">
+                                    <button id="btn-seq-index-columns" class="flat-sub-btn violet-btn" data-tooltip="Escolher colunas visíveis">
+                                        <i class="fa-solid fa-table-columns"></i> <span class="btn-text">Colunas</span>
+                                    </button>
+                                    <div id="seq-index-columns-popover" class="seq-index-columns-popover" hidden></div>
+                                </div>
                                 <button id="btn-seq-index-follow" class="flat-sub-btn cyan-btn toggle-on" data-tooltip="Acompanhar agulha de reprodução automaticamente">
                                     <i class="fa-solid fa-crosshairs"></i> <span class="btn-text">Agulha</span>
                                 </button>
@@ -1752,6 +1761,8 @@
                         </div>
 
                         <div id="seq-index-table-wrapper" class="seq-index-table-wrapper scrollable"></div>
+
+                        <div id="seq-index-batch-bar" class="seq-index-batch-bar" hidden></div>
                     </div>
                 </div>
             </aside>

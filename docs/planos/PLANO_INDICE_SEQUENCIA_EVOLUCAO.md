@@ -80,6 +80,8 @@ Os grandes editores comerciais resolveram a navegação tabular da timeline, mas
 ## 4. Especificação Detalhada das 5 Ondas
 
 ### Onda I (`2A.2`) — QC Mecânico de Elite, Lote, *To-Do* & Revisão de Títulos
+> **✅ Entregue em `acb8198`** (branch `feat/2a2-indice-onda1`, 28/11/2026): todos os itens abaixo implementados e testados no app real; já na `main`; revisão cruzada pendente. Limites conhecidos: cortes com reverso não contam como *through edit*, subclipes (`parent_video_id`) não entram no detector de duplicados e o atalho `T` só vale com o foco na tabela do Índice.
+
 * **Encaixe no Grande Plano:** Estágio 2 (pode rodar após `2C`/`2D` ou em qualquer janela livre antes de `2B`, como bloco puramente frontend).
 * **Pré-requisitos já satisfeitos:** `1A` (`TimelineSequenceState` + `TIMELINE_HISTORY`) e `2A` (`src/ui/js/sequenceIndex.js`).
 * **Detectores puros novos em [`src/ui/js/sequenceIndex.js`](../../src/ui/js/sequenceIndex.js):**
