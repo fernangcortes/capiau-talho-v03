@@ -22,6 +22,7 @@ import { DOCK_PANELS } from "./dockDrag.js";
 import { CENTER_STAGE } from "./dockModel.js";
 import { isPlaced, panelHome, moveToBand, moveBeside } from "./dockOps.js";
 import { bindTabButtonDrag, saveStripOrder } from "./tabsCustomization.js";
+import { STATE } from "./state.js";
 
 const STRIPS_KEY = "capiau_tab_strips";
 const SIDE_LABEL = { left: "a Biblioteca", right: "o Painel Lateral" };
@@ -42,6 +43,24 @@ export const LEFT_TABS = {
     faces: { title: "Rostos", icon: "fa-user-friends", container: "tab-faces", search: "Buscar rostos..." },
     titles: { title: "Títulos", icon: "fa-font", container: "tab-titles" },
     docs: { title: "Docs", icon: "fa-file-text", container: "tab-docs", search: "Buscar documentos..." }
+};
+
+// Título do cabeçalho do menu com a aba ativa nele (completo e compacto); sem entrada = title da aba.
+const MENU_TITLES = {
+    transcript: { full: "Transcrição & Falas", short: "Transcrição" },
+    vision: { short: "Visão" },
+    chat: { short: "Chat" },
+    logs: { full: "Logs do Sistema" },
+    index: { full: "Índice de Sequência" },
+    titles: { full: "Títulos & Textos" },
+    docs: { full: "Documentos" }
+};
+
+// Cabeçalho do menu sem aba própria ativa: a Mídias é o corpo da Biblioteca; o Painel Lateral
+// sem nenhuma aba (todas em janelas) volta ao nome genérico.
+const MENU_HOME = {
+    left: { full: "Biblioteca", short: "Biblioteca", icon: "fa-folder-open" },
+    right: { full: "Painel Lateral", short: "Painel", icon: "fa-table-columns" }
 };
 
 const TABS = {
@@ -111,6 +130,12 @@ export class TabPanels {
                 if (btn && !btn.dataset.guestTab) this.deactivateGuests(side);
             }, true);
         });
+
+        // O título do cabeçalho de cada menu acompanha a aba ativa (inclusive a restaurada ao abrir).
+        // Lê a faixa depois que os ouvintes nativos marcaram o botão ativo.
+        const syncTitles = () => queueMicrotask(() => this.syncPanelTitles());
+        STATE.on("rightTabChanged", syncTitles);
+        STATE.on("leftTabChanged", syncTitles);
 
         Object.entries(TABS).forEach(([tab, meta]) => {
             DOCK_PANELS[tabPanelId(tab)] = { title: meta.title, header: `#${tabPanelId(tab)} .tab-panel-header`, kind: "tab" };
@@ -299,7 +324,7 @@ export class TabPanels {
             const strip = stripEl(side);
             if (strip && !strip.querySelector(".tab-btn.active, .tab-btn.dock-guest-active")) this.activateFirst(strip);
         });
-        this.syncRightSidebarTitle();
+        this.syncPanelTitles();
     }
 
     /**
@@ -487,6 +512,7 @@ export class TabPanels {
         const body = stripBody(side);
         if (body) body.scrollTop = 0;
         if (TABS[tab].side === "left" || tab === "index") this.render(tab);
+        this.syncPanelTitles();
         window.dispatchEvent(new Event("resize"));
     }
 
@@ -647,24 +673,48 @@ export class TabPanels {
         if (TABS[tab].side === "right") this.syncSidebarVisibility();
     }
 
-    syncRightSidebarTitle() {
-        const sidebar = document.getElementById("sidebar-right") || this.wm?.findPanelElement?.("sidebar-right");
+    /** Título do cabeçalho dos dois menus (Biblioteca e Painel Lateral) conforme a aba ativa. */
+    syncPanelTitles() {
+        this.syncMenuTitle("left");
+        this.syncMenuTitle("right");
+    }
+
+    /** Aba ativa e visível na faixa do menu (nativa ou convidada); null = Mídias ou nenhuma. */
+    activeMenuTab(strip) {
+        const btn = strip && [...strip.querySelectorAll(".tab-btn.active, .tab-btn.dock-guest-active")]
+            .find(b => !b.dataset.dockOut && b.style.display !== "none");
+        if (!btn) return null;
+        if (btn.dataset.guestTab) return TABS[btn.dataset.guestTab] ? btn.dataset.guestTab : null;
+        return tabFromButtonValue(btn.getAttribute("data-right-tab") || btn.getAttribute("data-tab"));
+    }
+
+    syncMenuTitle(side) {
+        const panelId = side === "right" ? "sidebar-right" : "sidebar-left";
+        const sidebar = document.getElementById(panelId) || this.wm?.findPanelElement?.(panelId);
         if (!sidebar) return;
-        const transcriptBtn = tabButton("transcript") || sidebar.querySelector('#right-tabs .tab-btn[data-right-tab="transcript"]');
-        const hasTranscript = !!transcriptBtn && !transcriptBtn.dataset.dockOut && transcriptBtn.style.display !== "none";
-        const titleSpan = sidebar.querySelector(".sidebar-header h2 .header-title-text");
+        const tab = this.activeMenuTab(sidebar.querySelector(side === "right" ? "#right-tabs" : "#left-tabs"));
+        const meta = tab ? TABS[tab] : null;
+        const head = meta
+            ? { full: MENU_TITLES[tab]?.full || meta.title, short: MENU_TITLES[tab]?.short || meta.title, icon: meta.icon }
+            : MENU_HOME[side];
+        // Na Biblioteca o cabeçalho é o #library-sidebar-header (o Painel de Mídia tem o seu, com o nome da mídia).
+        const h2 = sidebar.querySelector(side === "right" ? ".sidebar-header h2" : "#library-sidebar-header h2");
+        const titleSpan = h2?.querySelector(".header-title-text");
         if (titleSpan) {
-            const fullText = hasTranscript ? "Transcrição & Falas" : "Painel Lateral";
-            const shortText = hasTranscript ? "Transcrição" : "Painel";
             const fullEl = titleSpan.querySelector(".text-full");
             const shortEl = titleSpan.querySelector(".text-short");
-            if (fullEl) fullEl.textContent = fullText;
-            if (shortEl) shortEl.textContent = shortText;
-            if (!fullEl && !shortEl) titleSpan.textContent = fullText;
+            if (fullEl) fullEl.textContent = head.full;
+            if (shortEl) shortEl.textContent = head.short;
+            if (!fullEl && !shortEl) titleSpan.textContent = head.full;
         }
-        const reopen = document.getElementById("reopen-right");
-        if (reopen) {
-            reopen.setAttribute("data-tooltip", hasTranscript ? "Expandir Transcrição & Falas" : "Expandir Painel Lateral");
+        // Troca só o glifo (fa-xxx); mantém fa-solid e classes próprias (ex.: header-folder-icon).
+        const icon = h2?.querySelector(":scope > i");
+        if (icon && !icon.classList.contains(head.icon)) {
+            [...icon.classList].filter(c => c.startsWith("fa-") && c !== "fa-solid").forEach(c => icon.classList.remove(c));
+            icon.classList.add(head.icon);
+        }
+        if (side === "right") {
+            document.getElementById("reopen-right")?.setAttribute("data-tooltip", `Expandir ${head.full}`);
         }
     }
 
