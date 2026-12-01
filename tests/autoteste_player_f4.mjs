@@ -118,9 +118,13 @@ const documento = {
 };
 const janela = { AudioContext: FakeContexto, webkitAudioContext: undefined, STATE: stateStub };
 
-// ─────────── carrega player.js como módulo avaliável, com imports dublês ───────────
-let codigo = readFileSync(path.join(raiz, "src/ui/js/player.js"), "utf8");
-codigo = codigo.replace(/^import\s.*$/gm, "").replace(/^export\s+(?=(function|class|const|let|var))/gm, "");
+// ─────────── carrega audioCadeia.js + player.js como módulo avaliável, com imports dublês ───────────
+const limparModulo = (src) => src
+    .replace(/^import\s.*$/gm, "")
+    .replace(/^export\s+(?=(function|class|const|let|var))/gm, "")
+    .replace(/^export\s*\{[^}]*\};?/gm, "");
+const codigoCadeia = limparModulo(readFileSync(path.join(raiz, "src/ui/js/audioCadeia.js"), "utf8"));
+let codigo = limparModulo(readFileSync(path.join(raiz, "src/ui/js/player.js"), "utf8"));
 codigo = `
 const STATE = __d.state;
 const CapIAuAPI = {};
@@ -128,7 +132,13 @@ const FaceManager = {};
 const TIMELINE_STATE = __d.timeline;
 const TIMELINE_HISTORY = { begin() {}, commit() {} };
 const getActiveElement = (id) => __d.porId(id);
-` + codigo;
+const DEFAULT_SAFE_MARGINS_CONFIG = { aspectMask: "none" };
+const SAFE_MARGINS_ASPECT_PRESETS = { none: { id: "none", label: "Livre", shortLabel: "Livre", ratio: null } };
+const SAFE_MARGINS_ASPECT_ORDER = ["none"];
+const computeSafeMarginsGeometry = () => ({});
+const RENDER_CACHE_MANAGER = null;
+const themeColor = () => "#000000";
+` + codigoCadeia + "\n" + codigo;
 codigo += "\nglobalThis.__exports = { ProgramPlayer, SourcePlayer, formatTimecode };\n";
 
 const sandbox = {
