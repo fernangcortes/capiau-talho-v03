@@ -8,7 +8,7 @@
 
 **Versão interativa no site:** abra [`site/plano.html`](./plano.html) (ou *Plano Vivo* no site publicado) para explorar mapas clicáveis, diagramas SVG, seletor de lente (*Montador* vs *Programador*) e trechos de código com tooltips.
 
-**Data-base do acompanhamento:** 30/11/2026 (`main` @ `6890ae8` — Trem 1 encerrado + `4A` parcial `G0–G1b` + **Gate `H3` `SCHEMA_VERSION = 2` (`13d5e7a`) concluído**; worktrees do **Trem 2** prontas para início imediato). **Próximo passo:** executar o **Trem 2** (`2B`, `2D`, `4B`, `4C`, fechamento `4A G2a–G2c + CR2`) → destravar **`3B`** (Timeline "Clone" da IA + `D1–D6` + `Frente H`) no **Trem 3**.
+**Data-base do acompanhamento:** 01/12/2026 (`main` @ `b307a63` — Trem 1 encerrado + `4A` parcial `G0–G1b` + **Gate `H3` `SCHEMA_VERSION = 2` (`13d5e7a`) concluído**; worktrees do **Trem 2** prontas para início imediato; **5 blocos novos vindos da pesquisa de mercado de 19/08 — `3D`, `4E`, `4F`, `5F`, `5G` — registrados com Fase 0 obrigatória de pesquisa + perguntas**). **Próximo passo:** executar o **Trem 2** (`2B`, `2D`, `4B`, `4C`, fechamento `4A G2a–G2c + CR2`) → destravar **`3B`** (Timeline "Clone" da IA + `D1–D6` + `Frente H`) no **Trem 3**.
 
 ---
 
@@ -25,14 +25,14 @@ Se tentássemos construir tudo ao mesmo tempo ou na ordem errada, um recurso que
 
 ### O que o CapIAu-Talho entrega ao final do plano
 
-| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 30/11/2026 |
+| Bloco da Obra | O que muda para quem edita (Sala de Corte) | Status em 01/12/2026 |
 |---|---|---|
 | **Estágio 0 (`0A`–`0C`)** | Conserta bugs que atrapalham hoje (arraste de alças, Crop seguro, cores nos clipes, áudio mono/EQ no export, segurança XSS e preflight real). | ✅ **100% Concluído** |
 | **Estágio 1 (`1A`–`1C`)** | Prepara o chassi: transforma a timeline única em várias "bandejas" independentes, blinda o banco/sync/segurança local e entrega o navegador único, Video Receipts e a suíte de regressão do render (18 cenários). | ✅ **100% Concluído** (`1A`, `1B` e `1C`) |
 | **Estágio 2 (`2A`–`2E`)** | Fecha a **Suíte NLE Clássica**: Índice de Sequência pesquisável (`2A` ✅), paridade multi-track/viewport/reverso (`2C` ✅), VU Meter, Borracha de Volume e Auto-Ducking com som idêntico no export (`2B`) e **Abas de Múltiplas Timelines** (`2D`). | 🟡 **Em andamento** (`2A` e `2C` ✅; próximos: `2B`, `2D`–`2E`) |
-| **Estágio 3 (`3A`–`3C`)** | Abre o Talho para **6 IAs externas via MCP + WebMCP (`3A` ✅)** sem travar o banco, incluindo **controle ao vivo via SSE**, seguido pela **Timeline "Clone" isolada**, painel *Changes*, *Undo* em 1 clique e revisão visual (`3B`–`3C`). | 🟡 **Em andamento** (`3A + 3A-web` ✅; próximos: `3B`–`3C`) |
-| **Estágio 4 (`4A`–`4D`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra e prova final do vídeo (**Proofcut** + *Smart Cut*). | 🟡 **Em andamento** (`4A G0–G1b` ✅; fechamento `4A G2` + `4B`–`4C` no Trem 2) |
-| **Estágio 5 (`5A`–`5E`)** | Busca por objetos e barras pretas corrigida, leitura de **claquetes por OCR local**, capítulos automáticos de cena, **5 mapas visuais do acervo**, busca com Gemma 2 int8 e reconhecimento facial real (**ArcFace 512-d**). | ⏳ **Planejado** |
+| **Estágio 3 (`3A`–`3D`)** | Abre o Talho para **6 IAs externas via MCP + WebMCP (`3A` ✅)** sem travar o banco, incluindo **controle ao vivo via SSE**, seguido pela **Timeline "Clone" isolada**, painel *Changes*, *Undo* em 1 clique e revisão visual (`3B`–`3C`) e, por fim, **propostas de limpeza de fala** (silêncio, hesitação, repetição) revisadas uma a uma na mesa clone (`3D`). | 🟡 **Em andamento** (`3A + 3A-web` ✅; próximos: `3B`–`3D`) |
+| **Estágio 4 (`4A`–`4F`)** | Cor técnica fiel (`BT.709` e HDR→SDR no proxy), legendas completas (`.srt`/`.vtt`/`.ass` e karaokê), transcrição local **Parakeet** + alinhamento palavra a palavra, prova final do vídeo (**Proofcut** + *Smart Cut*), **aba Exportar com fila que não trava a edição** (`4E`) e **roteiro de papel juntando falas de várias entrevistas** (`4F`). | 🟡 **Em andamento** (`4A G0–G1b` ✅; fechamento `4A G2` + `4B`–`4C` no Trem 2; `4E`/`4F` com Fase 0) |
+| **Estágio 5 (`5A`–`5G`)** | Busca por objetos e barras pretas corrigida, leitura de **claquetes por OCR local**, capítulos automáticos de cena, **5 mapas visuais do acervo**, busca com Gemma 2 int8, reconhecimento facial real (**ArcFace 512-d**), **campos de catálogo criados por você** (direitos, autorização de imagem, local) e **catálogo exportável em planilha e PBCore** (`5F`–`5G`). | ⏳ **Planejado** (`5F`/`5G` com Fase 0) |
 | **Estágio 6 (`6A`–`6D`)** | Decisão inteligente calibrada com gabarito (`talho-bench`), cor criativa (LUT `.cube`, curvas PCHIP), animações HTML nativas (WAAPI), rampas de áudio e conciliação com o banco principal (~506 vídeos). | ⏳ **Planejado** |
 | **Estágio 7 (`7A`–`7D`)** | Nuvem criptografada (Cloudflare R2 + cofre de chaves), *Editorial DNA* (o programa aprende seu estilo de corte), micro-renders em GPU na nuvem e satélites (Blender MCP, Resolve, proxies Wi-Fi). | ⏳ **Sob Demanda** |
 
@@ -128,6 +128,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 | **`audioCadeia.js` (dentro do 2B)** | **Task 19 (VU Meter)** | O navegador só permite conectar **um** nó de leitura (`createMediaElementSource`) por `<audio>`/`<video>`. Se o VU Meter fosse feito antes de extrair a cadeia de áudio única, o som ficaria mudo ou duplicado. |
 | **`Frente F` (dentro do 2B)** | **Task 20 e Task 21** | O plano antigo de Task 20/21 usava parâmetros incompatíveis com o FFmpeg. Seguir a `Frente F` garante que a borracha de volume e o auto-ducking soem idênticos no Player e no vídeo exportado. |
 | **1B (Bearer) + 3A (`/mcp` no FastAPI)** | **3B e 3C (5 IAs operando o editor)** | O Qdrant embutido **não aceita dois processos abrindo a mesma pasta**. Se o MCP fosse um processo solto no terminal, o Talho aberto travaria na hora com erro de lock. |
+| **4E (Central de Exportação) + 5F (Campos de Catálogo)** | **5G (Catálogo CSV + PBCore)** | O PBCore precisa de casa e de conteúdo: mora como formato dentro da aba Exportar com fila e só vale para quem recebe se levar os campos de direitos e autorização de imagem. Feito antes, viraria mais um botão solto com a ficha vazia justamente nos direitos. |
 | **5C (`scene_media` + chaves estáveis)** | **5D (Matriz e Storyline)** | Não dá para desenhar um mapa ligando cenas do roteiro aos vídeos gravados enquanto a tabela que faz essa ponte (`scene_media`) não existir e os IDs das cenas mudarem a cada reimportação. |
 | **6A (`talho-bench` com gabarito humano)** | **Automação de descartes/cortes** | Regra de ouro da sala de montagem: **nunca deixar a IA jogar material fora automaticamente** antes de provar contra um conjunto de provas humano que ela não erra. |
 
@@ -389,9 +390,14 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** **Metáfora:** Definir o manual de passagem de bastão dentro da equipe de IA (a *Diretora* passa um roteiro estruturado para a *Montadora*, que passa marcas limpas para o *Designer de Som*), sem mensagens de recusa sem sentido.
 - ⚙️ **Debaixo do Capô:** Contratos estruturados entre `TIMELINE_PERSONAS` (padrão **MASS**), remoção de `_recusa_auphonic` hardcoded quando não aplicável, *Style Skills* (`FireRed`) e suíte de contrato **MCP Inspector / `@vexyo/core`** estendendo `tests/test_f1_chat_agent.py`.
 
+### 3D — Limpeza de Fala como Ferramenta da Sequência Fantasma (`⏳ Fase 0: pesquisa + perguntas`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** Um assistente que marca com lápis na transcrição cada "é…", "né", palavra repetida e pausa longa — e deixa a tesoura na sua mão. As propostas aparecem na mesa clone (`3B`) e você aceita ou recusa uma a uma.
+- ⚙️ **Debaixo do Capô:** Ferramenta em `src/tools/` lendo os tempos por palavra de `transcript`/`dialogue_word` e reaproveitando a detecção de silêncio da `Frente F`. **Respeita a regra da casa:** hoje nenhuma cadeia de áudio corta silêncio ou hesitação sozinha (`silence_cutter`/`filler_cutter` travados em `audio_cloud.py`), porque cortar o arquivo de áudio tira a fala do sincronismo e apaga respiros com sentido. O `3D` não é passo de áudio: só propõe cortes de edição.
+- ⚠️ **Fase 0 obrigatória:** pesquisar Descript, Text-Based Editing do Premiere, Auto-Editor e as hesitações do português, e perguntar limiares, respiro mínimo e se vale para o entrevistador — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §6.
+
 ---
 
-## 7. Estágio 4 — Cor Técnica, Legendas, Transcrição Parakeet & Prova Final
+## 7. Estágio 4 — Cor Técnica, Legendas, Transcrição Parakeet, Prova Final & Entrega
 
 ### 4A — Cor Técnica Unificada (`Frente G G0–G2c` + `OCIO §0.3/§1.2`, `⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** Garantir que arquivos gravados em HDR no celular ou câmeras profissionais não saiam "lavados" ou estourados no proxy e no master, e impedir que fotos `.CR2` (1.092 no acervo) tenham o brilho esticado automaticamente à força.
@@ -412,9 +418,19 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** Um inspetor automático que assiste ao MP4 acabado antes de dizer "Pronto!": confere se tem exatamente o número certo de quadros, a duração exata, o volume LUFS combinado e (opcionalmente) se as falas estão audíveis — além de um modo turbo (*Smart Cut*) que só recodifica as beiradas do corte quando não há efeitos nem cor.
 - ⚙️ **Debaixo do Capô:** Pós-validador `proofcut` acoplado ao fluxo de Video Receipts (`1C`), e módulo `smart_cut` restrito estritamente a trechos sem efeitos/velocidade/cor (re-encode apenas nos limites do GOP).
 
+### 4E — Central de Exportação: Aba Própria + Fila sem Travar a Edição (`⏳ Fase 0: pesquisa + perguntas`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** Trocar o balcão improvisado de cada laboratório por uma expedição única. Você clica com o botão direito no intervalo IN/OUT, escolhe **"Adicionar à fila de exportação"** e continua montando; vídeo, `.otio`/`.xml`/`.edl`, legendas, projeto e catálogo saem todos pela mesma aba **Exportar**, sem janela cobrindo a timeline.
+- ⚙️ **Debaixo do Capô:** Hoje cada formato abre um modal diferente (`exportVideo.js` e o modal de timeline), o servidor **recusa com `409` um segundo render da mesma timeline** (`narrative.py`) e o gerenciador de tarefas (`src/core/tasks.py`) não guarda fila ao reiniciar. O `4E` cria a fila de trabalhos em segundo plano (reordenar, pausar, retomar), recebe a rota de legendas do `4B` e o `proofcut` do `4D` como etapa final, e acrescenta o item no menu da régua (`timelineInteraction.js`).
+- ⚠️ **Fase 0 obrigatória:** pesquisar Media Encoder, Render Queue do Resolve, Compressor e HandBrake, e fazer as **11 perguntas** (aba no dock ou espaço inteiro, jobs simultâneos, congelar a sequência ao entrar na fila, presets próprios, notificação, visual) — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §2.
+
+### 4F — Roteiro de Papel entre Entrevistas (*Paper Edit*) (`⏳ Fase 0: pesquisa + perguntas`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** A mesa de papel do documentarista — recortar falas de **várias** entrevistas, colar na ordem da história e só então levar tudo para a ilha. Você busca falas em todas as transcrições do projeto, arrasta para um documento, reordena e manda de uma vez para uma sequência nova.
+- ⚙️ **Debaixo do Capô:** Para **uma** entrevista isso já existe: botão "Inserir fala na Timeline" e seleção de palavras com painel flutuante (`panels.js`, `TIMELINE_STATE.insertSpeechCut`). O `4F` espera o `4C` decidir onde a transcrição mora (`transcript` × `dialogue_*`) e usa as abas do `2D`. Guardar o roteiro como tipo de sequência exigiria Gate `H3` (`timeline.kind` só aceita `'sequence'` e `'ai_clone'`). É o caminho de ida do preset **Roteiro Pós-Montagem** do Índice (`3B-idx`), que faz a volta.
+- ⚠️ **Fase 0 obrigatória:** pesquisar Forscene/Blackbird, ScriptSync, Text-Based Editing do Premiere, Descript, Reduct e Trint — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §4.
+
 ---
 
-## 8. Estágio 5 — Busca Híbrida, OCR Local, Conhecimento do Acervo & Visualizações
+## 8. Estágio 5 — Busca Híbrida, OCR Local, Conhecimento do Acervo, Visualizações & Catálogo
 
 ### 5A — Saneamento de Busca, Prompts & Busca por Objetos (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** Corrigir buscas que cortavam após 100 resultados ou só achavam nomes exatos de pessoa se você digitasse a frase inteira igual; cortar automaticamente barras pretas antes da IA analisar o quadro (*VideoSeek*) para o enquadramento não enganar a busca visual; e ativar botões/chips de filtro rápido e busca por objetos sem depender de API paga.
@@ -438,6 +454,16 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes, melhorar a busca de texto com `EmbeddingGemma 2 int8` e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
 - ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real, testar `jinqiu193/trace` (`EmbeddingGemma 2 int8 ONNX`) e corrigir a documentação enganosa anterior.
 - 🔎 **Gancho no Índice (Onda V / `5E-idx`):** libera sub-visão **Pessoas no Corte & Tempo de Tela**, badge **`ROSTO SEM NOME`** e preset **`Planilha de Elenco e Direitos de Imagem (.csv)`**.
+
+### 5F — Campos de Catálogo Personalizados, estilo CatDV (`⏳ Fase 0: pesquisa + perguntas`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** A ficha de catalogação que o arquivista desenha do jeito do acervo dele. Você cria campos como **"Autorização de imagem assinada?"** (sim/não), **"Local"** (lista), **"Direitos"** (próprio / arquivo de terceiro / licenciado até uma data) e **"Usar no corte?"** (estrelas), preenche em lote e filtra a busca por eles — para o clipe inteiro ou só para um trecho.
+- ⚙️ **Debaixo do Capô:** Hoje `video` e `photo` só têm campos fixos (título, descrição, resumo, tags, categoria). O `5F` cria tabelas de definição e de valores num **Gate `H3` na `main`** (`SCHEMA_VERSION = 3`), de preferência o mesmo que criar as tabelas do OCR (`5B`) e dos capítulos (`5C`); `sync.py` passa a levá-las; filtros em `searchParser.js` e tools MCP de leitura/escrita. Os campos de direitos alimentam o *Clearance* do `5E-idx`.
+- ⚠️ **Fase 0 obrigatória:** pesquisar CatDV, iconik, Frame.io e metadados XMP do Premiere/Resolve, e perguntar se os campos valem por projeto ou como modelos, quais tipos, por clipe ou por trecho e se a IA pode sugerir valores — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §3.
+
+### 5G — Catálogo Exportável CSV + PBCore (`⏳ Fase 0: pesquisa + perguntas`)
+- 🎬 **Na Sala de Corte:** **Metáfora:** Imprimir a ficha do acervo num formulário oficial que qualquer cinemateca ou arquivo sabe ler, sem precisar do Talho instalado. Entregar o acervo decupado a um cliente, ao CriaLab/UEG ou a uma instituição em planilha ou em PBCore, direto da aba Exportar (`4E`).
+- ⚙️ **Debaixo do Capô:** PBCore é o padrão de catalogação audiovisual criado pela TV pública dos EUA, em camadas: projeto → *Collection*; título, descrição, assuntos e direitos → *Asset*; dados técnicos do arquivo → *Instantiation*; temas e trechos → *Part*. É **formato de troca, não de armazenamento**: um mapeador de saída em `src/export/`, validado contra o XSD oficial, **sem tabelas `pbcore_*` no banco**. Mesmo mapeamento serve ao CSV.
+- ⚠️ **Fase 0 obrigatória:** conferir o XSD oficial e o que instituições brasileiras pedem (se ninguém pedir PBCore, o CSV vem primeiro), e perguntar para quem é a primeira entrega real — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §5.
 
 ---
 
@@ -497,6 +523,9 @@ Nenhuma decisão abaixo trava o trabalho imediato; cada uma ganhou um protótipo
 | **FFV1 / Null Test (`1C`, `2B`)** | FFV1 é um formato de vídeo sem nenhuma perda (como guardar negativo perfeito). *Null test* é inverter a fase do áudio do Player contra o áudio do FFmpeg: se sobrar silêncio absoluto, a matemática dos dois é 100% idêntica. |
 | **Video Receipts & `proofcut` (`1C`, `4D`)** | O recibo técnico do vídeo exportado (quantos quadros, qual duração, qual volume LUFS) e a conferência automática pós-render provando que nada saiu cortado ou fora de sincronia. |
 | **GOP / Smart Cut (`4D`, `7C`)** | Um vídeo comprimido agrupa quadros em blocos chamados GOP. *Smart Cut* só recodifica os blocos da beirada onde você fez o corte e copia o miolo intacto (muito mais rápido e sem perda). |
+| **Fase 0 (`3D`, `4E`, `4F`, `5F`, `5G`)** | Antes de programar, quem pega o bloco pesquisa como os programas de referência resolvem o problema e faz a você uma rodada de perguntas com opções e recomendação. Só depois das respostas registradas começa o código. |
+| **PBCore (`5G`)** | Uma ficha de catálogo padrão para acervo audiovisual, em XML, com campos de nome fixo e documentado. Serve para entregar o acervo a outro sistema ou instituição sem depender do Talho. |
+| **Paper Edit / Roteiro de Papel (`4F`)** | Montar a história primeiro no texto: juntar falas transcritas de várias entrevistas, reordenar no papel e só então mandar para a timeline. |
 | **LUFS** | Medida de volume percebido pelo ouvido humano (diferente do pico digital simples), usada para TV, cinema e streaming não ficarem nem baixos demais nem estourados. |
 | **BT.709 / OCIO / LUT `.cube`** | BT.709 é o padrão de cores de vídeo HD; OCIO é o sistema de gerenciamento de cor de cinema; LUT `.cube` é uma tabela pronta de conversão de cores/visual. |
 | **Forced Alignment (`fa-models`)** | Pegar uma transcrição que você já tem e encaixar o milissegundo exato de entrada e saída de cada palavra falada no áudio. |
