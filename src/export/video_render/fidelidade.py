@@ -17,6 +17,7 @@ nenhuma -- o editor pediu para sair, e sai.
 """
 from typing import Any, Dict, List, Optional
 
+from . import automacao
 from .comando import (
     config_render,
     parametros_saida,
@@ -34,29 +35,28 @@ TIPOS_EFEITO_CONHECIDOS = frozenset(
 # Kinds de pista que o motor conhece (P1/P2/P3 do modelo.py).
 KINDS_PISTA_CONHECIDOS = frozenset({"video", "audio", "ai", "text"})
 
+# Chave de liberacao gradual (DA9 do plano Frente A):
+# False = `auto` mantem a reserva FFmpeg ate que o usuario aprove as medicoes
+# reais no Windows; `render.audio_cadeia=navegador` forca o uso da pagina.
+AUDIO_NAVEGADOR_PARIDADE_MEDIDA = False
+
 # ---------------------------------------------------------------------------
-# TEXTOS EM PONTO UNICO. O pacote B esta medindo as divergencias reais de
-# audio; quando o numero chegar, atualize AQUI e so aqui.
+# TEXTOS EM PONTO UNICO (medidos em A_audio_paridade.md e scripts/medir_paridade_audio.py).
 # ---------------------------------------------------------------------------
 
-# Medido em 24/08/2026 (senoide de fundo de escala, varredura de -36 a 0 dBFS,
-# limiar -18 dB, razao 4:1, curva estatica conferida contra o ffmpeg real):
-# a maior diferenca de ganho entre as duas curvas e 2,06 dB, no limiar. Nos
-# extremos elas convergem (0,00 dB acima de -4 e abaixo de -32 dBFS). O que muda
-# nao e a compressao no pico, e ONDE ela comeca: 11 dB antes na tela.
 TEXTO_JOELHO_COMPRESSOR = (
-    "O compressor da tela (WebAudio) tem joelho de 30 dB; o do ffmpeg vai ate 8. "
-    "Medido: a diferenca maxima de ganho e de 2,1 dB, bem em cima do limiar, e "
-    "cai a zero nos extremos. Na pratica o arquivo comeca a comprimir mais tarde "
-    "e solta mais cedo: a compressao age de -22 a -14 dBFS, contra -33 a -3 na "
-    "tela. Em voz com dinamica larga isso soa como um pouco menos de 'cola'."
+    "Reserva FFmpeg ativa: o compressor WebAudio da tela tem joelho de 30 dB e "
+    "ganho automatico interno; o acompressor do FFmpeg vai ate knee=8. Medido: "
+    "em senoide o FFmpeg sai de 0,6 a 19,4 dB mais baixo que a tela conforme o "
+    "nivel (-30 a 0 dBFS), e em fala sintetica de 10,5 a 15,9 dB mais baixo. "
+    "Ative `render.audio_cadeia=navegador` para paridade bit-a-bit via WebAudio."
 )
 
 TEXTO_DETECTOR_GATE = (
-    "O gate ao vivo decide por bloco de 128 amostras (AudioWorklet); o agate do "
-    "ffmpeg decide por amostra. A diferenca tende a ser inaudivel, mas o plano "
-    "exige medicao (secao 12.2), nao suposicao. Enquanto nao medida, fica no "
-    "banner."
+    "Reserva FFmpeg ativa: o gate da tela decide por bloco de 128 amostras "
+    "(AudioWorklet); o agate do FFmpeg decide por amostra (diferenca medida nas "
+    "transicoes: pico -16,5 dBFS e RMS -61,2 dBFS; em pausa o worklet decai a "
+    "~-73 dBFS enquanto o agate vai a -inf)."
 )
 
 # O aviso do gate segue o plano (secao 3.6: "duas divergencias conhecidas vao
@@ -94,7 +94,39 @@ def _faixa_efetiva(seq, pedido):
                         seq.duracao_s())
 
 
-def relatorio(seq, pedido, relatorio_midia) -> Dict[str, Any]:
+def _ducking_desatualizado(clipe, seq) -> bool:
+    meta = (getattr(clipe, "faixas_meta", None) or {}).get("volume")
+    if not isinstance(meta, dict) or meta.get("origem") != "ducking":
+        return False
+    por_id = {str(c.id).split("__", 1)[0]: c for c in getattr(seq, "clipes", [])}
+    snapshots = meta.get("fontes_snapshot")
+    if isinstance(snapshots, list) and snapshots:
+        for snap in snapshots:
+            if not isinstance(snap, dict):
+                continue
+            cid = str(snap.get("id") or "")
+            atual = por_id.get(cid.split("__", 1)[0])
+            if atual is None or getattr(atual, "reverso", False):
+                return True
+            if abs(float(atual.inicio_s) - float(snap.get("timeline_start_s", atual.inicio_s))) > 0.05:
+                return True
+            if abs(float(atual.in_s) - float(snap.get("in_s", atual.in_s))) > 0.05:
+                return True
+            if abs(float(atual.out_s) - float(snap.get("out_s", atual.out_s))) > 0.05:
+                return True
+            if abs(float(atual.velocidade) - float(snap.get("speed", atual.velocidade))) > 1e-4:
+                return True
+        return False
+    fontes = meta.get("fontes")
+    if isinstance(fontes, list) and fontes:
+        for fid in fontes:
+            atual = por_id.get(str(fid).split("__", 1)[0])
+            if atual is None or getattr(atual, "reverso", False):
+                return True
+    return False
+
+
+def relatorio(seq, pedido, relatorio_midia, *, audio_navegador: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Monta o relatorio completo do preflight.
 
     Devolve:
@@ -176,18 +208,120 @@ def relatorio(seq, pedido, relatorio_midia) -> Dict[str, Any]:
         if gate_db is not None and gate_db > -90.0:
             clipes_gate.append(clipe.id)
 
-    if clipes_comp:
-        avisos.append(_aviso(
-            "warn", "JOELHO_COMPRESSOR_LIMITADO",
-            "Compressor com knee diferente do navegador",
-            TEXTO_JOELHO_COMPRESSOR,
-            sorted(set(clipes_comp))))
-    if EXIBIR_AVISO_GATE and clipes_gate:
-        avisos.append(_aviso(
-            "warn", "DETECTOR_GATE_DIVERGENTE",
-            "Gate com detector diferente do navegador",
-            TEXTO_DETECTOR_GATE,
-            sorted(set(clipes_gate))))
+    clipes_dinamica = sorted(set(clipes_comp) | set(clipes_gate))
+    if clipes_dinamica:
+        modo_audio = str(cfg.get("render.audio_cadeia") or "auto").strip().lower()
+        quer_navegador = (
+            (modo_audio == "navegador")
+            or (modo_audio == "auto" and AUDIO_NAVEGADOR_PARIDADE_MEDIDA)
+        )
+        usar_reserva = True
+        if quer_navegador:
+            if audio_navegador is not None:
+                diag_audio = dict(audio_navegador)
+            else:
+                from src.navegador import diagnostico_barato
+                diag_audio = diagnostico_barato()
+            if diag_audio.get("ok"):
+                usar_reserva = False
+                avisos.append(_aviso(
+                    "info", "AUDIO_CADEIA_NAVEGADOR",
+                    "Dinamica de audio sera processada pelo grafo WebAudio do player",
+                    f"{len(clipes_dinamica)} clipe(s) com gate/compressor usarao "
+                    "OfflineAudioContext via navegador headless (paridade com a tela).",
+                    clipes_dinamica))
+            else:
+                avisos.append(_aviso(
+                    "warn", "AUDIO_CADEIA_SEM_NAVEGADOR",
+                    "Navegador indisponivel; dinamica de audio saira pela reserva FFmpeg",
+                    str(diag_audio.get("motivo") or "Navegador headless indisponivel neste ambiente."),
+                    clipes_dinamica))
+        elif modo_audio == "ffmpeg":
+            avisos.append(_aviso(
+                "info", "AUDIO_CADEIA_RESERVA_FFMPEG",
+                "Cadeia de audio configurada no modo FFmpeg",
+                "render.audio_cadeia='ffmpeg': gate e compressor usam os filtros "
+                "reserva do FFmpeg com as divergencias medidas abaixo.",
+                clipes_dinamica))
+
+        if usar_reserva:
+            if clipes_comp:
+                avisos.append(_aviso(
+                    "warn", "JOELHO_COMPRESSOR_LIMITADO",
+                    "Compressor com knee diferente do navegador",
+                    TEXTO_JOELHO_COMPRESSOR,
+                    sorted(set(clipes_comp))))
+            if EXIBIR_AVISO_GATE and clipes_gate:
+                avisos.append(_aviso(
+                    "warn", "DETECTOR_GATE_DIVERGENTE",
+                    "Gate com detector diferente do navegador",
+                    TEXTO_DETECTOR_GATE,
+                    sorted(set(clipes_gate))))
+
+    # Automacao de volume / ducking / nivelador (Frente F §4.6)
+    if pedido.escopo.categoria_ligada("audio_fx"):
+        clipes_acima_0db: List[str] = []
+        clipes_reduzidos: List[str] = []
+        clipes_nivelador: List[str] = []
+        clipes_duck_aprox: List[str] = []
+        clipes_duck_desat: List[str] = []
+
+        for clipe in em_cena:
+            faixas_brutas = getattr(clipe, "faixas_brutas", None) or {}
+            for pts_brutos in faixas_brutas.values():
+                tempos_distintos = set()
+                for pt in pts_brutos:
+                    if not isinstance(pt, dict):
+                        continue
+                    v_pt = _numero(pt.get("value"))
+                    if v_pt is not None and v_pt > 1.0 + 1e-12:
+                        clipes_acima_0db.append(clipe.id)
+                    t_raw = pt.get("time_offset_s") if pt.get("time_offset_s") is not None else pt.get("time")
+                    t_pt = _numero(t_raw)
+                    if t_pt is not None and v_pt is not None:
+                        tempos_distintos.add(round(max(0.0, t_pt), 9))
+                if len(tempos_distintos) > automacao.MAX_PONTOS_FAIXA:
+                    clipes_reduzidos.append(clipe.id)
+            faixas = getattr(clipe, "faixas", None) or {}
+            if faixas.get("volume_nivelador"):
+                clipes_nivelador.append(clipe.id)
+            meta_vol = (getattr(clipe, "faixas_meta", None) or {}).get("volume")
+            if isinstance(meta_vol, dict) and meta_vol.get("origem") == "ducking":
+                if meta_vol.get("aproximado"):
+                    clipes_duck_aprox.append(clipe.id)
+                if _ducking_desatualizado(clipe, seq):
+                    clipes_duck_desat.append(clipe.id)
+
+        if clipes_acima_0db:
+            avisos.append(_aviso(
+                "warn", "AUTOMACAO_VOLUME_ACIMA_DE_0DB",
+                "Pontos de automacao acima de 0 dB serao limitados a 1,0",
+                "Na tela e no arquivo atual o teto de volume da faixa e 0 dB (1,0).",
+                sorted(set(clipes_acima_0db))))
+        if clipes_reduzidos:
+            avisos.append(_aviso(
+                "info", "AUTOMACAO_PONTOS_REDUZIDOS",
+                "Faixa de automacao simplificada para <= 256 pontos",
+                "Faixas acima de 256 pontos sao simplificadas em dB mantendo o contorno.",
+                sorted(set(clipes_reduzidos))))
+        if clipes_duck_aprox:
+            avisos.append(_aviso(
+                "warn", "DUCKING_SEM_TRANSCRICAO",
+                "Ducking gerado por deteccao de silencio (sem transcricao)",
+                "Nao havia transcricao para a voz; o ducking usou silencedetect aproximado.",
+                sorted(set(clipes_duck_aprox))))
+        if clipes_duck_desat:
+            avisos.append(_aviso(
+                "warn", "DUCKING_DESATUALIZADO",
+                "Ducking pode estar desatualizado em relacao a voz",
+                "Um ou mais clipes de voz usados neste ducking foram movidos, aparados ou removidos.",
+                sorted(set(clipes_duck_desat))))
+        if clipes_nivelador:
+            avisos.append(_aviso(
+                "info", "NIVELADOR_NAO_E_LUFS",
+                "Nivelador por RMS em janelas (nao e normalizacao LUFS)",
+                "A faixa volume_nivelador iguala frases por RMS simples (-12..0 dB), nao por EBU R128/LUFS.",
+                sorted(set(clipes_nivelador))))
 
     # Pista com kind desconhecido (ex.: "text" do plano futuro): seus clipes
     # seriam simplesmente ignorados pelo grafo. Avisar, nunca engolir.

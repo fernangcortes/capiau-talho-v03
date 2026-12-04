@@ -39,6 +39,8 @@ REGRAS DE PARIDADE que este modulo cristaliza (todas medidas no player em
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import automacao
+
 FPS_PADRAO = 24.0
 LARGURA_PADRAO = 1920
 ALTURA_PADRAO = 1080
@@ -141,6 +143,9 @@ class Clipe:
     hard_boundaries: bool = False
     duracao_midia_s: Optional[float] = None
     duracao_timeline_s: Optional[float] = None
+    faixas: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    faixas_brutas: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    faixas_meta: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def duracao_s(self) -> float:
@@ -474,6 +479,20 @@ def _clipe(c, indice: int, fps: float = FPS_PADRAO) -> Optional[Clipe]:
         dur_mid = _float_positivo(c.get("source_duration_frames"), 0.0) / (fps if fps else FPS_PADRAO)
     duracao_midia_s = _float_positivo(dur_mid, 0.0) if dur_mid is not None else None
 
+    faixas: Dict[str, List[Dict[str, Any]]] = {}
+    faixas_brutas: Dict[str, List[Dict[str, Any]]] = {}
+    kf_raw = c.get("keyframes")
+    if isinstance(kf_raw, dict):
+        for chave_fx in ("volume", "volume_nivelador"):
+            lista_fx = kf_raw.get(chave_fx)
+            if isinstance(lista_fx, list) and lista_fx:
+                faixas_brutas[chave_fx] = [dict(p) for p in lista_fx if isinstance(p, dict)]
+                norm_fx = automacao.normalizar(lista_fx)
+                if norm_fx:
+                    faixas[chave_fx] = norm_fx
+    km_raw = c.get("keyframes_meta")
+    faixas_meta = dict(km_raw) if isinstance(km_raw, dict) else {}
+
     return Clipe(
         bruto=dict(c) if tipo == "text" else None,
         congelado=congelado, congelar_em_s=congelar_em_s,
@@ -498,6 +517,9 @@ def _clipe(c, indice: int, fps: float = FPS_PADRAO) -> Optional[Clipe]:
         blend_mode=blend_mode,
         hard_boundaries=hard_boundaries,
         duracao_midia_s=duracao_midia_s,
+        faixas=faixas,
+        faixas_brutas=faixas_brutas,
+        faixas_meta=faixas_meta,
     )
 
 
@@ -545,6 +567,25 @@ def resolver_sobreposicoes(clipes: List[Clipe]) -> List[Clipe]:
                 ss, t = clipe.in_s, fim - ini   # congelado: in/out so medem a duracao
             else:
                 ss, t = clipe.trecho_fonte(ini - clipe.inicio_s, fim - ini)
+
+            delta_head = ini - clipe.inicio_s
+            if delta_head > 1e-9 and clipe.faixas:
+                rec_faixas = {
+                    k: automacao.deslocar(v, -delta_head)
+                    for k, v in clipe.faixas.items()
+                    if v
+                }
+                rec_faixas = {k: v for k, v in rec_faixas.items() if v}
+                rec_faixas_brutas = {
+                    k: automacao.deslocar(v, -delta_head, maximo=1e9, max_pontos=10_000_000)
+                    for k, v in clipe.faixas_brutas.items()
+                    if v
+                }
+                rec_faixas_brutas = {k: v for k, v in rec_faixas_brutas.items() if v}
+            else:
+                rec_faixas = {k: [dict(p) for p in v] for k, v in clipe.faixas.items()}
+                rec_faixas_brutas = {k: [dict(p) for p in v] for k, v in clipe.faixas_brutas.items()}
+
             recorte = Clipe(
                 id=clipe.id if (ini == clipe.inicio_s and fim == clipe.fim_s)
                    else f"{clipe.id}__{_ms(ini)}",
@@ -564,6 +605,9 @@ def resolver_sobreposicoes(clipes: List[Clipe]) -> List[Clipe]:
                 hard_boundaries=clipe.hard_boundaries,
                 duracao_midia_s=clipe.duracao_midia_s,
                 duracao_timeline_s=clipe.duracao_timeline_s,
+                faixas=rec_faixas,
+                faixas_brutas=rec_faixas_brutas,
+                faixas_meta=dict(clipe.faixas_meta),
             )
             resultado.append(recorte)
             donos.append((ini, fim))

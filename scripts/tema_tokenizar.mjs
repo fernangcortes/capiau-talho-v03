@@ -17,7 +17,7 @@ export const TEMA_ARQUIVOS_EXCLUIDOS = new Set([
     "playerTextOverlay.js", "textPresets.js", "titlesTab.js", "keyframeEngine.js", "textAIEngine.js",
     "fontManager.js", "exportVideo.js",
     // canvas: tokenizado à mão via themeTokens.js
-    "timelineRenderer.js", "waveformManager.js", "audioGateWorklet.js", "audioCadeia.js",
+    "timelineRenderer.js", "waveformManager.js", "audioGateWorklet.js", "audioCadeia.js", "renderAudio.js",
 ]);
 
 export function temaArquivos() {

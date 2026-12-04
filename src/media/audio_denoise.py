@@ -192,19 +192,26 @@ def atenuacao_recomendada(noise_floor_db, limiares: Optional[Dict[str, float]] =
     return float(min(maximo, max(minimo, bruta)))
 
 
-def plano_de_processamento(diag: Dict[str, Any]) -> Dict[str, Any]:
+def plano_de_processamento(diag: Dict[str, Any], categoria: Optional[str] = None) -> Dict[str, Any]:
     """Decide como denoisar a partir do dict de analisar_intervalo (Etapa 1).
 
     Devolve atenacao em dB, se processa canais separados (correlacao < 0,95),
     estimativa de tempo pelos RTF medidos e qual motor serve para o quê
-    (dpdfnet entrega; gtcrn SO previa - sai em 16 kHz). Nada aqui processa
+    (dpdfnet entrega; gtcrn SO previa - sai em 16 kHz). Bloqueia auto-denoise
+    quando `categoria` pertence a CATEGORIAS_SEM_FALA. Nada aqui processa
     audio nem toca em arquivo: puro calculo, testavel hoje.
     """
+    from src.media.audio_classificador import CATEGORIAS_SEM_FALA
+
+    cat_norm = str(categoria).strip().lower() if categoria is not None else ""
+    bloqueado_categoria = cat_norm in CATEGORIAS_SEM_FALA
+
     plano: Dict[str, Any] = {
         "ok": bool(diag.get("ok")),
         "erro": diag.get("erro"),
         "processa": False,
-        "nivel": "nenhum",          # forte | leve_opcional | nenhum
+        "nivel": "nenhum",          # forte | leve_opcional | nenhum | bloqueado_categoria
+        "bloqueado_por_categoria": bloqueado_categoria,
         "atenuacao_db": None,
         "por_canal": False,
         "duas_fontes": False,
@@ -219,6 +226,15 @@ def plano_de_processamento(diag: Dict[str, Any]) -> Dict[str, Any]:
         "avisos": [],
     }
     if not plano["ok"]:
+        return plano
+
+    if bloqueado_categoria:
+        plano["nivel"] = "bloqueado_categoria"
+        plano["processa"] = False
+        plano["avisos"].append(
+            f"Auto-denoise bloqueado para categoria '{cat_norm}': "
+            "material sem fala preserva trilha e ambiencia."
+        )
         return plano
 
     piso = diag.get("noise_floor_db")
@@ -533,3 +549,146 @@ def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
           f"(RTF {resultado['tempo_decorrido_s'] / max(resultado['duracao_s'], 1e-9):.2f}) "
           f"-> {destino.name}")
     return resultado
+
+
+def _disponibilidade_deepfilternet3(raiz: Optional[Path] = None) -> Dict[str, Any]:
+    """Verifica disponibilidade local do deepfilternet3.onnx opcional sem baixar nada."""
+    base = Path(raiz if raiz is not None else _RAIZ_PROJETO)
+    modelo = base / "data" / "models" / "deepfilternet3.onnx"
+    disp_path = _display_path(modelo)
+    faltas: List[str] = []
+
+    ok_ort, motivo_ort = _checar_import("onnxruntime")
+    if not ok_ort:
+        faltas.append(f"onnxruntime nao instalado ({motivo_ort})")
+    for aux in ("numpy", "soundfile"):
+        ok_aux, _ = _checar_import(aux)
+        if not ok_aux:
+            faltas.append(f"{aux} nao instalado")
+
+    modelo_ok = modelo.is_file() and modelo.stat().st_size > 0
+    if not modelo_ok:
+        faltas.append(f"modelo ausente em {disp_path}")
+
+    return {
+        "ok": not faltas,
+        "modelo": modelo_ok,
+        "caminho_modelo": disp_path,
+        "motivo": "; ".join(faltas) if faltas else None,
+    }
+
+
+def benchmark_motores_denoise(
+    caminho_wav,
+    motores: Tuple[str, ...] = ("dpdfnet", "gtcrn", "deepfilternet3"),
+    raiz: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Benchmark local e nao-destrutivo dos motores de denoise disponiveis.
+
+    Checa disponibilidade local (incluindo deepfilternet3.onnx opcional) sem
+    baixar nenhum modelo. Quando ausente, devolve `disponivel: False` limpo.
+    """
+    src = Path(caminho_wav)
+    resultados: Dict[str, Dict[str, Any]] = {}
+
+    for motor in motores:
+        if motor in _MOTORES:
+            disp = motor_disponivel(motor, raiz=raiz)
+            saida_hz = SAIDA_HZ_MOTORES.get(motor)
+        elif motor == "deepfilternet3":
+            disp = _disponibilidade_deepfilternet3(raiz=raiz)
+            saida_hz = 48000
+        else:
+            resultados[motor] = {
+                "motor": motor,
+                "disponivel": False,
+                "motivo": f"motor desconhecido: {motor}",
+                "caminho_modelo": "",
+                "saida_hz": None,
+                "tempo_s": None,
+                "rtf": None,
+                "duracao_s": None,
+            }
+            continue
+
+        if not disp["ok"]:
+            resultados[motor] = {
+                "motor": motor,
+                "disponivel": False,
+                "motivo": disp["motivo"],
+                "caminho_modelo": disp["caminho_modelo"],
+                "saida_hz": saida_hz,
+                "tempo_s": None,
+                "rtf": None,
+                "duracao_s": None,
+            }
+            continue
+
+        if not src.is_file():
+            resultados[motor] = {
+                "motor": motor,
+                "disponivel": False,
+                "motivo": f"WAV de benchmark nao encontrado: {src}",
+                "caminho_modelo": disp["caminho_modelo"],
+                "saida_hz": saida_hz,
+                "tempo_s": None,
+                "rtf": None,
+                "duracao_s": None,
+            }
+            continue
+
+        if motor == "deepfilternet3":
+            resultados[motor] = {
+                "motor": motor,
+                "disponivel": True,
+                "motivo": None,
+                "caminho_modelo": disp["caminho_modelo"],
+                "saida_hz": saida_hz,
+                "tempo_s": None,
+                "rtf": None,
+                "duracao_s": None,
+            }
+            continue
+
+        fd_out, tmp_nome = tempfile.mkstemp(prefix=f".bench_{motor}_", suffix=".wav",
+                                            dir=str(src.parent))
+        os.close(fd_out)
+        tmp_out = Path(tmp_nome)
+        try:
+            res = denoisar(src, tmp_out, 12.0, motor=motor)
+            if res.get("ok"):
+                dur_s = float(res.get("duracao_s") or 0.0)
+                t_s = float(res.get("tempo_decorrido_s") or 0.0)
+                rtf = round(t_s / dur_s, 3) if dur_s > 0 else None
+                resultados[motor] = {
+                    "motor": motor,
+                    "disponivel": True,
+                    "motivo": None,
+                    "caminho_modelo": disp["caminho_modelo"],
+                    "saida_hz": res.get("saida_hz", saida_hz),
+                    "tempo_s": t_s,
+                    "rtf": rtf,
+                    "duracao_s": dur_s,
+                }
+            else:
+                resultados[motor] = {
+                    "motor": motor,
+                    "disponivel": False,
+                    "motivo": res.get("erro"),
+                    "caminho_modelo": disp["caminho_modelo"],
+                    "saida_hz": saida_hz,
+                    "tempo_s": None,
+                    "rtf": None,
+                    "duracao_s": None,
+                }
+        finally:
+            try:
+                tmp_out.unlink()
+            except FileNotFoundError:
+                pass
+
+    return {
+        "ok": True,
+        "caminho_wav": str(src),
+        "motores": resultados,
+    }

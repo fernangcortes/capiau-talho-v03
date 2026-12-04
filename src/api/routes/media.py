@@ -1978,7 +1978,8 @@ def get_video_audio_analysis(
                 "cached": True, "fonte": fonte_cache,
                 "diag": _json_seguro_para_resposta(diag_cache),
                 "avaliacao": _json_seguro_para_resposta(
-                    avaliar(diag_cache, _limiares_audio(video.get("project_id")))),
+                    avaliar(diag_cache, _limiares_audio(video.get("project_id")),
+                            categoria=video.get("category"))),
             }
 
     # Origem: original primeiro; proxy local quando o bruto esta inacessivel.
@@ -2022,7 +2023,8 @@ def get_video_audio_analysis(
         "cached": False, "fonte": fonte,
         "diag": _json_seguro_para_resposta(diag_resposta),
         "avaliacao": _json_seguro_para_resposta(
-            avaliar(diag, _limiares_audio(video.get("project_id")))),
+            avaliar(diag, _limiares_audio(video.get("project_id")),
+                    categoria=video.get("category"))),
     }
 
 
@@ -2374,6 +2376,8 @@ class AudioRenderRequest(BaseModel):
     previa: bool = Field(False, description="true: renderiza só 15 s a partir de 'in'. "
                                             "Síncrona com cadeia sem IA; com o passo de IA "
                                             "(denoise_ia) vai para a fila do worker e devolve pending.")
+    forcar_denoise: bool = Field(False, description="true: permite aplicar denoise mesmo em "
+                                                    "categorias sem fala (trilha, ambiente, efeito, room_tone).")
 
 
 def _render_previa_sincrona(conn: sqlite3.Connection, audio_chain_mod, video_id: int,
@@ -2594,6 +2598,23 @@ def render_audio_video(video_id: int, payload: AudioRenderRequest,
         cadeia = _resolver_cadeia(audio_chain_mod, payload)
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err))
+
+    from src.media.audio_classificador import CATEGORIAS_SEM_FALA
+    categoria_video = (video.get("category") or "").strip().lower()
+    passos_denoise = {"denoise_ia", "afftdn", "anlmdn"}
+    tem_denoise = any(
+        str(p).split(":", 1)[0].strip().lower() in passos_denoise
+        for p in cadeia
+    )
+    if categoria_video in CATEGORIAS_SEM_FALA and tem_denoise and not payload.forcar_denoise:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Denoise bloqueado automaticamente para a categoria '{categoria_video}' "
+                f"(material sem fala: {', '.join(CATEGORIAS_SEM_FALA)}). "
+                "Passe 'forcar_denoise=true' para aplicar manualmente mesmo assim."
+            ),
+        )
 
     if engine == ENGINE_AUPHONIC:
         # Namespace de cache proprio para a nuvem, na mesma disciplina dos

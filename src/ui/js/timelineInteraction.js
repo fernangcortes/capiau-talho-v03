@@ -43,6 +43,8 @@ import { FONT_MODAL } from "./fontCatalogModal.js";
 import { CURATED_FONTS, ensureFontLoaded } from "./fontManager.js";
 import { pesoTitulo, estiloTitulo } from "./tituloRender.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
+import { amostrar, normalizar } from "./automacaoFaixa.js";
+import { criarControladorFaixaTimeline, duckingEstaDesatualizado, resumoFontesDucking } from "./timelineFaixa.js";
 
 // Velocidades de render MEDIDAS nesta máquina (NÃO estimadas):
 //   - cadeia ffmpeg .... 31 a 44x tempo real (22 min de áudio → ~43 s de render)
@@ -202,6 +204,14 @@ export class CapiauTimelineInteraction {
 
         // Modo de edição simultânea / sincronizada de ajustes de todos os cortes da mesma mídia
         this.syncMediaCutsMode = false;
+
+        this._fetchAudioAutoDuble = null;
+        this.dragStartKeyframes = undefined;
+        this.dragPartnerStartKeyframes = undefined;
+        this.faixaControlador = this._criarFaixaControlador();
+        if (this.renderer && this.faixaControlador) {
+            this.renderer.faixaInteracaoEstado = this.faixaControlador.estado;
+        }
         
         // Posição do mouse
         this.mouseX = 0;
@@ -1913,6 +1923,20 @@ export class CapiauTimelineInteraction {
 
                     const targetClip = trimHit ? trimHit.clip : clip;
 
+                    if (!trimHit && e.button === 0 && this.faixaControlador) {
+                        const faixaRes = this.faixaControlador.onMouseDown(e, { clip, x, y });
+                        if (faixaRes && faixaRes.handled) {
+                            TIMELINE_STATE.selectClip(clip.id, false);
+                            TIMELINE_STATE.selectedTrack = track;
+                            TIMELINE_STATE.clearSelectedGap();
+                            this.dragState = faixaRes.dragState;
+                            this.draggedClipId = clip.id;
+                            this.refreshClipInspector();
+                            if (this.renderer) this.renderer.requestRedraw();
+                            return;
+                        }
+                    }
+
                     if (!e.shiftKey) {
                         TIMELINE_STATE.selectClip(targetClip.id, false);
                     }
@@ -1935,6 +1959,7 @@ export class CapiauTimelineInteraction {
                         this.dragStartClipFrame = targetClip.timelineStartFrame;
                         this.dragStartInFrame = targetClip.inFrame;
                         this.dragStartOutFrame = targetClip.outFrame;
+                        this.dragStartKeyframes = targetClip.keyframes ? JSON.parse(JSON.stringify(targetClip.keyframes)) : null;
                         this.dragTrimLinked = !e.altKey && !!partner;
                         this.dragTrimIsUnited = trimHit ? trimHit.isUnited : false;
 
@@ -1943,11 +1968,13 @@ export class CapiauTimelineInteraction {
                             this.dragPartnerStartClipFrame = partner.timelineStartFrame;
                             this.dragPartnerStartInFrame = partner.inFrame;
                             this.dragPartnerStartOutFrame = partner.outFrame;
+                            this.dragPartnerStartKeyframes = partner.keyframes ? JSON.parse(JSON.stringify(partner.keyframes)) : null;
                         } else {
                             this.dragPartnerClipId = null;
                             this.dragPartnerStartClipFrame = null;
                             this.dragPartnerStartInFrame = null;
                             this.dragPartnerStartOutFrame = null;
+                            this.dragPartnerStartKeyframes = null;
                         }
 
                         this.dragState = trimEdge === "left" ? "trim-left" : "trim-right";
@@ -2434,16 +2461,27 @@ export class CapiauTimelineInteraction {
                     const absOffset = Math.abs(status.offset);
                     const qWord = absOffset === 1 ? "quadro" : "quadros";
                     this.canvas.setAttribute("data-tooltip", `Fora de sincronia: ${status.text} ${qWord} (${lateOrEarly} em relação ao ${partnerName}) • Clique ou use botão direito para ressincronizar`);
+                    if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) this.renderer.requestRedraw();
                 } else if (trimHit) {
                     this.canvas.style.cursor = this.getTrimCursor(trimHit.activeSide, trimHit.isUnited);
                     const curTip = typeof this.canvas.getAttribute === "function" ? this.canvas.getAttribute("data-tooltip") : null;
                     if (curTip && curTip.startsWith("Fora de sincronia:") && typeof this.canvas.removeAttribute === "function") this.canvas.removeAttribute("data-tooltip");
+                    if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) this.renderer.requestRedraw();
                 } else {
-                    this.canvas.style.cursor = "grab";
+                    const faixaHover = this.faixaControlador ? this.faixaControlador.onMouseMove(e, { clip: hit.data, x, y }) : null;
+                    if (faixaHover && faixaHover.hoverMudou && this.renderer) this.renderer.requestRedraw();
+                    if (faixaHover && faixaHover.hit) {
+                        this.canvas.style.cursor = faixaHover.hit.tipo === "ponto" ? "pointer" : "ns-resize";
+                    } else {
+                        this.canvas.style.cursor = "grab";
+                    }
                     const curTip = typeof this.canvas.getAttribute === "function" ? this.canvas.getAttribute("data-tooltip") : null;
                     if (curTip && curTip.startsWith("Fora de sincronia:") && typeof this.canvas.removeAttribute === "function") this.canvas.removeAttribute("data-tooltip");
                 }
             } else {
+                if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) {
+                    this.renderer.requestRedraw();
+                }
                 if (TIMELINE_STATE.hoveredFadeHandle !== null) {
                     TIMELINE_STATE.hoveredFadeHandle = null;
                     if (this.renderer) this.renderer.requestRedraw();
@@ -3133,6 +3171,10 @@ export class CapiauTimelineInteraction {
                 if (this.renderer) this.renderer.requestRedraw();
             }
         }
+        else if (this.dragState === "audio-vol-kf" && this.faixaControlador) {
+            if (this.canvas) this.canvas.style.cursor = "ns-resize";
+            this.faixaControlador.onMouseMove(e, { x, y, frame, track });
+        }
         else if (this.dragState === "transition-resize" && this.resizingTransition) {
             this.canvas.style.cursor = CURSOR_TRANSITION_RESIZE;
             const tr = this.resizingTransition;
@@ -3308,6 +3350,16 @@ export class CapiauTimelineInteraction {
             if (this.renderer) this.renderer.requestRedraw();
             return;
         }
+        if (this.dragState === "audio-vol-kf" && this.faixaControlador) {
+            this.faixaControlador.onMouseUp();
+            STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+            this.dragState = null;
+            this.draggedClipId = null;
+            this.refreshClipInspector();
+            if (this.canvas) this.canvas.style.cursor = "default";
+            if (this.renderer) this.renderer.requestRedraw();
+            return;
+        }
         if (this.dragState && this.dragState.startsWith("fade-")) {
             TIMELINE_HISTORY.commit();
             STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
@@ -3463,6 +3515,8 @@ export class CapiauTimelineInteraction {
         this.dragPartnerStartClipFrame = null;
         this.dragPartnerStartInFrame = null;
         this.dragPartnerStartOutFrame = null;
+        this.dragStartKeyframes = undefined;
+        this.dragPartnerStartKeyframes = undefined;
         this.dragOriginalCuts = null;
         if (this.canvas) {
             if (TIMELINE_STATE.activeTool === "marquee") {
@@ -5176,7 +5230,7 @@ export class CapiauTimelineInteraction {
      * Handler de clique duplo no canvas (abre edição de marcador ou pula para In/Out ao clicar na régua).
      */
     onDblClick(e) {
-        const { x, y, frame } = this.getCoordinates(e.clientX, e.clientY);
+        const { x, y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
         if (y < (this.renderer ? this.renderer.rulerHeight : 30)) {
             // Se der duplo clique na cabeça do playhead, não abre modal de marcador
             if (this.checkHitPlayheadHead(x, y)) {
@@ -5207,6 +5261,17 @@ export class CapiauTimelineInteraction {
         if (clipMarker) {
             this.openMarkerEditModal(clipMarker);
             this.hideMarkerTooltip();
+            return;
+        }
+
+        if (track && this.faixaControlador) {
+            const hit = this.findClipAt(frame, track, y);
+            if (hit && hit.type === "clip" && this.faixaControlador.onDoubleClick(e, { clip: hit.data, x, y })) {
+                STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+                this.refreshClipInspector();
+                if (this.renderer) this.renderer.requestRedraw();
+                e.preventDefault();
+            }
         }
     }
 
@@ -6822,6 +6887,235 @@ export class CapiauTimelineInteraction {
      * player no sync dele. Nunca lança: falha deixa o som no caminho normal até o
      * próximo sync do player (que reaplica sozinho).
      */
+    _criarFaixaControlador() {
+        if (typeof criarControladorFaixaTimeline !== "function") return null;
+        return criarControladorFaixaTimeline({
+            getCuts: () => STATE.activeTimelineCuts || [],
+            getFps: () => TIMELINE_STATE.fps || 24,
+            isTrackLocked: (trackId) => Boolean(TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(trackId)),
+            trackKindOf: (trackId) => TIMELINE_STATE.trackKindOf ? TIMELINE_STATE.trackKindOf(trackId) : "video",
+            getActiveTool: () => TIMELINE_STATE.activeTool || "select",
+            getSelectedClipId: () => TIMELINE_STATE.selectedClipId ?? null,
+            isSnapEnabled: () => Boolean(TIMELINE_STATE.snappingEnabled),
+            snapFrame: (rawFrame, tol, ignored) => this.snapFrame(rawFrame, tol, ignored),
+            setActiveSnapFrame: (f) => { if (this.renderer) this.renderer.activeSnapFrame = f; },
+            getClipGeom: (cut) => {
+                if (!cut || !this.renderer || typeof this.renderer.getLane !== "function") return null;
+                const lane = this.renderer.getLane(cut.track);
+                if (!lane) return null;
+                const zoom = TIMELINE_STATE.zoom || 1;
+                const scrollLeft = TIMELINE_STATE.scrollLeftFrame || 0;
+                const startX = ((cut.timelineStartFrame || 0) - scrollLeft) * zoom;
+                const width = ((cut.outFrame || 0) - (cut.inFrame || 0)) * zoom;
+                return { startX, clipY: lane.top, width, clipHeight: lane.height };
+            },
+            history: TIMELINE_HISTORY,
+            onUpdate: () => {
+                const pp = this._playerAudioAoVivo();
+                if (pp && typeof pp.syncAudioTracks === "function") {
+                    try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+                }
+                if (this.renderer) this.renderer.requestRedraw();
+            },
+        });
+    }
+
+    async _aplicarDuckingAudio(clipId, targetAudioId) {
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const alvo = cutsAtual.find(c => c.id === targetAudioId);
+        if (!alvo) return false;
+
+        const fps = TIMELINE_STATE.fps || 24;
+        const startFrame = alvo.timelineStartFrame !== undefined ? alvo.timelineStartFrame : Math.round((alvo.timeline_start || 0) * fps);
+        const durFrames = Math.max(1, (alvo.outFrame || 0) - (alvo.inFrame || 0));
+        const clipStartS = startFrame / fps;
+        const clipDurS = durFrames / fps;
+
+        const voiceClips = cutsAtual.filter(c =>
+            c && c.id !== alvo.id &&
+            c.track !== alvo.track &&
+            TIMELINE_STATE.trackKindOf(c.track) === "audio" &&
+            !c.disabled && !c.reverse
+        );
+        if (voiceClips.length === 0) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast("Nenhum clipe de voz em outra pista de áudio para gerar ducking.", "warning");
+            }
+            return false;
+        }
+
+        const buscar = this._fetchAudioAutoDuble || fetch;
+        let data = null;
+        try {
+            const resp = await buscar("/api/audio/ducking", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    alvo: {
+                        id: alvo.id,
+                        timeline_start: clipStartS,
+                        duracao_s: clipDurS,
+                    },
+                    alvo_inicio_s: clipStartS,
+                    alvo_duracao_s: clipDurS,
+                    vozes: voiceClips.map(vc => {
+                        const vStartF = vc.timelineStartFrame !== undefined ? vc.timelineStartFrame : Math.round((vc.timeline_start || 0) * fps);
+                        return {
+                            id: String(vc.id),
+                            video_id: Number(vc.parent_video_id || vc.video_id),
+                            timeline_start: vStartF / fps,
+                            in_s: vc.in !== undefined ? vc.in : ((vc.inFrame || 0) / fps),
+                            out_s: vc.out !== undefined ? vc.out : ((vc.outFrame || 0) / fps),
+                            speed: (typeof vc.speed === "number" && vc.speed > 0) ? vc.speed : 1.0,
+                            reverse: Boolean(vc.reverse),
+                        };
+                    }),
+                }),
+            });
+            if (!resp.ok) {
+                throw new Error(`HTTP ${resp.status}`);
+            }
+            data = await resp.json();
+        } catch (err) {
+            console.error("[timeline] falha ao gerar ducking:", err);
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast("Falha ao gerar ducking de áudio.", "warning");
+            }
+            return false;
+        }
+
+        const pontosBrutos = (data && (data.pontos || data.points || (data.keyframes && data.keyframes.volume))) || [];
+        if (!Array.isArray(pontosBrutos) || (data && data.ok === false)) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast((data && (data.erro || data.detail)) || "Resposta inválida da rota de ducking.", "warning");
+            }
+            return false;
+        }
+
+        const pontos = normalizar(pontosBrutos);
+        const fontesSnapshot = resumoFontesDucking(voiceClips, fps);
+
+        const metaResp = (data && (data.keyframes_meta || data.meta)) || {};
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            tc.keyframes = tc.keyframes ? { ...tc.keyframes } : {};
+            tc.keyframes.volume = pontos;
+            tc.keyframes_meta = tc.keyframes_meta ? { ...tc.keyframes_meta } : {};
+            tc.keyframes_meta.volume = {
+                ...metaResp,
+                origem: "ducking",
+                fontes: Array.isArray(metaResp.fontes) ? metaResp.fontes : voiceClips.map(v => v.id),
+                fontes_snapshot: fontesSnapshot,
+            };
+            STATE.activeTimelineCuts = cuts;
+        });
+
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+        return true;
+    }
+
+    async _aplicarNiveladorAudio(clipId, targetAudioId) {
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const alvo = cutsAtual.find(c => c.id === targetAudioId);
+        if (!alvo) return false;
+
+        const fps = TIMELINE_STATE.fps || 24;
+        const startFrame = alvo.timelineStartFrame !== undefined ? alvo.timelineStartFrame : Math.round((alvo.timeline_start || 0) * fps);
+        const durFrames = Math.max(1, (alvo.outFrame || 0) - (alvo.inFrame || 0));
+
+        const buscar = this._fetchAudioAutoDuble || fetch;
+        let data = null;
+        try {
+            const resp = await buscar("/api/audio/nivelador", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    video_id: Number(alvo.parent_video_id || alvo.video_id),
+                    in_s: alvo.in !== undefined ? alvo.in : ((alvo.inFrame || 0) / fps),
+                    out_s: alvo.out !== undefined ? alvo.out : ((alvo.outFrame || 0) / fps),
+                    modo: "baixar",
+                }),
+            });
+            if (!resp.ok) {
+                throw new Error(`HTTP ${resp.status}`);
+            }
+            data = await resp.json();
+        } catch (err) {
+            console.error("[timeline] falha ao gerar nivelador:", err);
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast("Falha ao calcular nivelador de falas.", "warning");
+            }
+            return false;
+        }
+
+        const pontosBrutos = (data && (data.pontos || data.points || (data.keyframes && data.keyframes.volume_nivelador))) || [];
+        if (!Array.isArray(pontosBrutos) || (data && data.ok === false)) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast((data && (data.erro || data.detail)) || "Resposta inválida da rota de nivelador.", "warning");
+            }
+            return false;
+        }
+
+        const pontos = normalizar(pontosBrutos);
+
+        const metaResp = (data && (data.keyframes_meta || data.meta)) || {};
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            tc.keyframes = tc.keyframes ? { ...tc.keyframes } : {};
+            tc.keyframes.volume_nivelador = pontos;
+            tc.keyframes_meta = tc.keyframes_meta ? { ...tc.keyframes_meta } : {};
+            tc.keyframes_meta.volume_nivelador = {
+                ...metaResp,
+                origem: "nivelador",
+                modo: (metaResp.params && metaResp.params.modo) || metaResp.modo || "baixar",
+            };
+            STATE.activeTimelineCuts = cuts;
+        });
+
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+        return true;
+    }
+
+    _limparFaixaAudio(targetAudioId, canal) {
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            if (tc.keyframes) {
+                tc.keyframes = { ...tc.keyframes };
+                delete tc.keyframes[canal];
+            }
+            if (tc.keyframes_meta) {
+                tc.keyframes_meta = { ...tc.keyframes_meta };
+                delete tc.keyframes_meta[canal];
+            }
+            STATE.activeTimelineCuts = cuts;
+        });
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+    }
+
     _notificarPlayerAudioAoVivo(clipAlvo) {
         const pp = this._playerAudioAoVivo();
         if (!pp || !clipAlvo || !clipAlvo.track) return false;
@@ -7014,6 +7308,9 @@ export class CapiauTimelineInteraction {
             }
             case "volume": {
                 const vol = audioEffects.find(e => e.type === "volume");
+                const hasVolKf = !!(audioTarget && audioTarget.keyframes && Array.isArray(audioTarget.keyframes.volume) && audioTarget.keyframes.volume.length > 0);
+                const hasNivKf = !!(audioTarget && audioTarget.keyframes && Array.isArray(audioTarget.keyframes.volume_nivelador) && audioTarget.keyframes.volume_nivelador.length > 0);
+                if (hasVolKf || hasNivKf) return true;
                 if (!vol) return false;
                 const v = vol.level !== undefined ? vol.level : (vol.gain !== undefined ? vol.gain : 1.0);
                 return (v !== 1.0) || vol.disabled === true;
@@ -8703,6 +9000,17 @@ export class CapiauTimelineInteraction {
             const dbVal = clampedLevel > 0 ? (20 * Math.log10(clampedLevel)).toFixed(1) : "-inf";
             const isVolOpen = states["volume"] !== false;
             const isVolMod = this._isSectionModified(clip, "volume");
+            const alvoAudio = isAudioTrack ? clip : partnerAudioClip;
+            const alvoAudioStartF = alvoAudio ? (alvoAudio.timelineStartFrame !== undefined ? alvoAudio.timelineStartFrame : Math.round((alvoAudio.timeline_start || 0) * fps)) : clipStartFrame;
+            const alvoAudioRelS = Math.max(0, (TIMELINE_STATE.playheadFrame - alvoAudioStartF) / fps);
+            const kfVolAtPlayhead = alvoAudio ? getKeyframeAt(alvoAudio, "volume", alvoAudioRelS) : null;
+            const temKfVol = alvoAudio ? hasKeyframes(alvoAudio, "volume") : false;
+            const temKfNiv = !!(alvoAudio && alvoAudio.keyframes && Array.isArray(alvoAudio.keyframes.volume_nivelador) && alvoAudio.keyframes.volume_nivelador.length > 0);
+            const duckDesatualizado = (alvoAudio && typeof duckingEstaDesatualizado === "function")
+                ? duckingEstaDesatualizado(alvoAudio, STATE.activeTimelineCuts || [], fps)
+                : false;
+            const diamondVolClass = "fa-solid fa-diamond";
+            const diamondVolStateClass = kfVolAtPlayhead ? "is-at-playhead" : (temKfVol ? "has-points" : "");
             volumeHTML = `
                 <div class="adjustments-section" data-section-id="volume">
                     <div class="adjustments-section-header" data-section-toggle="volume">
@@ -8718,11 +9026,38 @@ export class CapiauTimelineInteraction {
                         </div>
                     </div>
                     <div class="adjustments-section-body" style="${isVolOpen ? '' : 'display:none;'} opacity:${volDisabled ? 0.4 : 1}; pointer-events:${volDisabled ? 'none' : 'auto'}; transition:opacity 0.2s;">
-                        <div class="adjustments-row" data-control-id="vol_level">
+                        <div class="adjustments-row has-keyframing" data-control-id="vol_level">
                             <label>Nível</label>
-                            <div class="control-wrap" style="flex:1; width:100%; display:flex; align-items:center; gap:var(--sp-6); flex-wrap:nowrap;">
-                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)" style="flex:1; min-width:50px;">
-                                <span class="value-disp" style="min-width: 55px; white-space: nowrap; flex-shrink: 0; font-size: var(--fs-9);">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
+                            <div class="control-wrap audio-vol-control-wrap">
+                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)">
+                                <span class="value-disp audio-vol-disp">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
+                                <button type="button" id="btn-vol-kf-diamond" class="btn-kf-diamond ${diamondVolStateClass}" data-tooltip="${kfVolAtPlayhead ? 'Remover keyframe de volume neste instante' : 'Adicionar keyframe de volume neste instante'}"><i class="${diamondVolClass}"></i></button>
+                            </div>
+                        </div>
+                        <div class="audio-auto-panel" data-control-id="vol_automacao">
+                            <div class="audio-auto-strip">
+                                <span class="audio-auto-item">
+                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="Gera curva de redução de volume sob as falas de outras pistas de áudio">
+                                        <i class="fa-solid fa-microphone-lines"></i>
+                                        <span class="audio-auto-label">Abaixar sob a voz</span>
+                                    </button>
+                                    <button type="button" id="btn-audio-limpar-volume" class="btn-audio-auto-clear" ${temKfVol ? '' : 'disabled'} data-tooltip="Limpar faixa de automação de volume">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </span>
+                                <span class="audio-auto-item">
+                                    <button type="button" id="btn-audio-nivelador" class="btn-audio-auto btn-audio-auto-niv" data-tooltip="Gera curva de nivelamento por RMS das falas deste clipe (não é LUFS)">
+                                        <i class="fa-solid fa-wave-square"></i>
+                                        <span class="audio-auto-label">Nivelar falas</span>
+                                    </button>
+                                    <button type="button" id="btn-audio-limpar-nivelador" class="btn-audio-auto-clear" ${temKfNiv ? '' : 'disabled'} data-tooltip="Limpar faixa do nivelador">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </span>
+                            </div>
+                            <div class="audio-auto-meta">
+                                <span class="audio-auto-note"><i class="fa-solid fa-circle-info"></i> RMS por frase — não é LUFS</span>
+                                ${duckDesatualizado ? '<span id="badge-audio-ducking-desatualizado" class="badge-audio-desatualizado" data-tooltip="Um clipe de voz mudou de posição, corte ou velocidade após gerar o ducking"><i class="fa-solid fa-triangle-exclamation"></i> Desatualizado</span>' : ''}
                             </div>
                         </div>
                     </div>
@@ -11741,6 +12076,116 @@ export class CapiauTimelineInteraction {
             });
         }
 
+        const resolverTargetAudioId = () => {
+            const cur = (STATE.activeTimelineCuts || []).find(c => c.id === clipId);
+            if (!cur) return null;
+            if (TIMELINE_STATE.trackKindOf(cur.track) === "audio") return cur.id;
+            if (cur.type === "video" && cur.link_id) {
+                const partner = (STATE.activeTimelineCuts || []).find(c => c.link_id === cur.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
+                if (partner) return partner.id;
+            }
+            return cur.id;
+        };
+
+        const btnVolKf = container.querySelector("#btn-vol-kf-diamond");
+        if (btnVolKf) {
+            btnVolKf.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (!targetId) return;
+                const targetCur = (STATE.activeTimelineCuts || []).find(c => c.id === targetId);
+                if (!targetCur) return;
+                const tStart = targetCur.timelineStartFrame !== undefined ? targetCur.timelineStartFrame : Math.round((targetCur.timeline_start || 0) * fps);
+                const tRelS = Math.max(0, (TIMELINE_STATE.playheadFrame - tStart) / fps);
+                TIMELINE_HISTORY.record(() => {
+                    const cuts = [...(STATE.activeTimelineCuts || [])];
+                    const tc = cuts.find(c => c.id === targetId);
+                    if (!tc) return;
+                    const atKf = getKeyframeAt(tc, "volume", tRelS);
+                    if (atKf) {
+                        removeKeyframe(tc, "volume", tRelS);
+                        if (tc.keyframes && Array.isArray(tc.keyframes.volume) && tc.keyframes.volume.length === 0) {
+                            delete tc.keyframes.volume;
+                        }
+                    } else {
+                        const valAtual = amostrar(tc.keyframes && tc.keyframes.volume, tRelS, 1.0);
+                        addOrUpdateKeyframe(tc, "volume", tRelS, valAtual, "linear");
+                        tc.keyframes.volume = normalizar(tc.keyframes.volume);
+                    }
+                    STATE.activeTimelineCuts = cuts;
+                    this._notificarPlayerAudioAoVivo(tc);
+                });
+                const pp = this._playerAudioAoVivo();
+                if (pp && typeof pp.syncAudioTracks === "function") {
+                    try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+                }
+                this.refreshClipInspector();
+                if (this.renderer) this.renderer.requestRedraw();
+            };
+        }
+
+        const executarAcaoAudioAuto = async (btn, acaoFn, toastSucesso) => {
+            const targetId = resolverTargetAudioId();
+            if (!targetId) return;
+            const iconEl = typeof btn.querySelector === "function" ? btn.querySelector("i") : null;
+            const origIconClass = iconEl ? iconEl.className : null;
+            if (btn.classList) btn.classList.add("btn-thumb-click-pulse");
+            if (iconEl) iconEl.className = "fa-solid fa-circle-notch fa-spin";
+            btn.disabled = true;
+            try {
+                const ok = await acaoFn(targetId);
+                if (ok && typeof window !== "undefined" && typeof window.showToast === "function") {
+                    window.showToast(toastSucesso, "success");
+                }
+            } finally {
+                if (iconEl && origIconClass !== null) iconEl.className = origIconClass;
+                if (btn.classList) btn.classList.remove("btn-thumb-click-pulse");
+                btn.disabled = false;
+            }
+        };
+
+        const btnDucking = container.querySelector("#btn-audio-ducking");
+        if (btnDucking) {
+            btnDucking.onclick = async (e) => {
+                e.stopPropagation();
+                await executarAcaoAudioAuto(
+                    btnDucking,
+                    (targetId) => this._aplicarDuckingAudio(clipId, targetId),
+                    "Ducking aplicado na faixa de volume"
+                );
+            };
+        }
+
+        const btnNivelador = container.querySelector("#btn-audio-nivelador");
+        if (btnNivelador) {
+            btnNivelador.onclick = async (e) => {
+                e.stopPropagation();
+                await executarAcaoAudioAuto(
+                    btnNivelador,
+                    (targetId) => this._aplicarNiveladorAudio(clipId, targetId),
+                    "Nivelamento de falas aplicado"
+                );
+            };
+        }
+
+        const btnLimparVol = container.querySelector("#btn-audio-limpar-volume");
+        if (btnLimparVol) {
+            btnLimparVol.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (targetId) this._limparFaixaAudio(targetId, "volume");
+            };
+        }
+
+        const btnLimparNiv = container.querySelector("#btn-audio-limpar-nivelador");
+        if (btnLimparNiv) {
+            btnLimparNiv.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (targetId) this._limparFaixaAudio(targetId, "volume_nivelador");
+            };
+        }
+
 
 
         // Explicações (i): delegação única por painel (ver _ligarDelegacaoExplica).
@@ -12953,7 +13398,14 @@ export class CapiauTimelineInteraction {
             return;
         }
 
-        // Deletes (Apagar clipe selecionado, marcadores, gap ou ripple delete)
+        // Deletes (Apagar ponto de automação de volume, clipe selecionado, marcadores, gap ou ripple delete)
+        if ((e.key === "Delete" || e.key === "Backspace") && this.faixaControlador && this.faixaControlador.onKeyDown(e)) {
+            STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+            this.refreshClipInspector();
+            if (this.renderer) this.renderer.requestRedraw();
+            e.preventDefault();
+            return;
+        }
         const hasMarkers = TIMELINE_STATE.selectedMarkerIds && TIMELINE_STATE.selectedMarkerIds.size > 0;
         const hasClips = (TIMELINE_STATE.selectedClipIds && TIMELINE_STATE.selectedClipIds.size > 0) || !!selectedId;
         const isDeleteKey = e.key === "Delete" || e.key === "Backspace";
@@ -13498,6 +13950,9 @@ export class CapiauTimelineInteraction {
 
         const targetStart = Math.max(neighbors.prevEnd, baseStart + actualDelta);
 
+        if (emArraste && this.dragStartKeyframes !== undefined) {
+            clip.keyframes = this.dragStartKeyframes ? JSON.parse(JSON.stringify(this.dragStartKeyframes)) : {};
+        }
         TIMELINE_STATE.aplicarCabeca(clip, baseIn, baseOut, actualDelta);
         clip.timelineStartFrame = targetStart;
         clip.timeline_start = targetStart / fps;
@@ -13505,6 +13960,9 @@ export class CapiauTimelineInteraction {
         if (partner && partnerBaseIn !== null && partnerBaseStart !== null) {
             const partnerMinStart = pNeighbors ? pNeighbors.prevEnd : 0;
             const partnerTargetStart = Math.max(partnerMinStart, partnerBaseStart + actualDelta);
+            if (emArraste && this.dragPartnerStartKeyframes !== undefined) {
+                partner.keyframes = this.dragPartnerStartKeyframes ? JSON.parse(JSON.stringify(this.dragPartnerStartKeyframes)) : {};
+            }
             TIMELINE_STATE.aplicarCabeca(partner, partnerBaseIn, partnerBaseOut, actualDelta);
             partner.timelineStartFrame = partnerTargetStart;
             partner.timeline_start = partnerTargetStart / fps;

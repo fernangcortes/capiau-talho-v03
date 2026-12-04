@@ -36,10 +36,13 @@ Decisoes registradas (plano de exportação de vídeo, não versionado, secoes 2
 """
 import datetime
 import re
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.config import CONFIG
+
+LIMITE_FILTER_COMPLEX_INLINE = 20000
 
 # Import protegido dos grafos dos pacotes A/B: eles sao escritos EM PARALELO e
 # podem nao existir -- ou estar PELA METADE no disco (SyntaxError transitorio,
@@ -78,6 +81,7 @@ DEFAULTS_RENDER: Dict[str, Any] = {
     "render.audio_bitrate": 192,
     "render.supersample_kenburns": 2,
     "render.allow_proxy_fallback": False,
+    "render.audio_cadeia": "auto",
 }
 
 # Coercao por tipo declarado no registry: valores vindos do banco chegam como
@@ -93,6 +97,7 @@ _TIPO_DAS_CHAVES: Dict[str, type] = {
     "render.audio_bitrate": int,
     "render.supersample_kenburns": int,
     "render.allow_proxy_fallback": bool,
+    "render.audio_cadeia": str,
 }
 
 
@@ -321,7 +326,8 @@ def _chamar_grafo_video(seq, escopo, inicio_s: float, fim_s: float) -> Dict[str,
     return grafo_video.grafo_completo(seq, escopo, inicio_s, fim_s)
 
 
-def _chamar_grafo_audio(seq, escopo, inicio_s: float, fim_s: float, resolver_tratado):
+def _chamar_grafo_audio(seq, escopo, inicio_s: float, fim_s: float, resolver_tratado,
+                        resolver_cadeia=None):
     if grafo_audio is None:
         raise RuntimeError(
             "grafo_audio (pacote B) ainda nao esta no disco: "
@@ -329,7 +335,8 @@ def _chamar_grafo_audio(seq, escopo, inicio_s: float, fim_s: float, resolver_tra
             "para poder ser testado antes; para renderizar com som o pacote B precisa "
             "aterrissar primeiro.")
     return grafo_audio.grafo_audio_completo(seq, escopo, inicio_s, fim_s,
-                                            resolver_tratado=resolver_tratado)
+                                            resolver_tratado=resolver_tratado,
+                                            resolver_cadeia=resolver_cadeia)
 
 
 _PADRAO_ENTRADA_RE = re.compile(r"\[(\d+):(v|a)(?::\d+)?\]")
@@ -435,8 +442,8 @@ def casar_entradas(entradas: List[Dict[str, Any]], seq, rel_midia) -> Tuple[List
 
     for i, ent in enumerate(entradas or []):
         tipo = str(ent.get("tipo") or "video").lower()
-        if tipo in ("titulo", "cor", "color", "color_matte", "lavfi"):
-            # Imagens geradas pelo proprio render ou lavfi: nao ha midia do projeto a casar.
+        if tipo in ("titulo", "cor", "color", "color_matte", "lavfi", "audio_cadeia"):
+            # Imagens/WAVs gerados pelo proprio render ou lavfi: nao ha midia do projeto a casar.
             caminhos.append(str(ent.get("caminho") or ""))
             continue
         ss = float(ent.get("ss") or 0.0)
@@ -565,7 +572,8 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
                    destino_validado: bool = False,
                    inicio_s: Optional[float] = None, fim_s: Optional[float] = None,
                    agora: Optional[datetime.datetime] = None,
-                   titulos=None) -> Dict[str, Any]:
+                   titulos=None,
+                   cadeias_audio=None) -> Dict[str, Any]:
     """Monta a linha completa do ffmpeg para UMA janela da timeline.
 
     `inicio_s`/`fim_s` existem para a renderizacao em segmentos (execucao.py);
@@ -608,7 +616,8 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
     filtro_audio_res: Optional[Dict[str, Any]] = None
     try:
         filtro_audio_res = _chamar_grafo_audio(seq, pedido.escopo, inicio_s, fim_s,
-                                               resolver_tratado)
+                                               resolver_tratado,
+                                               resolver_cadeia=cadeias_audio)
     except RuntimeError:
         if param["mute_audio"]:
             raise  # o pedido PEDIA silencio total e nem assim deu: erro real
@@ -742,7 +751,27 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
     )
     filtros.append(cadeia_final)
 
-    cmd += ["-filter_complex", ";".join(f for f in filtros if f)]
+    destino_path = Path(destino)
+    filter_complex_str = ";".join(f for f in filtros if f)
+    avisos_comando: List[str] = []
+    script_filtro: Optional[Path] = None
+    if len(filter_complex_str) > LIMITE_FILTER_COMPLEX_INLINE:
+        if destino_validado or destino_path.parent.exists():
+            destino_path.parent.mkdir(parents=True, exist_ok=True)
+            script_filtro = destino_path.with_name(destino_path.name + ".filter_complex.txt")
+        else:
+            fd, tmp_nome = tempfile.mkstemp(prefix="capiau_fc_", suffix=".filter_complex.txt")
+            import os
+            os.close(fd)
+            script_filtro = Path(tmp_nome)
+        script_filtro.write_text(filter_complex_str, encoding="utf-8")
+        cmd += ["-/filter_complex", str(script_filtro)]
+        avisos_comando.append(
+            f"GRAFO_EM_ARQUIVO: filter_complex com {len(filter_complex_str)} caracteres "
+            f"gravado em script ({script_filtro.name}) para evitar limite de CLI."
+        )
+    else:
+        cmd += ["-filter_complex", filter_complex_str]
     cmd += ["-map", f"[{fim_v}_final]"]
     if rotulo_audio and not param["mute_audio"]:
         cmd += ["-map", str(rotulo_audio)]
@@ -762,12 +791,11 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
         cmd += ["-movflags", "+faststart"]
     cmd += ["-threads", str(int(cfg["render.threads"]))]
     cmd += ["-progress", "pipe:1", "-nostats"]
-    destino_path = Path(destino)
     if destino_validado:
         cmd += ["-y"]
     cmd += [str(destino_path)]
 
-    avisos = list(param["avisos"]) + list(avisos_casamento) + avisos_titulos
+    avisos = list(param["avisos"]) + list(avisos_casamento) + avisos_titulos + avisos_comando
     if e_hw:
         avisos.append(
             f"Encoder por hardware ({nome_enc}): qualidade controlada pelos args do "
@@ -780,6 +808,7 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
         "avisos": avisos,
         "rotulo_video": f"[{fim_v}_final]",
         "rotulo_audio": rotulo_audio if not param["mute_audio"] else None,
+        "filter_complex_script": str(script_filtro) if script_filtro else None,
     }
 
 

@@ -10,6 +10,7 @@ import { KEYMAP_SERVICE } from "./keymapService.js";
 import { themeColor } from "./themeTokens.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarEfeitosAudio, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
+import { amostrarClipVolume } from "./automacaoFaixa.js";
 
 // Foco global do teclado para players: "source" ou "program"
 window.activeFocusedPlayer = "source";
@@ -5681,7 +5682,10 @@ export class ProgramPlayer {
         });
 
         const vol = (track && track.volume !== undefined && typeof track.volume === "number" && Number.isFinite(track.volume)) ? track.volume : 1.0;
-        const rawFinalVol = vol * clipVol * fadeVol * forcedGain;
+        const startFrame = cut.timelineStartFrame !== undefined ? cut.timelineStartFrame : Math.round((cut.timeline_start || 0) * fps);
+        const localTimeS = Math.max(0, (currentFrame - startFrame) / (fps || 24));
+        const autoVol = typeof amostrarClipVolume === "function" ? amostrarClipVolume(cut, localTimeS) : 1.0;
+        const rawFinalVol = vol * clipVol * autoVol * fadeVol * forcedGain;
         const finalVol = (typeof rawFinalVol === "number" && Number.isFinite(rawFinalVol)) ? Math.max(0, Math.min(1.0, rawFinalVol)) : 1.0;
         el.volume = ((track && track.muted) || cut.disabled || isHighSpeedOrReverse) ? 0 : finalVol;
 

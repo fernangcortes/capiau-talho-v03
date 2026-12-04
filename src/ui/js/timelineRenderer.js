@@ -7,6 +7,8 @@ import { getAllKeyframeTimelineFrames } from "./keyframeEngine.js";
 import { themeColor, THEME_CHANGED_EVENT } from "./themeTokens.js";
 import { applyTrackMode } from "./trackColors.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
+import { amostrarClipVolume } from "./automacaoFaixa.js";
+import { desenharFaixaVolume } from "./timelineFaixa.js";
 
 // Paleta de cores para pistas de vídeo (V1 roxo/íris clássico NLE, V2 ciano B-roll, etc.)
 const TRACK_PALETTE = [
@@ -2032,7 +2034,15 @@ export class CapiauTimelineRenderer {
             // Desenho dos Marcadores de Keyframe (losangos ◆) se houver canais de animação
             if (cut.keyframes && Object.keys(cut.keyframes).length > 0) {
                 const fps = TIMELINE_STATE.fps || 24;
-                const kfFrames = getAllKeyframeTimelineFrames(cut, fps);
+                const cutParaLosangos = laneKind === "audio"
+                    ? {
+                        ...cut,
+                        keyframes: Object.fromEntries(
+                            Object.entries(cut.keyframes).filter(([ch]) => ch !== "volume" && ch !== "volume_nivelador")
+                        ),
+                    }
+                    : cut;
+                const kfFrames = getAllKeyframeTimelineFrames(cutParaLosangos, fps);
                 if (kfFrames.length > 0) {
                     const kfY = clipY + clipHeight - 7;
                     ctx.save();
@@ -2292,6 +2302,8 @@ export class CapiauTimelineRenderer {
         const maxAmplitude = (clipHeight - 16) / 2; // Margem para respeitar bordas do clipe e rótulos
         if (maxAmplitude <= 2) return;
 
+        const fps = TIMELINE_STATE.fps || 24;
+
         // Se o volume estiver mutado / zerado (silêncio total configurado)
         if (totalGain <= 0.001) {
             ctx.save();
@@ -2302,11 +2314,13 @@ export class CapiauTimelineRenderer {
             ctx.lineTo(startX + width - 2, centerY);
             ctx.stroke();
             ctx.restore();
+            if (typeof desenharFaixaVolume === "function") {
+                desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, fps, this.faixaInteracaoEstado || null);
+            }
             return;
         }
 
         // Fades de áudio configurados no clipe
-        const fps = TIMELINE_STATE.fps || 24;
         const durFrames = cut.outFrame - cut.inFrame;
         const clipDurS = durFrames / fps;
         const inSec = (cut.inFrame || 0) / fps;
@@ -2347,7 +2361,8 @@ export class CapiauTimelineRenderer {
                     fadeGain = Math.min(fadeGain, evaluateFadeCurve(p, fadeOutEff.curve || "linear", fadeOutEff.tension || 0));
                 }
 
-                const sampleGain = totalGain * fadeGain;
+                const autoGain = typeof amostrarClipVolume === "function" ? amostrarClipVolume(cut, tSample) : 1.0;
+                const sampleGain = totalGain * fadeGain * autoGain;
                 const pMin = peaks[i].min; // amplitude mínima real (negativa, ex: -0.6)
                 const pMax = peaks[i].max; // amplitude máxima real (positiva, ex: +0.7)
 
@@ -2438,6 +2453,9 @@ export class CapiauTimelineRenderer {
             ctx.stroke();
         }
         ctx.restore();
+        if (typeof desenharFaixaVolume === "function") {
+            desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, fps, this.faixaInteracaoEstado || null);
+        }
     }
 
     /**

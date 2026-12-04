@@ -552,14 +552,21 @@ def _ultima_linha_util(stderr_texto):
     return linhas[-1] if linhas else None
 
 
-def avaliar(diag: Dict[str, Any], limiares: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+def avaliar(diag: Dict[str, Any], limiares: Optional[Dict[str, float]] = None,
+            categoria: Optional[str] = None) -> Dict[str, Any]:
     """Aplica a tabela "Condicao medida / Consequencia" da secao 7 do plano.
 
-    Devolve {"selos": [...], "preset_sugerido": str|None, "cadeia_sugerida": [str]}.
+    Devolve {"selos": [...], "preset_sugerido": str|None, "cadeia_sugerida": [str],
+    "denoise_bloqueado_categoria": bool}.
     """
+    from src.media.audio_classificador import CATEGORIAS_SEM_FALA
+
     l = dict(LIMIARES_PADRAO)
     if limiares:
         l.update(limiares)
+
+    cat_norm = str(categoria).strip().lower() if categoria is not None else ""
+    denoise_bloqueado_categoria = cat_norm in CATEGORIAS_SEM_FALA
 
     lufs_i = diag.get("lufs_i")
     true_peak = diag.get("true_peak_db")
@@ -621,7 +628,19 @@ def avaliar(diag: Dict[str, Any], limiares: Optional[Dict[str, float]] = None) -
                           "texto": "Sem clipping nas amostras"})
 
     # Ruido (piso): acima de -35 dB pede denoise IA; entre -35 e -45 so sugere leve.
-    if noise_floor is not None:
+    # Em categorias sem fala (trilha, ambiente, efeito, room_tone), trava o auto-denoise.
+    if denoise_bloqueado_categoria:
+        selos.append({
+            "metrica": "ruido",
+            "valor": noise_floor,
+            "severidade": "info",
+            "codigo": "DENOISE_BLOQUEADO_CATEGORIA",
+            "texto": (
+                f"Auto-denoise bloqueado para categoria '{cat_norm}': "
+                f"material sem fala preserva o som natural (piso {_fmt(noise_floor)} dB)."
+            ),
+        })
+    elif noise_floor is not None:
         if noise_floor == float("-inf"):
             selos.append({"metrica": "ruido", "valor": noise_floor, "severidade": "ok",
                           "texto": "Piso de ruido: silencio digital (-inf)"})
@@ -686,7 +705,12 @@ def avaliar(diag: Dict[str, Any], limiares: Optional[Dict[str, float]] = None) -
     elif precisa_loudnorm or lra_ampla:
         preset = "so_entrega"
 
-    return {"selos": selos, "preset_sugerido": preset, "cadeia_sugerida": cadeia}
+    return {
+        "selos": selos,
+        "preset_sugerido": preset,
+        "cadeia_sugerida": cadeia,
+        "denoise_bloqueado_categoria": denoise_bloqueado_categoria,
+    }
 
 
 def _fmt(valor, casas=1):

@@ -1,6 +1,43 @@
 // Motor de Keyframes Paramétricos e Interpolação Temporal (CapIAu-Talho)
 // Suporta animações em clipes de Texto, Vídeo, Foto e Áudio com curvas de easing profissionais.
 
+import {
+    amostrar as amostrarFaixa,
+    normalizar as normalizarFaixa,
+} from "./automacaoFaixa.js";
+
+const _PROPS_FAIXA_AUDIO = new Set(["volume", "volume_nivelador"]);
+
+function _faixaAudioCanonica(pontos) {
+    if (!Array.isArray(pontos) || pontos.length === 0) return false;
+    let prevT = -Infinity;
+    for (let i = 0; i < pontos.length; i++) {
+        const p = pontos[i];
+        if (!p || typeof p !== "object") return false;
+        const t = p.time_offset_s;
+        const v = p.value;
+        if (typeof t !== "number" || !Number.isFinite(t) || t < 0 || t < prevT) return false;
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1) return false;
+        const easing = p.easing;
+        if (easing !== undefined && easing !== null && easing !== "linear" && easing !== "hold") {
+            return false;
+        }
+        prevT = t;
+    }
+    return true;
+}
+
+function _avaliarFaixaAudio(pontos, relativeTimeS, padrao) {
+    const padraoNum = typeof padrao === "number" && Number.isFinite(padrao)
+        ? Math.max(0, Math.min(1, padrao))
+        : 1.0;
+    if (!Array.isArray(pontos) || pontos.length === 0) {
+        return padraoNum;
+    }
+    const lista = _faixaAudioCanonica(pontos) ? pontos : normalizarFaixa(pontos);
+    return amostrarFaixa(lista, relativeTimeS, padraoNum);
+}
+
 /**
  * Catálogo de Funções Matemáticas de Easing (Interpolação de Curvas).
  * Todas recebem t no intervalo [0, 1] e retornam o progresso interpolado.
@@ -118,9 +155,13 @@ export function lerpColor(color0, color1, t, easingName = "linear") {
  * @param {any} defaultValue - Valor retornado caso não existam keyframes.
  * @returns {any} Valor interpolado no instante relativeTimeS.
  */
-export function evaluateKeyframes(keyframes, relativeTimeS, defaultValue = 0) {
+export function evaluateKeyframes(keyframes, relativeTimeS, defaultValue = 0, opcoes = null) {
     if (!keyframes || !Array.isArray(keyframes) || keyframes.length === 0) {
         return defaultValue;
+    }
+
+    if (opcoes && opcoes.faixaAudio) {
+        return _avaliarFaixaAudio(keyframes, relativeTimeS, defaultValue);
     }
 
     // Normaliza e ordena por tempo relativo crescente
@@ -224,6 +265,13 @@ export function evaluateClipProperty(clip, propertyName, relativeTimeS, fallback
     }
 
     if (clip.keyframes) {
+        if (_PROPS_FAIXA_AUDIO.has(propertyName)) {
+            const faixa = clip.keyframes[propertyName];
+            if (Array.isArray(faixa) && faixa.length > 0) {
+                const padrao = baseVal !== null && baseVal !== undefined ? Number(baseVal) : 1.0;
+                return _avaliarFaixaAudio(faixa, relativeTimeS, padrao);
+            }
+        }
         for (const k of keysToTry) {
             if (Array.isArray(clip.keyframes[k]) && clip.keyframes[k].length > 0) {
                 return evaluateKeyframes(clip.keyframes[k], relativeTimeS, baseVal);
@@ -296,19 +344,25 @@ export function addOrUpdateKeyframe(clip, propertyName, relativeTimeS, value, ea
     if (!clip.keyframes) clip.keyframes = {};
     if (!clip.keyframes[propertyName]) clip.keyframes[propertyName] = [];
 
+    const isAudioLane = _PROPS_FAIXA_AUDIO.has(propertyName);
+    const easingNorm = isAudioLane && easing !== "hold" ? "linear" : (easing || "linear");
+    const valorNorm = isAudioLane && typeof value === "number" && Number.isFinite(value)
+        ? Math.max(0, Math.min(1, value))
+        : value;
+
     const kfList = clip.keyframes[propertyName];
     const existing = kfList.find(k => Math.abs((k.time_offset_s ?? k.time ?? 0) - relativeTimeS) <= 0.035);
 
     if (existing) {
-        existing.value = value;
-        if (easing) existing.easing = easing;
+        existing.value = valorNorm;
+        if (easingNorm) existing.easing = easingNorm;
         return existing;
     }
 
     const newKf = {
         time_offset_s: Math.max(0, Math.round(relativeTimeS * 1000) / 1000),
-        value: value,
-        easing: easing || "linear"
+        value: valorNorm,
+        easing: easingNorm
     };
     kfList.push(newKf);
     kfList.sort((a, b) => (a.time_offset_s ?? 0) - (b.time_offset_s ?? 0));
@@ -367,7 +421,7 @@ export function toggleKeyframing(clip, propertyName, currentValue, relativeTimeS
         clip.keyframes[propertyName] = [{
             time_offset_s: Math.max(0, Math.round(relativeTimeS * 1000) / 1000),
             value: currentValue,
-            easing: "easeOutQuad"
+            easing: _PROPS_FAIXA_AUDIO.has(propertyName) ? "linear" : "easeOutQuad"
         }];
         return true;
     }

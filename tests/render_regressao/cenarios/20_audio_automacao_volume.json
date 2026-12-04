@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "20_audio_automacao_volume",
+  "descricao": "Automação de volume (clip.keyframes.volume + volume_nivelador) combinada com fade de borda e crossfade com handles",
+  "marcadores": ["render_golden"],
+  "fps": 24,
+  "resolucao": [320, 180],
+  "fontes": {},
+  "sequencia": {
+    "version": 2,
+    "fps": 24,
+    "width": 320,
+    "height": 180,
+    "tracks": [
+      {"id": "A1", "kind": "audio", "order": 0, "volume": 1.0, "muted": false}
+    ],
+    "clips": [
+      {
+        "id": "a1_auto",
+        "type": "audio",
+        "track": "A1",
+        "timeline_start": 0.0,
+        "in": 0.0,
+        "out": 3.0,
+        "video_id": 1,
+        "effects": [
+          {"type": "volume", "level": 1.0},
+          {"type": "crossfade", "side": "in", "duration_s": 0.25, "curve": "linear"},
+          {"type": "crossfade", "side": "out", "duration_s": 0.5, "transitionId": "tr_auto_1", "curve": "equal_power"}
+        ],
+        "keyframes": {
+          "volume": [
+            {"time_offset_s": 0.0, "value": 1.0, "easing": "linear"},
+            {"time_offset_s": 0.4, "value": 1.0, "easing": "linear"},
+            {"time_offset_s": 0.6, "value": 0.25, "easing": "linear"},
+            {"time_offset_s": 1.4, "value": 0.25, "easing": "linear"},
+            {"time_offset_s": 1.8, "value": 1.0, "easing": "linear"}
+          ],
+          "volume_nivelador": [
+            {"time_offset_s": 0.0, "value": 0.8, "easing": "linear"},
+            {"time_offset_s": 2.0, "value": 0.8, "easing": "linear"}
+          ]
+        }
+      },
+      {
+        "id": "a1_b",
+        "type": "audio",
+        "track": "A1",
+        "timeline_start": 3.0,
+        "in": 1.0,
+        "out": 3.0,
+        "video_id": 1,
+        "effects": [
+          {"type": "crossfade", "side": "in", "duration_s": 0.5, "transitionId": "tr_auto_1", "curve": "equal_power"}
+        ]
+      }
+    ]
+  },
+  "pedido": {"kind": "master", "faixa": null, "overrides": {}}
+}
