@@ -9,9 +9,20 @@ import { PlayerTextOverlayManager } from "./playerTextOverlay.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { themeColor } from "./themeTokens.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
+import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarEfeitosAudio, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
+import { amostrarClipVolume } from "./automacaoFaixa.js";
 
 // Foco global do teclado para players: "source" ou "program"
 window.activeFocusedPlayer = "source";
+
+const AUDIO_METER_DEFAULT_WIDTH = 26;
+const AUDIO_METER_MIN_WIDTH = 18;
+const AUDIO_METER_MAX_WIDTH = 96;
+const AUDIO_METER_SCALE_THRESHOLD = 42;
+const AUDIO_METER_COLLAPSE_DRAG_THRESHOLD = 12;
+const AUDIO_METER_RESIZER_WIDTH = 4;
+const AUDIO_METER_WIDTH_STORAGE_KEY = "capiau_audio_meter_width_v1";
+const AUDIO_METER_COLLAPSED_STORAGE_KEY = "capiau_audio_meter_collapsed_v1";
 
 export function formatTimecode(secs, fps = null) {
     if (isNaN(secs) || secs === null || secs < 0) return "00:00:00:00";
@@ -2923,6 +2934,20 @@ export class ProgramPlayer {
         this.isPlayInOut = false;
         this._osdTimeout = null;
         this._settingManualTransformFromPreview = false;
+        this._meterUiState = {
+            clipLatched: false,
+            peakHoldPctL: 0,
+            peakHoldPctR: 0,
+            peakHoldUntilL: 0,
+            peakHoldUntilR: 0,
+            boundClipEl: null,
+            boundResizerEl: null,
+            boundMeterDblEl: null,
+            boundRestoreEl: null,
+            meterWidth: AUDIO_METER_DEFAULT_WIDTH,
+            meterCollapsed: false,
+            meterLayoutLoaded: false
+        };
         this.textOverlayManager = (typeof PlayerTextOverlayManager === "function") ? new PlayerTextOverlayManager() : { init: () => {}, render: () => {} };
         this.init();
     }
@@ -2932,6 +2957,8 @@ export class ProgramPlayer {
     }
 
     init() {
+        this._vincularBotaoClipMedidor();
+        this._vincularControlesMedidor();
         if (this.textOverlayManager && typeof this.textOverlayManager.init === "function") {
             this.textOverlayManager.init();
         }
@@ -3777,6 +3804,10 @@ export class ProgramPlayer {
         this.playbackSpeed = speed;
         this.jklState = speed >= 0 ? 'L' : 'J';
         this.isPlaying = true;
+        if (this.audioAoVivoDisponivel() && this.el("program-audio-meter")) {
+            this._ctxAudioAoVivo();
+            this._retomarContextoAudioAoVivo();
+        }
         this._videoPool().forEach(el => { el._pendingSeekTarget = null; });
 
         STATE.emit("playerPlayed", "program");
@@ -3867,6 +3898,8 @@ export class ProgramPlayer {
                 fetch("/api/editor/heartbeat", { method: "POST" }).catch(() => {});
             }
 
+            this.updateAudioMeterUI(now);
+
             this.playRequest = requestAnimationFrame(step);
         };
         this.playRequest = requestAnimationFrame(step);
@@ -3908,6 +3941,7 @@ export class ProgramPlayer {
                 if (p?.b && !p.b.paused) p.b.pause();
             });
         }
+        this.resetAudioMeterBars();
     }
 
     /**
@@ -5648,7 +5682,10 @@ export class ProgramPlayer {
         });
 
         const vol = (track && track.volume !== undefined && typeof track.volume === "number" && Number.isFinite(track.volume)) ? track.volume : 1.0;
-        const rawFinalVol = vol * clipVol * fadeVol * forcedGain;
+        const startFrame = cut.timelineStartFrame !== undefined ? cut.timelineStartFrame : Math.round((cut.timeline_start || 0) * fps);
+        const localTimeS = Math.max(0, (currentFrame - startFrame) / (fps || 24));
+        const autoVol = typeof amostrarClipVolume === "function" ? amostrarClipVolume(cut, localTimeS) : 1.0;
+        const rawFinalVol = vol * clipVol * autoVol * fadeVol * forcedGain;
         const finalVol = (typeof rawFinalVol === "number" && Number.isFinite(rawFinalVol)) ? Math.max(0, Math.min(1.0, rawFinalVol)) : 1.0;
         el.volume = ((track && track.muted) || cut.disabled || isHighSpeedOrReverse) ? 0 : finalVol;
 
@@ -5659,8 +5696,9 @@ export class ProgramPlayer {
             el.pause();
         }
 
-        // Ajustes de áudio AO VIVO (Etapa 2)
+        // Ajustes de áudio AO VIVO (Etapa 2) e roteamento para medidor estéreo (Task 19)
         if (this._efeitosAudioAoVivo(effects)) this.aplicarAudioAoVivo(el, effects);
+        else if (this.isPlaying && !el.paused && el.volume > 0) this.rotearParaMedidorAoVivo(el);
         else this.liberarAudioAoVivo(el);
     }
 
@@ -5832,13 +5870,14 @@ export class ProgramPlayer {
         return !!this._estadoAudioAoVivo().gatePronto;
     }
 
-    /** Estado preguiçoso do áudio ao vivo (nada é criado até o primeiro efeito real). */
+    /** Estado preguiçoso do áudio ao vivo (nada é criado até o primeiro efeito real ou medidor). */
     _estadoAudioAoVivo() {
         if (!this._audioAoVivo) {
             this._audioAoVivo = {
                 ctx: null,
                 grafos: new WeakMap(),  // el -> grafo; a fonte NUNCA é criada duas vezes
                 ativos: new Set(),      // grafos roteados (para religar o gate quando o módulo chegar)
+                medidor: null,
                 gatePronto: false,
                 gateFalhou: false,
                 gatePromessa: null,
@@ -5870,16 +5909,41 @@ export class ProgramPlayer {
         }
     }
 
+    /** Resolve o destino único do grafo ao vivo (barramento do medidor estéreo ou ctx.destination). */
+    _destinoAudioAoVivo(ctx) {
+        if (!ctx) return null;
+        const est = this._estadoAudioAoVivo();
+        if (est.medidor === undefined || est.medidor === null) {
+            if (typeof ctx.createAnalyser === "function" && typeof ctx.createChannelSplitter === "function") {
+                try {
+                    est.medidor = criarBarramentoMedidor(ctx) || false;
+                } catch (err) {
+                    console.warn("[player] barramento do medidor indisponível; usando destino direto:", err);
+                    est.medidor = false;
+                }
+            } else {
+                est.medidor = false;
+            }
+        }
+        return (est.medidor && typeof est.medidor === "object" && est.medidor.entrada)
+            ? est.medidor.entrada
+            : ctx.destination;
+    }
+
     /** Carrega o worklet do gate uma única vez; falha fica registrada e visível. */
     _carregarGateAoVivo(ctx) {
         const est = this._estadoAudioAoVivo();
-        if (est.gatePronto || est.gateFalhou || !ctx.audioWorklet) {
+        if (est.gatePronto || est.gateFalhou || !ctx || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function") {
             return est.gatePromessa || Promise.resolve(false);
         }
         if (!est.gatePromessa) {
-            est.gatePromessa = ctx.audioWorklet.addModule("js/audioGateWorklet.js").then(() => {
+            est.gatePromessa = carregarGate(ctx, "js/audioGateWorklet.js").then((res) => {
+                if (res === false) {
+                    est.gateFalhou = true;
+                    return false;
+                }
                 est.gatePronto = true;
-                // O gate chegou depois de alguns grafos: religa os que pedavam por ele.
+                // O gate chegou depois de alguns grafos: religa os que esperavam por ele.
                 est.ativos.forEach(g => this._religarGrafo(g, g.p));
                 return true;
             }).catch(err => {
@@ -5892,31 +5956,11 @@ export class ProgramPlayer {
     }
 
     /**
-     * Normaliza clip.effects para os parâmetros do grafo. Retorna null quando não há
-     * efeito de áudio ativo (ausente ou "disabled": true): nesse caso nada é roteado.
-     * Efeito desligado = bloco fora da cadeia (bypass), nunca mudo.
+     * Normaliza clip.effects delegando para audioCadeia.js (contrato E2).
+     * Retorna null quando não há efeito de áudio ativo.
      */
     _efeitosAudioAoVivo(efeitos) {
-        const lista = Array.isArray(efeitos) ? efeitos : [];
-        const num = (v, def) => (typeof v === "number" && isFinite(v)) ? v : def;
-        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-        const eq = lista.find(e => e && e.type === "audio_eq") || null;
-        const dyn = lista.find(e => e && e.type === "audio_dynamics") || null;
-        const eqOn = !!(eq && !eq.disabled);
-        const dynOn = !!(dyn && !dyn.disabled);
-        if (!eqOn && !dynOn) return null;
-        return {
-            eqOn,
-            dynOn,
-            hpfHz: eqOn ? clamp(num(eq.hpf, 0), 0, 20000) : 0,
-            lowDb: eqOn ? clamp(num(eq.low, 0), -12, 12) : 0,
-            midDb: eqOn ? clamp(num(eq.mid, 0), -12, 12) : 0,
-            highDb: eqOn ? clamp(num(eq.high, 0), -12, 12) : 0,
-            gateDb: dynOn ? clamp(num(dyn.gate_db, -45), -90, 0) : -90,
-            compRatio: dynOn ? clamp(num(dyn.comp_ratio, 2.0), 1, 20) : 1,
-            compThreshDb: dynOn ? clamp(num(dyn.comp_thresh_db, -18), -60, 0) : 0,
-            makeupDb: dynOn ? clamp(num(dyn.makeup_db, 0), -12, 12) : 0
-        };
+        return normalizarEfeitosAudio(efeitos);
     }
 
     /**
@@ -5928,22 +5972,9 @@ export class ProgramPlayer {
         const est = this._estadoAudioAoVivo();
         let g = est.grafos.get(el);
         if (g) return g;
-        const nos = {};
+        let nos;
         try {
-            nos.hpf = ctx.createBiquadFilter();
-            nos.hpf.type = "highpass";
-            nos.low = ctx.createBiquadFilter();
-            nos.low.type = "lowshelf";
-            nos.low.frequency.value = 250;
-            nos.mid = ctx.createBiquadFilter();
-            nos.mid.type = "peaking";
-            nos.mid.frequency.value = 1000;
-            nos.mid.Q.value = 1.0;
-            nos.high = ctx.createBiquadFilter();
-            nos.high.type = "highshelf";
-            nos.high.frequency.value = 3000;
-            nos.comp = ctx.createDynamicsCompressor();
-            nos.makeup = ctx.createGain();
+            nos = criarNosCadeia(ctx);
         } catch (err) {
             console.warn("[player] nós de áudio ao vivo não criados; elemento segue no caminho normal:", err);
             return null;
@@ -5954,44 +5985,28 @@ export class ProgramPlayer {
             console.warn("[player] createMediaElementSource falhou; elemento segue no caminho normal:", err);
             return null;
         }
-        g = { el, ctx, nos, gate: null, topologia: "", p: null };
+        g = { el, ctx, nos, gate: null, topologia: "", destino: null, p: null };
         est.grafos.set(el, g);
         return g;
     }
 
     _desconectarInterno(g) {
-        const nos = [g.nos.fonte, g.nos.hpf, g.nos.low, g.nos.mid, g.nos.high, g.gate, g.nos.comp, g.nos.makeup];
-        nos.forEach(n => { try { if (n) n.disconnect(); } catch (_) { /* já estava solto */ } });
+        if (!g || !g.nos) return;
+        desconectarNosCadeia(g.nos, g.gate, g.nos.fonte);
     }
 
     _aplicarParams(g, p) {
+        if (!g || !g.nos || !p) return;
         try {
-            if (p.eqOn && p.hpfHz > 0) g.nos.hpf.frequency.value = p.hpfHz;
-            if (p.eqOn) {
-                g.nos.low.gain.value = p.lowDb;
-                g.nos.mid.gain.value = p.midDb;
-                g.nos.high.gain.value = p.highDb;
-            }
-            if (g.gate) g.gate.parameters.get("threshold").value = p.gateDb;
-            if (p.dynOn && p.compRatio > 1) {
-                g.nos.comp.threshold.value = p.compThreshDb;
-                g.nos.comp.ratio.value = p.compRatio;
-            }
-            g.nos.makeup.gain.value = Math.pow(10, p.makeupDb / 20);
+            aplicarParametros(g.nos, g.gate, p);
         } catch (err) {
             console.warn("[player] falha ao ajustar parâmetro de áudio ao vivo (som continua):", err);
         }
     }
 
-    /** Ordem fechada do contrato E2; blocos desligados simplesmente saem da lista. */
+    /** Ordem fechada do contrato E2 delegada a audioCadeia.js. */
     _topologiaAudioAoVivo(p, comGate) {
-        const t = ["fonte"];
-        if (p.eqOn && p.hpfHz > 0) t.push("hpf");       // hpf 0 = desligado
-        if (p.eqOn) t.push("low", "mid", "high");
-        if (comGate) t.push("gate");                    // gate_db -90 = desligado
-        if (p.dynOn && p.compRatio > 1) t.push("comp"); // ratio 1 = compressor transparente
-        t.push("makeup", "destino");
-        return t.join(">");
+        return topologiaCadeia(p, comGate);
     }
 
     /**
@@ -6001,40 +6016,34 @@ export class ProgramPlayer {
     _religarGrafo(g, p) {
         if (!g || !p) return;
         g.p = p;
+        const est = this._estadoAudioAoVivo();
         // Gate sob demanda: só existe após o módulo carregar; sem ele a cadeia segue.
-        if (p.dynOn && p.gateDb > -90 && !g.gate &&
-            this._estadoAudioAoVivo().gatePronto && typeof AudioWorkletNode === "function") {
+        if (precisaGate(p) && !g.gate && est.gatePronto) {
             try {
-                g.gate = new AudioWorkletNode(g.ctx, "capiau-audio-gate");
+                g.gate = criarGate(g.ctx);
             } catch (err) {
                 g.gate = null;
                 console.warn("[player] nó do gate não criou; cadeia segue sem gate:", err);
             }
         }
         const topo = this._topologiaAudioAoVivo(p, !!g.gate);
-        if (topo === g.topologia) {
+        const destino = this._destinoAudioAoVivo(g.ctx);
+        if (topo === g.topologia && g.destino === destino) {
             this._aplicarParams(g, p); // só valores mudaram: barato, sem rewiring
             return;
         }
         try {
-            this._desconectarInterno(g);
-            const mapa = { hpf: g.nos.hpf, low: g.nos.low, mid: g.nos.mid, high: g.nos.high,
-                           gate: g.gate, comp: g.nos.comp, makeup: g.nos.makeup };
-            const nomes = topo.split(">"); // nomes[0] é sempre "fonte"
-            let atual = g.nos.fonte;
-            for (let i = 1; i < nomes.length; i++) {
-                const prox = nomes[i] === "destino" ? g.ctx.destination : mapa[nomes[i]];
-                atual.connect(prox);
-                atual = prox;
-            }
+            ligarCadeia(g.nos, g.gate, g.nos.fonte, destino, topo);
             g.topologia = topo;
-            this._estadoAudioAoVivo().ativos.add(g);
+            g.destino = destino;
+            est.ativos.add(g);
         } catch (err) {
             console.error("[player] falha na religação do grafo; caindo para passagem direta:", err);
             try {
-                this._desconectarInterno(g);
-                g.nos.fonte.connect(g.ctx.destination);
+                desconectarNosCadeia(g.nos, g.gate, g.nos.fonte);
+                g.nos.fonte.connect(destino);
                 g.topologia = "fonte>destino";
+                g.destino = destino;
             } catch (err2) {
                 console.error("[player] passagem direta também falhou; áudio pode ter sumido:", err2);
             }
@@ -6072,7 +6081,7 @@ export class ProgramPlayer {
             return false;
         }
         this._estadoAudioAoVivo().retomadas = 0;
-        if (p.dynOn && p.gateDb > -90) this._carregarGateAoVivo(ctx);
+        if (precisaGate(p)) this._carregarGateAoVivo(ctx);
         const g = this._obterGrafo(el, ctx);
         if (!g) return false; // falhou criar: elemento intocado, som pelo caminho normal
         this._religarGrafo(g, p);
@@ -6085,19 +6094,381 @@ export class ProgramPlayer {
      * fonte->destino direto (passagem plana). Elemento nunca roteado = no-op.
      */
     liberarAudioAoVivo(el) {
-        const g = (el && typeof el === "object") ? this._estadoAudioAoVivo().grafos.get(el) : null;
+        const est = this._estadoAudioAoVivo();
+        const g = (el && typeof el === "object") ? est.grafos.get(el) : null;
         if (!g) return;
-        this._estadoAudioAoVivo().ativos.delete(g);
+        est.ativos.delete(g);
         try {
+            const destino = this._destinoAudioAoVivo(g.ctx);
             this._desconectarInterno(g);
-            g.nos.fonte.connect(g.ctx.destination);
+            g.nos.fonte.connect(destino);
             g.topologia = "fonte>destino";
+            g.destino = destino;
             g.p = null;
         } catch (err) {
             console.error("[player] falha ao liberar grafo de áudio:", err);
         }
     }
+
+    /**
+     * Task 19: roteia elementos sem efeitos ativos em passagem plana até o barramento
+     * do medidor estéreo, apenas quando a UI do medidor está montada e o AudioContext
+     * já está em "running" (nunca cria MediaElementSource com contexto suspenso).
+     */
+    rotearParaMedidorAoVivo(el) {
+        if (!el || typeof el !== "object") return false;
+        if (!this.audioAoVivoDisponivel() || !this.el("program-audio-meter")) return false;
+        const ctx = this._ctxAudioAoVivo();
+        if (!ctx) return false;
+        if (ctx.state !== "running") {
+            if (this.isPlaying) this._retomarContextoAudioAoVivo();
+            return false;
+        }
+        const destino = this._destinoAudioAoVivo(ctx);
+        const est = this._estadoAudioAoVivo();
+        if (!est.medidor) return false;
+        const g = this._obterGrafo(el, ctx);
+        if (!g) return false;
+        est.ativos.delete(g);
+        if (g.topologia !== "fonte>destino" || g.destino !== destino) {
+            try {
+                desconectarNosCadeia(g.nos, g.gate, g.nos.fonte);
+                g.nos.fonte.connect(destino);
+                g.topologia = "fonte>destino";
+                g.destino = destino;
+                g.p = null;
+            } catch (err) {
+                console.warn("[player] falha ao rotear elemento para o medidor:", err);
+                return false;
+            }
+        } else {
+            g.p = null;
+        }
+        return true;
+    }
     /* C1-FIM */
+
+    _estadoMeterUI() {
+        if (!this._meterUiState) {
+            this._meterUiState = {
+                clipLatched: false,
+                peakHoldPctL: 0,
+                peakHoldPctR: 0,
+                peakHoldUntilL: 0,
+                peakHoldUntilR: 0,
+                boundClipEl: null,
+                boundResizerEl: null,
+                boundMeterDblEl: null,
+                boundRestoreEl: null,
+                meterWidth: AUDIO_METER_DEFAULT_WIDTH,
+                meterCollapsed: false,
+                meterLayoutLoaded: false
+            };
+        }
+        return this._meterUiState;
+    }
+
+    _atualizarOffsetPainelMedidor() {
+        const st = this._estadoMeterUI();
+        const panelEl = this.el("program-player-panel");
+        if (!panelEl || !panelEl.style) return;
+        const offsetPx = st.meterCollapsed
+            ? AUDIO_METER_RESIZER_WIDTH
+            : (st.meterWidth + AUDIO_METER_RESIZER_WIDTH);
+        if (typeof panelEl.style.setProperty === "function") {
+            panelEl.style.setProperty("--program-meter-offset", `${offsetPx}px`);
+        } else {
+            panelEl.style["--program-meter-offset"] = `${offsetPx}px`;
+        }
+    }
+
+    /** Ajusta a largura do medidor lateral (18..96 px) e revela a escala dBFS a partir de 42 px. */
+    setAudioMeterWidth(widthPx, { persist = true } = {}) {
+        const st = this._estadoMeterUI();
+        const num = Number(widthPx);
+        const w = Number.isFinite(num)
+            ? Math.round(Math.max(AUDIO_METER_MIN_WIDTH, Math.min(AUDIO_METER_MAX_WIDTH, num)))
+            : AUDIO_METER_DEFAULT_WIDTH;
+        st.meterWidth = w;
+
+        const meterEl = this.el("program-audio-meter");
+        if (meterEl) {
+            if (meterEl.style) {
+                meterEl.style.width = `${w}px`;
+                meterEl.style.flexBasis = `${w}px`;
+            }
+            if (meterEl.classList && typeof meterEl.classList.toggle === "function") {
+                meterEl.classList.toggle("show-scale", w >= AUDIO_METER_SCALE_THRESHOLD);
+            }
+        }
+        this._atualizarOffsetPainelMedidor();
+
+        if (persist && typeof localStorage !== "undefined") {
+            try {
+                localStorage.setItem(AUDIO_METER_WIDTH_STORAGE_KEY, String(w));
+            } catch (_) {}
+        }
+        if (typeof syncProgramViewport === "function") syncProgramViewport();
+        return w;
+    }
+
+    /** Recolhe ou expande o medidor lateral de áudio, exibindo a linha restauradora de 4 px. */
+    setAudioMeterCollapsed(collapsed, { persist = true } = {}) {
+        const st = this._estadoMeterUI();
+        const isCollapsed = Boolean(collapsed);
+        st.meterCollapsed = isCollapsed;
+
+        const meterEl = this.el("program-audio-meter");
+        const resizerEl = this.el("program-audio-meter-resizer");
+        const restoreEl = this.el("reopen-program-audio-meter");
+
+        if (meterEl && meterEl.classList && typeof meterEl.classList.toggle === "function") {
+            meterEl.classList.toggle("collapsed", isCollapsed);
+        }
+        if (resizerEl && resizerEl.classList && typeof resizerEl.classList.toggle === "function") {
+            resizerEl.classList.toggle("collapsed", isCollapsed);
+        }
+        if (restoreEl && restoreEl.style) {
+            restoreEl.style.display = isCollapsed ? "block" : "none";
+        }
+        this._atualizarOffsetPainelMedidor();
+
+        if (persist && typeof localStorage !== "undefined") {
+            try {
+                localStorage.setItem(AUDIO_METER_COLLAPSED_STORAGE_KEY, isCollapsed ? "1" : "0");
+            } catch (_) {}
+        }
+        if (typeof syncProgramViewport === "function") syncProgramViewport();
+        return isCollapsed;
+    }
+
+    /** Alterna o estado recolhido/expandido do medidor lateral de áudio. */
+    toggleAudioMeterCollapsed() {
+        const st = this._estadoMeterUI();
+        return this.setAudioMeterCollapsed(!st.meterCollapsed);
+    }
+
+    _vincularControlesMedidor() {
+        const st = this._estadoMeterUI();
+        const meterEl = this.el("program-audio-meter");
+        const resizerEl = this.el("program-audio-meter-resizer");
+        const restoreEl = this.el("reopen-program-audio-meter");
+
+        if (!st.meterLayoutLoaded && meterEl) {
+            st.meterLayoutLoaded = true;
+            let savedW = AUDIO_METER_DEFAULT_WIDTH;
+            let savedCollapsed = false;
+            if (typeof localStorage !== "undefined") {
+                try {
+                    const rawW = Number(localStorage.getItem(AUDIO_METER_WIDTH_STORAGE_KEY));
+                    if (Number.isFinite(rawW) && rawW > 0) savedW = rawW;
+                    savedCollapsed = localStorage.getItem(AUDIO_METER_COLLAPSED_STORAGE_KEY) === "1";
+                } catch (_) {}
+            }
+            this.setAudioMeterWidth(savedW, { persist: false });
+            this.setAudioMeterCollapsed(savedCollapsed, { persist: false });
+        }
+
+        if (resizerEl && st.boundResizerEl !== resizerEl && typeof resizerEl.addEventListener === "function") {
+            st.boundResizerEl = resizerEl;
+            resizerEl.addEventListener("dblclick", (e) => {
+                if (typeof e.preventDefault === "function") e.preventDefault();
+                if (typeof window !== "undefined" && typeof window.getSelection === "function") {
+                    window.getSelection()?.removeAllRanges();
+                }
+                this.setAudioMeterCollapsed(true);
+            });
+            resizerEl.addEventListener("mousedown", (e) => {
+                if (e.button !== undefined && e.button !== 0) return;
+                if (typeof e.preventDefault === "function") e.preventDefault();
+                const startX = e.clientX;
+                const startWidth = st.meterWidth || AUDIO_METER_DEFAULT_WIDTH;
+                let collapseByDrag = false;
+                let pendingRaf = null;
+                let latestX = startX;
+
+                if (typeof document !== "undefined" && document.body?.classList) {
+                    document.body.classList.add("layout-resizing");
+                }
+                resizerEl.classList?.add("dragging");
+
+                const applyDrag = () => {
+                    pendingRaf = null;
+                    const rawWidth = startWidth + (startX - latestX);
+                    if (rawWidth < AUDIO_METER_COLLAPSE_DRAG_THRESHOLD) {
+                        collapseByDrag = true;
+                    } else {
+                        collapseByDrag = false;
+                        this.setAudioMeterWidth(rawWidth, { persist: false });
+                    }
+                };
+
+                const onMove = (moveEvt) => {
+                    latestX = moveEvt.clientX;
+                    if (typeof requestAnimationFrame === "function") {
+                        if (!pendingRaf) pendingRaf = requestAnimationFrame(applyDrag);
+                    } else {
+                        applyDrag();
+                    }
+                };
+
+                const onUp = () => {
+                    if (pendingRaf && typeof cancelAnimationFrame === "function") {
+                        cancelAnimationFrame(pendingRaf);
+                        pendingRaf = null;
+                        applyDrag();
+                    }
+                    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+                        window.removeEventListener("mousemove", onMove);
+                        window.removeEventListener("mouseup", onUp);
+                    }
+                    if (typeof document !== "undefined" && document.body?.classList) {
+                        document.body.classList.remove("layout-resizing");
+                    }
+                    resizerEl.classList?.remove("dragging");
+
+                    if (collapseByDrag) {
+                        this.setAudioMeterWidth(startWidth, { persist: true });
+                        this.setAudioMeterCollapsed(true, { persist: true });
+                    } else {
+                        this.setAudioMeterWidth(st.meterWidth, { persist: true });
+                    }
+                };
+
+                if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+                    window.addEventListener("mousemove", onMove);
+                    window.addEventListener("mouseup", onUp);
+                }
+            });
+        }
+
+        if (meterEl && st.boundMeterDblEl !== meterEl && typeof meterEl.addEventListener === "function") {
+            st.boundMeterDblEl = meterEl;
+            meterEl.addEventListener("dblclick", (e) => {
+                if (e.target && typeof e.target.closest === "function" && e.target.closest("#program-audio-meter-clip, button")) {
+                    return;
+                }
+                if (typeof e.preventDefault === "function") e.preventDefault();
+                if (typeof window !== "undefined" && typeof window.getSelection === "function") {
+                    window.getSelection()?.removeAllRanges();
+                }
+                this.setAudioMeterCollapsed(true);
+            });
+        }
+
+        if (restoreEl && st.boundRestoreEl !== restoreEl && typeof restoreEl.addEventListener === "function") {
+            st.boundRestoreEl = restoreEl;
+            restoreEl.addEventListener("click", () => this.setAudioMeterCollapsed(false));
+        }
+    }
+
+    _vincularBotaoClipMedidor(clipBtn = this.el("program-audio-meter-clip")) {
+        const st = this._estadoMeterUI();
+        if (clipBtn && st.boundClipEl !== clipBtn && typeof clipBtn.addEventListener === "function") {
+            st.boundClipEl = clipBtn;
+            clipBtn.addEventListener("click", () => this.resetAudioMeterClip());
+        }
+    }
+
+    /** Limpa o estado travado do LED CLIP do medidor estéreo. */
+    resetAudioMeterClip() {
+        const st = this._estadoMeterUI();
+        st.clipLatched = false;
+        const clipBtn = this.el("program-audio-meter-clip");
+        if (clipBtn) {
+            if (clipBtn.classList) {
+                clipBtn.classList.remove("clipped");
+                clipBtn.classList.remove("active");
+            }
+            if (typeof clipBtn.setAttribute === "function") {
+                clipBtn.setAttribute("aria-pressed", "false");
+            }
+        }
+    }
+
+    /** Recolhe barras e marcadores de peak hold sem apagar o LED CLIP travado. */
+    resetAudioMeterBars() {
+        const st = this._estadoMeterUI();
+        st.peakHoldPctL = 0;
+        st.peakHoldPctR = 0;
+        st.peakHoldUntilL = 0;
+        st.peakHoldUntilR = 0;
+        const canais = [
+            [this.el("program-audio-meter-fill-l"), this.el("program-audio-meter-peak-l")],
+            [this.el("program-audio-meter-fill-r"), this.el("program-audio-meter-peak-r")]
+        ];
+        for (const [fillEl, peakEl] of canais) {
+            if (fillEl) {
+                if (fillEl.style) fillEl.style.clipPath = "inset(100% 0 0 0)";
+                if (fillEl.dataset) {
+                    fillEl.dataset.pct = "0.0";
+                    fillEl.dataset.db = "-inf";
+                }
+            }
+            if (peakEl && peakEl.style) {
+                peakEl.style.opacity = "0";
+                peakEl.style.bottom = "0%";
+            }
+        }
+    }
+
+    /** Atualiza barras L/R, peak hold e LED CLIP do medidor estéreo a 60 fps durante o playback. */
+    updateAudioMeterUI(now = (typeof performance !== "undefined" ? performance.now() : Date.now())) {
+        const meterEl = this.el("program-audio-meter");
+        if (!meterEl) return;
+        const st = this._estadoMeterUI();
+        const fillL = this.el("program-audio-meter-fill-l");
+        const fillR = this.el("program-audio-meter-fill-r");
+        const peakElL = this.el("program-audio-meter-peak-l");
+        const peakElR = this.el("program-audio-meter-peak-r");
+        const clipBtn = this.el("program-audio-meter-clip");
+        this._vincularBotaoClipMedidor(clipBtn);
+        this._vincularControlesMedidor();
+
+        const est = this._estadoAudioAoVivo();
+        if (!(this.isPlaying && est.ctx?.state === "running" && est.medidor)) {
+            this.resetAudioMeterBars();
+            return;
+        }
+
+        const { dbL, dbR, pctL, pctR, clipped } = lerNiveisMedidor(est.medidor);
+        const atualizarCanal = (fillEl, peakEl, db, pct, pctKey, untilKey) => {
+            const pctVal = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+            if (fillEl) {
+                if (fillEl.style) fillEl.style.clipPath = `inset(${(100 - pctVal).toFixed(1)}% 0 0 0)`;
+                if (fillEl.dataset) {
+                    fillEl.dataset.pct = pctVal.toFixed(1);
+                    fillEl.dataset.db = Number.isFinite(db) ? db.toFixed(1) : "-inf";
+                }
+            }
+            if (pctVal >= st[pctKey]) {
+                st[pctKey] = pctVal;
+                st[untilKey] = now + 900;
+            } else if (now > st[untilKey]) {
+                st[pctKey] = Math.max(pctVal, st[pctKey] - 1.5);
+            }
+            if (peakEl && peakEl.style) {
+                peakEl.style.bottom = `${st[pctKey].toFixed(1)}%`;
+                peakEl.style.opacity = st[pctKey] > 0.5 ? "1" : "0";
+            }
+        };
+
+        atualizarCanal(fillL, peakElL, dbL, pctL, "peakHoldPctL", "peakHoldUntilL");
+        atualizarCanal(fillR, peakElR, dbR, pctR, "peakHoldPctR", "peakHoldUntilR");
+
+        if (clipped) {
+            st.clipLatched = true;
+        }
+        if (st.clipLatched && clipBtn) {
+            if (clipBtn.classList) {
+                clipBtn.classList.add("clipped");
+                clipBtn.classList.add("active");
+            }
+            if (typeof clipBtn.setAttribute === "function") {
+                clipBtn.setAttribute("aria-pressed", "true");
+            }
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────────
     // FONTE DE ÁUDIO TRATADA (Etapa 3, Tipo B) - contrato F4.

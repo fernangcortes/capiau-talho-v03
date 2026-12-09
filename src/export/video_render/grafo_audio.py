@@ -1,6 +1,6 @@
 """Grafo de AUDIO do render: cadeia por clipe + mixagem por pista (pacote B).
 
-CONTRATO E2 (player.js:5254-5398, `_topologiaAudioAoVivo`) - ordem FECHADA:
+CONTRATO E2 (src/ui/js/audioCadeia.js, `topologiaCadeia`) - ordem FECHADA:
 
     fonte -> volume -> hpf -> low -> mid -> high -> gate -> comp -> makeup -> destino
 
@@ -65,6 +65,7 @@ DIVERGENCIAS DE PARIDADE CONHECIDAS (medidas; ver scratch/render_agentes/audio_b
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import automacao
 from . import fade
 from . import modelo
 
@@ -499,12 +500,85 @@ def _filtros_retime(clipe: modelo.Clipe) -> List[str]:
 # Cadeia por clipe
 # ---------------------------------------------------------------------------
 
+def _automacao_extras(clipe: modelo.Clipe, escopo: modelo.Escopo,
+                      offset_ini_s: float) -> Tuple[List[str], bool]:
+    """Gera expressoes de automacao (volume e volume_nivelador) e indica se precisa asetnsamples."""
+    if not escopo.efeito_ligado("volume"):
+        return [], False
+    faixas = getattr(clipe, "faixas", None) or {}
+    exprs: List[str] = []
+    precisa_asetnsamples = False
+    for chave in ("volume", "volume_nivelador"):
+        pts = faixas.get(chave)
+        if not pts:
+            continue
+        expr = automacao.expressao_volume(pts, offset_ini_s)
+        if expr is None:
+            continue
+        exprs.append(expr)
+        if "t" in expr:
+            precisa_asetnsamples = True
+    return exprs, precisa_asetnsamples
+
+
+def _filtros_volume_com_automacao(clipe: modelo.Clipe, pista: modelo.Pista,
+                                  escopo: modelo.Escopo, offset_ini_s: float,
+                                  offset_fim_s: float,
+                                  transicoes: Optional[List[Dict[str, Any]]] = None,
+                                  t0: float = 0.0,
+                                  dur_stream: Optional[float] = None) -> List[str]:
+    """Aplica asetnsamples=n=256:p=0 quando ha rampa de automacao e soma ao estagio de volume."""
+    auto_exprs, precisa_asetnsamples = _automacao_extras(clipe, escopo, offset_ini_s)
+    extras = _expressoes_transicao(transicoes or [], t0) + auto_exprs
+    vol_filtros = _estagio_volume(
+        clipe, pista, escopo,
+        offset_ini_s, offset_fim_s,
+        extras, dur_stream=dur_stream,
+    )
+    if precisa_asetnsamples and vol_filtros:
+        return ["asetnsamples=n=256:p=0"] + vol_filtros
+    return vol_filtros
+
+
+def filtros_prepasse_clipe(clipe: modelo.Clipe, pista: modelo.Pista,
+                           escopo: modelo.Escopo,
+                           inicio_render_s: float = 0.0, *,
+                           fim_render_s: Optional[float] = None,
+                           transicoes: Optional[List[Dict[str, Any]]] = None,
+                           bordas_s: Optional[Tuple[float, float]] = None) -> List[str]:
+    """Filtros de entrada (atrim -> asetpts -> retime -> automacao/volume/fade) para um ramo."""
+    ini_render = float(inicio_render_s)
+    fim_render = float(fim_render_s) if fim_render_s is not None else clipe.fim_s
+    head = max(0.0, ini_render - clipe.inicio_s)
+    tail = max(0.0, clipe.fim_s - fim_render)
+    duracao = clipe.duracao_s - head - tail
+    if duracao <= _EPS_TEMPO:
+        raise ValueError(
+            f"clipe {clipe.id!r} fora da janela de render "
+            f"[{ini_render}, {fim_render}] (duracao efetiva {duracao}).")
+    _ss, dur_fonte = clipe.trecho_fonte(head, duracao)
+    partes: List[str] = [
+        f"atrim=start=0:end={_num(dur_fonte)}",
+        "asetpts=PTS-STARTPTS",
+    ]
+    partes += _filtros_retime(clipe)
+    t0 = clipe.inicio_s + head
+    borda_ini, borda_fim = bordas_s if bordas_s is not None else (clipe.inicio_s, clipe.fim_s)
+    partes += _filtros_volume_com_automacao(
+        clipe, pista, escopo,
+        borda_ini - t0, borda_fim - t0,
+        transicoes=transicoes, t0=t0, dur_stream=duracao,
+    )
+    return partes
+
+
 def cadeia_clipe_audio(clipe: modelo.Clipe, pista: modelo.Pista, seq: modelo.Sequencia,
                        escopo: modelo.Escopo, rotulo_entrada: str, rotulo_saida: str,
                        inicio_render_s: float = 0.0, *,
                        fim_render_s: Optional[float] = None,
                        transicoes: Optional[List[Dict[str, Any]]] = None,
-                       bordas_s: Optional[Tuple[float, float]] = None) -> str:
+                       bordas_s: Optional[Tuple[float, float]] = None,
+                       cadeia_pronta: bool = False) -> str:
     """Ramo completo de UM clipe (ja resolvido pela regra P4) em uma string.
 
         [entrada]atrim -> asetpts -> volume/fade -> eq -> dinamica
@@ -541,26 +615,32 @@ def cadeia_clipe_audio(clipe: modelo.Clipe, pista: modelo.Pista, seq: modelo.Seq
             f"[{ini_render}, {fim_render}] (duracao efetiva {duracao}).")
 
     params = _parametros_fx(clipe, escopo)
-    _ss, dur_fonte = clipe.trecho_fonte(head, duracao)
-    partes: List[str] = [
-        f"{rotulo_entrada}atrim=start=0:end={_num(dur_fonte)}",
-        "asetpts=PTS-STARTPTS",
-    ]
-    # Retime ANTES do volume: fades e transicoes medem no tempo da TIMELINE.
-    partes += _filtros_retime(clipe)
-    # Depois do atrim+asetpts, t=0 e o instante da timeline em que ESTE ramo
-    # comeca (o adelay vem depois do volume). Medir os fades a partir do inicio
-    # da janela de render punha o fade-in de um clipe no meio da janela em t
-    # negativo: fator 0 no clipe inteiro, que saia mudo no arquivo.
-    t0 = clipe.inicio_s + head
-    borda_ini, borda_fim = bordas_s if bordas_s is not None else (clipe.inicio_s, clipe.fim_s)
-    partes += _estagio_volume(clipe, pista, escopo,
-                              borda_ini - t0,
-                              borda_fim - t0,
-                              _expressoes_transicao(transicoes or [], t0),
-                              dur_stream=duracao)
-    partes += _filtros_eq(params)
-    partes += _filtros_dinamica(params)
+    if cadeia_pronta:
+        partes = [
+            f"{rotulo_entrada}atrim=start=0:end={_num(duracao)}",
+            "asetpts=PTS-STARTPTS",
+        ]
+    else:
+        _ss, dur_fonte = clipe.trecho_fonte(head, duracao)
+        partes = [
+            f"{rotulo_entrada}atrim=start=0:end={_num(dur_fonte)}",
+            "asetpts=PTS-STARTPTS",
+        ]
+        # Retime ANTES do volume: fades e transicoes medem no tempo da TIMELINE.
+        partes += _filtros_retime(clipe)
+        # Depois do atrim+asetpts, t=0 e o instante da timeline em que ESTE ramo
+        # comeca (o adelay vem depois do volume). Medir os fades a partir do inicio
+        # da janela de render punha o fade-in de um clipe no meio da janela em t
+        # negativo: fator 0 no clipe inteiro, que saia mudo no arquivo.
+        t0 = clipe.inicio_s + head
+        borda_ini, borda_fim = bordas_s if bordas_s is not None else (clipe.inicio_s, clipe.fim_s)
+        partes += _filtros_volume_com_automacao(
+            clipe, pista, escopo,
+            borda_ini - t0, borda_fim - t0,
+            transicoes=transicoes, t0=t0, dur_stream=duracao,
+        )
+        partes += _filtros_eq(params)
+        partes += _filtros_dinamica(params)
 
     delay_ms = int(round(max(0.0, clipe.inicio_s + head - ini_render) * 1000.0))
     if delay_ms > 0:
@@ -766,10 +846,77 @@ def _estender(clipe: modelo.Clipe, transicoes: List[Dict[str, Any]]) -> modelo.C
                                in_s=clipe.in_s - mais_cedo, out_s=clipe.out_s + mais_tarde)
 
 
+def ramos_da_pista(pista: modelo.Pista, seq: modelo.Sequencia,
+                   escopo: modelo.Escopo, inicio_s: float, fim_s: float,
+                   resolver_tratado: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """Extrai os ramos audiveis da pista na janela [inicio_s, fim_s], com filtros de pre-passe."""
+    ini_r = float(inicio_s)
+    fim_r = float(fim_s)
+    pares = [(r, b) for (r, b) in _recortes_da_pista(seq, pista)
+             if not r.congelado
+             and not getattr(r, 'e_color_matte', False)
+             and not getattr(r, 'e_ajuste', False)
+             and getattr(r, 'tipo', '') != 'text'
+             and getattr(r, 'kind', '') not in ('color_matte', 'adjustment', 'text')
+             and not str(getattr(r, 'id', '')).startswith(('cut_matte_', 'matte_', 'cut_adj_', 'adj_'))]
+    ramos_info: List[Dict[str, Any]] = []
+    for (recorte, bruto, transicoes) in _transicoes_da_pista(pares, escopo, resolver_tratado):
+        bordas = (recorte.inicio_s, recorte.fim_s)
+        tocado = _estender(recorte, transicoes)
+        entrada = _entrada_do_recorte(tocado, bruto, pista, ini_r, fim_r, resolver_tratado)
+        if entrada is None:
+            continue
+        head = max(0.0, ini_r - tocado.inicio_s)
+        tail = max(0.0, tocado.fim_s - fim_r)
+        duracao = max(0.0, tocado.duracao_s - head - tail)
+        filtros_pre = filtros_prepasse_clipe(
+            tocado, pista, escopo,
+            ini_r, fim_render_s=fim_r,
+            transicoes=transicoes, bordas_s=bordas,
+        )
+        ramos_info.append({
+            "clipe": tocado,
+            "recorte": recorte,
+            "bruto": bruto,
+            "pista": pista,
+            "clipe_id": entrada["clipe_id"],
+            "ss": entrada["ss"],
+            "t": entrada["t"],
+            "tratado": entrada["tratado"],
+            "caminho": entrada["caminho"],
+            "entrada": entrada,
+            "transicoes": transicoes,
+            "bordas": bordas,
+            "head": head,
+            "duracao_s": duracao,
+            "filtros_pre": filtros_pre,
+        })
+    return ramos_info
+
+
+def _resolver_cadeia_entrada(resolver_cadeia: Optional[Callable],
+                             recorte: modelo.Clipe, tocado: modelo.Clipe,
+                             head: float, duracao: float) -> Optional[Tuple[str, float]]:
+    if resolver_cadeia is None:
+        return None
+    res = resolver_cadeia(recorte)
+    if not res:
+        return None
+    if isinstance(res, dict):
+        caminho = res.get("caminho")
+        if not caminho:
+            return None
+        inicio_wav = float(res.get("inicio_wav_s", tocado.inicio_s))
+        ss_wav = max(0.0, (tocado.inicio_s + head) - inicio_wav)
+        return str(caminho), round(ss_wav, 9)
+    return str(res), round(head, 9)
+
+
 def camada_pista_audio(pista: modelo.Pista, seq: modelo.Sequencia,
                        escopo: modelo.Escopo, inicio_s: float, fim_s: float,
                        indice_base: int,
-                       resolver_tratado: Optional[Callable] = None
+                       resolver_tratado: Optional[Callable] = None,
+                       resolver_cadeia: Optional[Callable] = None
                        ) -> Tuple[List[Dict[str, Any]], List[str], Optional[str]]:
     """Uma pista de audio inteira em (entradas, filtros, rotulo).
 
@@ -788,30 +935,33 @@ def camada_pista_audio(pista: modelo.Pista, seq: modelo.Sequencia,
     ramos: List[str] = []
     marca = _rotulo_seguro(pista.id)
 
-    # Freeze frame e quadro parado: o player nao toca som nele (nasce sem
-    # parceiro de audio), e ler o trecho da fonte aqui daria som onde nao ha.
-    # Geradores sinteticos (color_matte, ajuste, texto) tambem nao tem audio.
-    pares = [(r, b) for (r, b) in _recortes_da_pista(seq, pista)
-             if not r.congelado
-             and not getattr(r, 'e_color_matte', False)
-             and not getattr(r, 'e_ajuste', False)
-             and getattr(r, 'tipo', '') != 'text'
-             and getattr(r, 'kind', '') not in ('color_matte', 'adjustment', 'text')
-             and not str(getattr(r, 'id', '')).startswith(('cut_matte_', 'matte_', 'cut_adj_', 'adj_'))]
-    for (recorte, bruto, transicoes) in _transicoes_da_pista(pares, escopo, resolver_tratado):
-        bordas = (recorte.inicio_s, recorte.fim_s)
-        tocado = _estender(recorte, transicoes)
-        entrada = _entrada_do_recorte(tocado, bruto, pista,
-                                      inicio_s, fim_s, resolver_tratado)
-        if entrada is None:
-            continue
+    for info in ramos_da_pista(pista, seq, escopo, inicio_s, fim_s, resolver_tratado):
+        recorte = info["recorte"]
+        tocado = info["clipe"]
+        bordas = info["bordas"]
+        transicoes = info["transicoes"]
+        head = info["head"]
+        duracao = info["duracao_s"]
+        entrada = dict(info["entrada"])
+
+        cadeia_info = _resolver_cadeia_entrada(resolver_cadeia, recorte, tocado, head, duracao)
+        cadeia_pronta = cadeia_info is not None
+        if cadeia_info is not None:
+            caminho_cad, ss_cad = cadeia_info
+            entrada["tipo"] = "audio_cadeia"
+            entrada["caminho"] = caminho_cad
+            entrada["ss"] = ss_cad
+            entrada["t"] = round(duracao, 9)
+            entrada["tratado"] = False
+
         indice = indice_base + len(entradas)
         rotulo_saida = f"[a{marca}_{len(ramos)}]"
         filtros.append(cadeia_clipe_audio(
             tocado, pista, seq, escopo,
             f"[{indice}:a]", rotulo_saida,
             inicio_s, fim_render_s=fim_s,
-            transicoes=transicoes, bordas_s=bordas))
+            transicoes=transicoes, bordas_s=bordas,
+            cadeia_pronta=cadeia_pronta))
         entradas.append(entrada)
         ramos.append(rotulo_saida)
 
@@ -837,7 +987,8 @@ def camada_pista_audio(pista: modelo.Pista, seq: modelo.Sequencia,
 def grafo_audio_completo(seq: modelo.Sequencia, escopo: modelo.Escopo,
                          inicio_s: float, fim_s: float,
                          resolver_tratado: Optional[Callable] = None,
-                         indice_base: int = 0) -> Dict[str, Any]:
+                         indice_base: int = 0,
+                         resolver_cadeia: Optional[Callable] = None) -> Dict[str, Any]:
     """Grafo de audio da timeline inteira na janela [inicio_s, fim_s].
 
     Regra P3: itera SO `seq.pistas_audio()`. Um clipe de video e seu parceiro de
@@ -863,7 +1014,8 @@ def grafo_audio_completo(seq: modelo.Sequencia, escopo: modelo.Escopo,
             continue
         ent, filt, rotulo = camada_pista_audio(
             pista, seq, escopo, inicio_s, fim_s,
-            indice_base + len(entradas), resolver_tratado)
+            indice_base + len(entradas), resolver_tratado,
+            resolver_cadeia=resolver_cadeia)
         if rotulo is None:
             continue
         entradas.extend(ent)

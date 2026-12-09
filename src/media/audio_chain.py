@@ -78,7 +78,7 @@ _PARAMS_POR_PASSO: Dict[str, Tuple[int, int]] = {
     "deesser": (0, 0),
     "anlmdn": (0, 0),
     "afftdn": (0, 1),   # [nr_db]
-    "denoise_ia": (0, 1),  # [atenuacao_db | "sem_limite"] - gramatica do worker
+    "denoise_ia": (0, 2),  # [atenuacao_db | "sem_limite", mix_pct] - gramatica do worker
     "speechnorm": (0, 0),
     "loudnorm": (0, 2), # [alvo_lufs, teto_dbtp]
     "alimiter": (0, 1), # [teto_dbtp]
@@ -92,6 +92,8 @@ _CHAVES_OPCOES = (
     "denoise_ia",        # bool -> passo "denoise_ia" (CARO: roda no worker a
                          #         ~0,7x tempo real, ~50x mais lento que o ffmpeg)
     "denoise_ia_db",     # float opcional -> "denoise_ia:<dB>" (so se denoise_ia)
+    "denoise_ia_sem_limite",  # bool -> "denoise_ia:sem_limite" (so se denoise_ia)
+    "denoise_ia_mix",    # float 0..100 opcional -> 2o param de denoise_ia quando < 100%
     "speechnorm",        # bool
     "loudnorm",          # bool
     "alvo_lufs",         # float (loudnorm)
@@ -196,10 +198,12 @@ def _partir_passo(passo: str) -> Tuple[str, List[str]]:
         raise ValueError(
             f"Passo {nome} aceita de {minimo} a {maximo} parametro(s), "
             f"recebeu {len(params)}: {passo!r}.")
-    for p in params:
-        if nome == _PASSO_IA_RESERVADO and p.strip().lower() == _TOKEN_SEM_LIMITE_IA:
+    for idx, p in enumerate(params):
+        if nome == _PASSO_IA_RESERVADO and idx == 0 and p.strip().lower() == _TOKEN_SEM_LIMITE_IA:
             continue  # "sem_limite" e literal na gramatica do worker, nao numero
-        float(p)  # todo outro parametro desta etapa e numerico; ValueError propaga
+        val = float(p)  # todo outro parametro desta etapa e numerico; ValueError propaga
+        if nome == _PASSO_IA_RESERVADO and idx == 1 and (val < 0.0 or val > 100.0 or val != val):
+            raise ValueError(f"Mix do passo {nome} deve ficar entre 0 e 100%: {passo!r}.")
     return nome, params
 
 
@@ -256,20 +260,42 @@ def normalizar_cadeia(opcoes: Optional[Dict[str, Any]]) -> List[str]:
         # ETAPA 4 chegou: intencao -> passo de IA na posicao canonica (apos o
         # denoise classico, antes do speechnorm/loudnorm). CARO: quem executa
         # e o worker de audio a ~0,7x tempo real - nunca este modulo.
-        db = o.get("denoise_ia_db")
-        if db is not None:
+        sem_limite_ia = bool(o.get("denoise_ia_sem_limite"))
+        mix_raw = o.get("denoise_ia_mix")
+        mix_num = None
+        if mix_raw is not None:
             try:
-                db_num = float(db)
+                mix_num = float(mix_raw)
             except (TypeError, ValueError):
                 raise ValueError(
-                    f"denoise_ia_db invalido: {db!r} (use numero em dB, ex.: 12).")
-            if db_num <= 0:
+                    f"denoise_ia_mix invalido: {mix_raw!r} (use 0 a 100%).")
+            if mix_num < 0 or mix_num > 100 or mix_num != mix_num:
                 raise ValueError(
-                    f"denoise_ia_db invalido: {db_num:g} dB nao reduz ruido "
-                    "algum (use valor positivo, ex.: 6 a 18).")
-            cadeia.append(_parte(_PASSO_IA_RESERVADO, [_num(db_num)]))
+                    f"denoise_ia_mix fora de [0, 100]: {mix_num:g}%.")
+
+        params_ia: List[str] = []
+        if sem_limite_ia:
+            params_ia.append(_TOKEN_SEM_LIMITE_IA)
         else:
-            cadeia.append(_PASSO_IA_RESERVADO)
+            db = o.get("denoise_ia_db")
+            if db is not None:
+                try:
+                    db_num = float(db)
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"denoise_ia_db invalido: {db!r} (use numero em dB, ex.: 12).")
+                if db_num <= 0:
+                    raise ValueError(
+                        f"denoise_ia_db invalido: {db_num:g} dB nao reduz ruido "
+                        "algum (use valor positivo, ex.: 6 a 18).")
+                params_ia.append(_num(db_num))
+
+        if mix_num is not None and mix_num < 100.0 - 1e-6:
+            if not params_ia:
+                params_ia.append(_num(12.0))
+            params_ia.append(_num(mix_num))
+
+        cadeia.append(_parte(_PASSO_IA_RESERVADO, params_ia) if params_ia else _PASSO_IA_RESERVADO)
 
     if o.get("speechnorm"):
         cadeia.append("speechnorm")

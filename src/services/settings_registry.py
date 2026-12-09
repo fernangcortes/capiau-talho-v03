@@ -626,6 +626,19 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "help_tech": "Default do allow_proxy_fallback do POST .../render. false = preflight lista os órfãos e a rota recusa com 400 (decisão do plano: nunca cair calado para proxy); true = segue em proxy com marca no nome e aviso explícito. O checkbox do modal autoriza por export sem alterar este default.",
         "category": "timeline", "level": "simple", "scope": "both", "requires_reprocess": False,
     },
+    {
+        "key": "render.audio_cadeia", "type": "enum", "default": "auto",
+        "enum": ["auto", "navegador", "ffmpeg"],
+        "enum_labels": {
+            "auto": "Automático (navegador quando validado)",
+            "navegador": "Navegador (mesmo grafo do player)",
+            "ffmpeg": "FFmpeg (reserva local)",
+        },
+        "label": "Áudio do export: motor de EQ e dinâmica",
+        "help": "Define como clipes com gate ou compressor são processados na exportação. No modo Automático, usa o mesmo motor de áudio do player no navegador quando validado; 'FFmpeg' força o processamento clássico sem navegador.",
+        "help_tech": "Controla cadeia_audio.montar_cadeias: 'auto' usa navegador quando AUDIO_NAVEGADOR_PARIDADE_MEDIDA=True; 'navegador' força o uso da página OfflineAudioContext; 'ffmpeg' mantém o grafo FFmpeg como reserva.",
+        "category": "timeline", "level": "pro", "scope": "global", "requires_reprocess": False,
+    },
 
     # -- Agente & Chat --------------------------------------------------------
     {

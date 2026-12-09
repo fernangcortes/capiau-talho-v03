@@ -884,6 +884,21 @@ GLOSSARIO: dict[str, dict] = {
         "relacionado": ["voz_limpa", "denoise_ia", "atenuacao",
                         "ambiencia_preservada", "previa_15s"],
     },
+    "mistura_ia": {
+        "titulo": "Mistura (Original e IA)",
+        "resumo": "Controla quanto do audio tratado pela IA entra no resultado "
+                  "final em relacao ao audio original antes da limpeza (0% a 100%).",
+        "detalhe": "Funciona como um controle Dry/Wet: em 100% sai apenas o "
+                   "sinal limpo pela rede neural. Em valores intermediarios como "
+                   "70% a 85%, voce mistura 70% de voz limpa com 30% do sinal "
+                   "original para devolver textura natural da sala quando a "
+                   "limpeza pesada soa seca demais.",
+        "na_pratica": "Comece em 100% e, se a voz soar artificial na previa, "
+                      "reduza para 70% a 85% para trazer de volta um pouco da "
+                      "ambiencia original.",
+        "secao": "tratamento",
+        "relacionado": ["denoise_ia", "atenuacao", "resgate_ia", "voz_limpa_ia"],
+    },
 }
 
 

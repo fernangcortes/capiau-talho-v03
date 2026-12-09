@@ -44,7 +44,9 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from src.core.tasks import TASK_MANAGER
 from src.navegador import CapturaCancelada, Navegador
 
+from . import cadeia_audio
 from . import comando
+from . import fidelidade
 from . import midia
 from . import recibo as _recibo
 from . import titulos as _titulos
@@ -440,6 +442,8 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
     destino_final: Optional[Path] = None
     parcial: Optional[Path] = None
     tmpdir: Optional[Path] = None
+    tmpdir_audio: Optional[Path] = None
+    scripts_filtro: List[Path] = []
     navegador_job: Optional[Navegador] = None
     gerador_titulos = None  # navegador headless dos titulos: aberto so se houver titulo
 
@@ -522,22 +526,71 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
             f"{duracao_total:.1f}s, {param['largura']}x{param['altura']}, "
             f"encoder={nome_encoder}, saida={destino_final}")
 
-        # ---- Titulos ---------------------------------------------------------
+        # ---- Navegador unico (Titulos e/ou Cadeia de Audio WebAudio) --------
         # Um navegador por job (a API sincrona do playwright pertence a esta
-        # thread); fotos em cache por conteudo, reaproveitadas entre segmentos e
-        # entre exports. Sem navegador o render segue SEM titulos, com aviso.
-        fn_titulos = None
-        if any(c.tipo == "text" for c in sequencia.clipes):
+        # thread); reutilizado entre cadeia de audio e titulos. Render so com
+        # EQ ou sem dinamica NUNCA sobe navegador quando nao ha titulos.
+        tem_titulos = any(c.tipo == "text" for c in sequencia.clipes)
+        modo_audio = str(cfg.get("render.audio_cadeia") or "auto").strip().lower()
+        habilita_audio_nav = (
+            (modo_audio == "navegador")
+            or (modo_audio == "auto" and fidelidade.AUDIO_NAVEGADOR_PARIDADE_MEDIDA)
+        )
+        precisa_audio_nav = (
+            not param["mute_audio"]
+            and habilita_audio_nav
+            and any(cadeia_audio.precisa_cadeia(c, pedido.escopo) for c in em_cena)
+        )
+
+        if tem_titulos or precisa_audio_nav:
             from src.config import CONFIG
             pasta_titulos = Path(CONFIG.CACHE_DIR) / "titulos"
-            fontes_proj = _fontes_do_projeto(timeline_id)
+            fontes_proj = _fontes_do_projeto(timeline_id) if tem_titulos else []
+            pasta_nav = (pasta_titulos / "_nav") if tem_titulos else (parcial.with_name(parcial.stem + "_audio") / "_nav")
             navegador_job = Navegador(
-                pasta_titulos / "_nav",
+                pasta_nav,
                 fontes=fontes_proj,
                 cancelado=lambda: TASK_MANAGER.is_cancelled(chave),
                 rotulo=f"render_{timeline_id}",
             )
             _registrar_navegador(timeline_id, navegador_job)
+
+        # ---- Audio (Cadeia WebAudio no navegador) ----------------------------
+        fn_cadeias_audio = None
+        avisos_acumulados: List[str] = []
+        if precisa_audio_nav:
+            tmpdir_audio = parcial.with_name(parcial.stem + "_audio")
+            tmpdir_audio.mkdir(parents=True, exist_ok=True)
+            TASK_MANAGER.add_log(chave, "[INFO] Processando cadeia de audio (gate/compressor) no navegador...")
+            res_cadeias = cadeia_audio.montar_cadeias(
+                sequencia,
+                pedido.escopo,
+                inicio,
+                fim,
+                rel_midia,
+                navegador_job,
+                tmpdir_audio,
+                modo=modo_audio,
+                paridade_medida=fidelidade.AUDIO_NAVEGADOR_PARIDADE_MEDIDA,
+                cancelado=lambda: TASK_MANAGER.is_cancelled(chave),
+                log=lambda m: TASK_MANAGER.add_log(chave, m),
+            )
+            for av_cad in res_cadeias.avisos:
+                msg_cad = f"{av_cad.get('codigo')}: {av_cad.get('detalhe')}"
+                avisos_acumulados.append(msg_cad)
+                nivel_cad = "WARN" if av_cad.get("nivel") == "warn" else "INFO"
+                TASK_MANAGER.add_log(chave, f"[{nivel_cad}] {msg_cad}", nivel_cad)
+            if res_cadeias.caminhos:
+                fn_cadeias_audio = res_cadeias.resolver_entrada
+
+        # ---- Titulos ---------------------------------------------------------
+        # Fotos em cache por conteudo, reaproveitadas entre segmentos e entre
+        # exports. Sem navegador o render segue SEM titulos, com aviso.
+        fn_titulos = None
+        if tem_titulos:
+            from src.config import CONFIG
+            pasta_titulos = Path(CONFIG.CACHE_DIR) / "titulos"
+            fontes_proj = _fontes_do_projeto(timeline_id)
             gerador_titulos = _titulos.GeradorTitulos(
                 pasta_titulos,
                 fontes=fontes_proj,
@@ -555,7 +608,6 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
 
         resultado_cmd: Dict[str, Any] = {}
         comandos_executados: List[List[str]] = []
-        avisos_acumulados: List[str] = []
         param_exec: Dict[str, Any] = dict(param)
         fracao_feita = 0.0
         for indice, (alvo, s, f) in enumerate(comandos):
@@ -563,7 +615,10 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
                 raise RenderCancelado()
             resultado_cmd = comando.montar_comando(
                 sequencia, pedido, alvo, rel_midia=rel_midia, cfg=cfg,
-                destino_validado=True, inicio_s=s, fim_s=f, titulos=fn_titulos)
+                destino_validado=True, inicio_s=s, fim_s=f, titulos=fn_titulos,
+                cadeias_audio=fn_cadeias_audio)
+            if resultado_cmd.get("filter_complex_script"):
+                scripts_filtro.append(Path(resultado_cmd["filter_complex_script"]))
             if resultado_cmd.get("parametros"):
                 param_exec = dict(resultado_cmd["parametros"])
             comandos_executados.append(list(resultado_cmd["cmd"]))
@@ -640,7 +695,8 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
                 "recibo": dados_recibo}
 
     except (RenderCancelado, CapturaCancelada):
-        _limpar([parcial] if parcial else [], [tmpdir] if tmpdir else [])
+        _limpar(([parcial] if parcial else []) + scripts_filtro,
+                [p for p in (tmpdir, tmpdir_audio) if p])
         TASK_MANAGER.add_log(
             chave,
             "[CANCEL] Render cancelado pelo usuario; ffmpeg/navegador encerrado e arquivo "
@@ -649,7 +705,8 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
                                      label="Cancelado")
         return {"ok": False, "cancelado": True, "caminho": None}
     except Exception as e:
-        _limpar([parcial] if parcial else [], [tmpdir] if tmpdir else [])
+        _limpar(([parcial] if parcial else []) + scripts_filtro,
+                [p for p in (tmpdir, tmpdir_audio) if p])
         TASK_MANAGER.add_log(chave, f"[FAIL] Render falhou: {e}")
         TASK_MANAGER.update_progress(chave, 0.0, "failed", "render", label="Falhou")
         return {"ok": False, "cancelado": False, "erro": str(e)}
@@ -657,7 +714,7 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
         # Redundancia deliberada com os excepts acima: o tmpdir NUNCA sobra,
         # nem num caminho de retorno esquecido.
         _desregistrar_navegador(timeline_id)
-        _limpar([], [tmpdir] if tmpdir else [])
+        _limpar(scripts_filtro, [p for p in (tmpdir, tmpdir_audio) if p])
         if gerador_titulos is not None:
             gerador_titulos.fechar()  # fecha pagina associada
         if navegador_job is not None:

@@ -454,6 +454,41 @@ class TestDenoisar(unittest.TestCase):
             if self.destino.parent.exists() else []
         self.assertEqual(sobras, [])   # temporarios limpos no finally
 
+    def test_mix_dry_wet_combina_linearmente_com_original(self):
+        import numpy as np
+
+        self._preparar_modelo_fake()
+        gravado = {}
+
+        class _MotorConstante:
+            def __init__(self):
+                self.chamadas = []
+
+            def run(self, bloco, sr):
+                self.chamadas.append((bloco.shape, sr))
+                return type("_Out", (), {"samples": np.ones_like(bloco, dtype=np.float32)})()
+
+        def ler_orig(_wav, always_2d=False):
+            return np.full((48000,), 0.2, dtype=np.float32), 48000
+
+        def gravar_cap(caminho, dados, sr):
+            gravado["dados"] = np.array(dados, copy=True)
+            caminho.write_bytes(b"WAV")
+
+        with mock.patch.object(audio_denoise, "motor_disponivel",
+                               return_value={"ok": True, "sherpa_onnx": True, "modelo": True, "motivo": None}), \
+             mock.patch.object(audio_denoise, "hash_modelo_confere", return_value=(True, None)), \
+             mock.patch.object(audio_denoise, "_decodificar_wav", lambda src, tmp, hz: None), \
+             mock.patch.object(audio_denoise, "_ler_wav", ler_orig), \
+             mock.patch.object(audio_denoise, "_gravar_wav", gravar_cap), \
+             mock.patch.object(audio_denoise, "_carregar_denoise",
+                               lambda c, m, a, sl: (_MotorConstante(), [])):
+            res = denoisar(self.origem, self.destino, 12.0, mix=0.5)
+        self.assertTrue(res["ok"], res["erro"])
+        self.assertAlmostEqual(res["mix"], 0.5, places=3)
+        # 0.5 * 1.0 (IA) + 0.5 * 0.2 (orig) = 0.6
+        self.assertTrue(np.allclose(gravado["dados"], 0.6, atol=1e-5))
+
 
 class TestContratoDeImportacaoPreguicoso(unittest.TestCase):
     """O modulo inteiro importa e responde sem NENHUMA dependencia opcional.

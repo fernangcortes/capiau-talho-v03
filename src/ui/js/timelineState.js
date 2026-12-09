@@ -1,6 +1,17 @@
 // Gerenciador de Estado da Timeline em Frames Absolutos (CapIAu-Talho)
 // v2: Multipista dinâmica — o usuário cria quantas pistas quiser + pista de IA dedicada.
 import { STATE } from "./state.js";
+import { deslocar as deslocarFaixa, dividir as dividirFaixa } from "./automacaoFaixa.js";
+
+export const AUDIO_TRACK_ROLES = ["voice", "music", "sfx"];
+
+export function normalizeAudioTrackRole(role) {
+    const r = typeof role === "string" ? role.trim().toLowerCase() : "";
+    if (r === "voice" || r === "voz" || r === "dialogo" || r === "diálogo" || r === "fala") return "voice";
+    if (r === "music" || r === "musica" || r === "música" || r === "trilha") return "music";
+    if (r === "sfx" || r === "efeito" || r === "efeitos") return "sfx";
+    return null;
+}
 
 // --- UTILITÁRIOS DE CONVERSÃO DE TEMPO ---
 
@@ -1564,6 +1575,7 @@ export class CapiauTimelineState {
                         timeline_start: endF / this.fps,
                         ...this.fatiaDoClipe(cut, rightOffset, rightDur)
                     };
+                    this._deslocarFaixasAudio(rightCut, -(rightOffset / (this.fps || 24)));
                     newCuts.push(rightCut);
                     continue;
                 }
@@ -1584,11 +1596,12 @@ export class CapiauTimelineState {
                     const cutOffset = endF - cStart;
                     const newDur = cEnd - endF;
                     const trimmedCut = {
-                        ...cut,
+                        ...JSON.parse(JSON.stringify(cut)),
                         timelineStartFrame: endF,
                         timeline_start: endF / this.fps,
                         ...this.fatiaDoClipe(cut, cutOffset, newDur)
                     };
+                    this._deslocarFaixasAudio(trimmedCut, -(cutOffset / (this.fps || 24)));
                     newCuts.push(trimmedCut);
                     continue;
                 }
@@ -1675,6 +1688,7 @@ export class CapiauTimelineState {
                         timeline_start: endF / this.fps,
                         ...this.fatiaDoClipe(cut, rightOffset, rightDur)
                     };
+                    this._deslocarFaixasAudio(rightCut, -(rightOffset / (this.fps || 24)));
                     intermediateCuts.push(rightCut);
                     continue;
                 }
@@ -1693,11 +1707,12 @@ export class CapiauTimelineState {
                     const cutOffset = endF - cStart;
                     const newDur = cEnd - endF;
                     const trimmedCut = {
-                        ...cut,
+                        ...JSON.parse(JSON.stringify(cut)),
                         timelineStartFrame: endF,
                         timeline_start: endF / this.fps,
                         ...this.fatiaDoClipe(cut, cutOffset, newDur)
                     };
+                    this._deslocarFaixasAudio(trimmedCut, -(cutOffset / (this.fps || 24)));
                     intermediateCuts.push(trimmedCut);
                     continue;
                 }
@@ -2106,6 +2121,7 @@ export class CapiauTimelineState {
                 magnetic: !!t.magnetic,
                 heightPx: t.heightPx != null ? Number(t.heightPx) : null,
                 hidden: !!t.hidden,
+                audioRole: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
                 thumbnailsEnabled: t.thumbnailsEnabled !== undefined ? !!t.thumbnailsEnabled : (t.kind === "video" || !t.kind)
             }));
             if (!this.tracks.some(t => t.kind === "ai")) {
@@ -2129,6 +2145,7 @@ export class CapiauTimelineState {
             syncLocked: true,
             magnetic: false,
             hidden: false,
+            audioRole: null,
             thumbnailsEnabled: false
         };
         this.history.record(() => {
@@ -2186,6 +2203,7 @@ export class CapiauTimelineState {
             syncLocked: true,
             magnetic: false,
             hidden: false,
+            audioRole: null,
             thumbnailsEnabled: false
         };
         this.history.record(() => {
@@ -2268,6 +2286,41 @@ export class CapiauTimelineState {
         track.muted = !track.muted;
         this._emit("timelineTracksChanged", this.tracks);
         this._emit("timelineCutsUpdated", this._getCuts());
+    }
+
+    /** Define explicitamente o papel de áudio da pista ("voice" | "music" | "sfx" | null). */
+    setTrackAudioRole(trackId, role) {
+        const track = this.getTrack(trackId);
+        if (!track || track.kind !== "audio") return false;
+        const nextRole = normalizeAudioTrackRole(role);
+        const curRole = normalizeAudioTrackRole(track.audioRole ?? track.audio_role);
+        if (curRole === nextRole) return false;
+        this.history.record(() => {
+            const liveTrack = this.getTrack(trackId);
+            if (!liveTrack || liveTrack.kind !== "audio") return;
+            liveTrack.audioRole = nextRole;
+            this._emit("timelineTracksChanged", this.tracks);
+            this._emit("timelineCutsUpdated", this._getCuts());
+        });
+        return nextRole;
+    }
+
+    /** Alterna ciclicamente o papel da pista de áudio: Auto (null) -> Voz -> Música -> SFX -> Auto. */
+    cycleTrackAudioRole(trackId) {
+        const track = this.getTrack(trackId);
+        if (!track || track.kind !== "audio") return false;
+        const ordem = [null, "voice", "music", "sfx"];
+        const curRole = normalizeAudioTrackRole(track.audioRole ?? track.audio_role);
+        const idx = ordem.indexOf(curRole);
+        const nextRole = ordem[(idx + 1) % ordem.length];
+        return this.setTrackAudioRole(trackId, nextRole);
+    }
+
+    /** Retorna os IDs de pistas de áudio ativas (não mutadas) explicitamente marcadas como Voz. */
+    getVoiceTrackIds() {
+        return (this.tracks || [])
+            .filter(t => t && t.kind === "audio" && !t.muted && normalizeAudioTrackRole(t.audioRole ?? t.audio_role) === "voice")
+            .map(t => t.id);
     }
 
     _purgeSelectionOnLockedTrack(trackId) {
@@ -2555,6 +2608,8 @@ export class CapiauTimelineState {
             sync_locked: t.syncLocked !== undefined ? !!t.syncLocked : (t.kind !== "ai"),
             magnetic: !!t.magnetic,
             hidden: !!t.hidden,
+            audioRole: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
+            audio_role: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
             thumbnailsEnabled: !!t.thumbnailsEnabled
         }));
     }
@@ -4797,24 +4852,109 @@ export class CapiauTimelineState {
         c.out = (c.in || 0) + (((c.outFrame || 0) - (c.inFrame || 0)) / fps) * this.velocidadeDoClipe(c);
     }
 
+    _clonarValorJson(valor, fallback = undefined) {
+        if (valor === undefined || valor === null) return fallback;
+        try {
+            return JSON.parse(JSON.stringify(valor));
+        } catch (_) {
+            return fallback;
+        }
+    }
+
+    _deslocarFaixasAudio(cut, deltaS) {
+        if (!cut || !cut.keyframes || !Number.isFinite(deltaS) || Math.abs(deltaS) <= 1e-12) return;
+        const kfs = this._clonarValorJson(cut.keyframes, {});
+        let mudou = false;
+        if (typeof deslocarFaixa !== "function") return;
+        for (const canal of ["volume", "volume_nivelador"]) {
+            if (Array.isArray(kfs[canal]) && kfs[canal].length > 0) {
+                kfs[canal] = deslocarFaixa(kfs[canal], deltaS);
+                mudou = true;
+            }
+        }
+        if (mudou) cut.keyframes = kfs;
+    }
+
+    _dividirFaixasAudio(leftCut, rightCut, tauS) {
+        if (!leftCut || !rightCut) return;
+        const rightKfs = rightCut.keyframes ? this._clonarValorJson(rightCut.keyframes, {}) : {};
+        if (leftCut.keyframes_meta !== undefined) {
+            rightCut.keyframes_meta = this._clonarValorJson(leftCut.keyframes_meta, {});
+        }
+        if (leftCut.keyframes && typeof dividirFaixa === "function") {
+            const leftKfs = this._clonarValorJson(leftCut.keyframes, {});
+            for (const canal of ["volume", "volume_nivelador"]) {
+                if (Array.isArray(leftKfs[canal]) && leftKfs[canal].length > 0) {
+                    const { esquerda, direita } = dividirFaixa(leftKfs[canal], tauS);
+                    leftKfs[canal] = esquerda;
+                    rightKfs[canal] = direita;
+                }
+            }
+            leftCut.keyframes = leftKfs;
+        }
+        rightCut.keyframes = rightKfs;
+    }
+
+    clonarClipe(cut, overrides = {}) {
+        if (!cut) return null;
+        const clone = deepCloneSequenceValue(cut, { ...cut });
+        if (!clone.keyframes || typeof clone.keyframes !== "object") {
+            clone.keyframes = {};
+        }
+        if (cut.keyframes_meta !== undefined) {
+            clone.keyframes_meta = deepCloneSequenceValue(cut.keyframes_meta, {});
+        }
+        return { ...clone, ...overrides };
+    }
+
+    duplicateClip(clipId, options = {}) {
+        const cuts = [...this._getCuts()];
+        const src = cuts.find(c => c.id === clipId);
+        if (!src) return null;
+        const trackObj = this.getTrack(src.track);
+        if (trackObj && trackObj.locked) return null;
+        const fps = this.fps || 24;
+        const durFrames = (src.outFrame || 0) - (src.inFrame || 0);
+        const srcStart = src.timelineStartFrame !== undefined ? src.timelineStartFrame : Math.round((src.timeline_start || 0) * fps);
+        const targetStart = options.timelineStartFrame !== undefined ? options.timelineStartFrame : (srcStart + durFrames);
+        const targetTrack = options.track || src.track;
+        let created = null;
+        this.history.record(() => {
+            const nextCuts = [...this._getCuts()];
+            created = this.clonarClipe(src, {
+                id: options.id || `cut_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}_${src.id.endsWith("_a") ? "a" : "v"}`,
+                track: targetTrack,
+                timelineStartFrame: targetStart,
+                timeline_start: targetStart / fps,
+                link_id: options.link_id !== undefined ? options.link_id : null,
+            });
+            nextCuts.push(created);
+            this._setCuts(nextCuts);
+        });
+        return created;
+    }
+
     /**
      * Corta (d > 0) ou estende (d < 0) a CABEÇA do clipe em `d` frames de timeline,
      * a partir da base (inFrame/outFrame do início da operação). Não mexe na posição.
      */
-    aplicarCabeca(c, baseIn, baseOut, d) {
+    aplicarCabeca(c, baseIn, baseOut, d, opcoes = {}) {
         const fps = this.fps || 24;
         if (!this.clipeTemRetime(c)) {
             c.inFrame = baseIn + d;
             c.in = c.inFrame / fps;
-            return;
+        } else {
+            const dur = (baseOut - baseIn) - d;
+            // Reverso: a cabeça da timeline é o FIM da fonte; o início da fonte não muda.
+            const inFrame = c.reverse ? baseIn : baseIn + Math.round(d * this.velocidadeDoClipe(c));
+            c.inFrame = inFrame;
+            c.outFrame = inFrame + dur;
+            c.in = inFrame / fps;
+            this.sincronizarOutDoClipe(c);
         }
-        const dur = (baseOut - baseIn) - d;
-        // Reverso: a cabeça da timeline é o FIM da fonte; o início da fonte não muda.
-        const inFrame = c.reverse ? baseIn : baseIn + Math.round(d * this.velocidadeDoClipe(c));
-        c.inFrame = inFrame;
-        c.outFrame = inFrame + dur;
-        c.in = inFrame / fps;
-        this.sincronizarOutDoClipe(c);
+        if (opcoes.deslocarFaixas !== false && d !== 0) {
+            this._deslocarFaixasAudio(c, -(d / fps));
+        }
     }
 
     /** Estende (d > 0) ou corta (d < 0) a CAUDA do clipe em `d` frames de timeline, a partir da base. */
@@ -4843,7 +4983,7 @@ export class CapiauTimelineState {
     fatiaDoClipe(c, offset, dur) {
         const peca = { ...c };
         const baseIn = c.inFrame || 0, baseOut = c.outFrame || 0;
-        this.aplicarCabeca(peca, baseIn, baseOut, offset);
+        this.aplicarCabeca(peca, baseIn, baseOut, offset, { deslocarFaixas: false });
         this.aplicarCauda(peca, peca.inFrame, peca.outFrame, dur - ((peca.outFrame || 0) - (peca.inFrame || 0)));
         return { inFrame: peca.inFrame, outFrame: peca.outFrame, in: peca.in, out: peca.out };
     }
@@ -4946,8 +5086,9 @@ export class CapiauTimelineState {
                 timelineStartFrame: cut.timelineStartFrame,
                 link_id: cut.link_id || null,
                 colorLabel: cut.colorLabel ?? cut.color_label ?? null,
-                // Garante objeto de keyframes inicializado se aplicável
-                keyframes: cut.keyframes || {}
+                // Garante objeto de keyframes inicializado com clone profundo se aplicável
+                keyframes: cut.keyframes ? deepCloneSequenceValue(cut.keyframes, {}) : {},
+                ...(cut.keyframes_meta !== undefined ? { keyframes_meta: deepCloneSequenceValue(cut.keyframes_meta, {}) } : {})
             };
         });
     }
@@ -7123,6 +7264,8 @@ export class CapiauTimelineState {
                     ...c,
                     id: `cut_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}_${c.id.endsWith("_a") ? "a" : "v"}`,
                     effects: Array.isArray(c.effects) ? JSON.parse(JSON.stringify(c.effects)) : [],
+                    keyframes: this._clonarValorJson(c.keyframes, {}),
+                    ...(c.keyframes_meta !== undefined ? { keyframes_meta: this._clonarValorJson(c.keyframes_meta, {}) } : {}),
                     timelineStartFrame: splitFrame,
                     timeline_start: splitFrame / fps,
                     link_id: linkId
@@ -7130,8 +7273,9 @@ export class CapiauTimelineState {
                 // Direita: perde a cabeça até o corte; esquerda: perde a cauda depois dele
                 // (com velocidade/reverso a fonte anda na escala certa).
                 const baseIn = c.inFrame, baseOut = c.outFrame;
-                this.aplicarCabeca(secondClip, baseIn, baseOut, offsetFrames);
+                this.aplicarCabeca(secondClip, baseIn, baseOut, offsetFrames, { deslocarFaixas: false });
                 this.aplicarCauda(c, baseIn, baseOut, offsetFrames - (baseOut - baseIn));
+                this._dividirFaixasAudio(c, secondClip, offsetFrames / fps);
 
                 currentCuts.push(secondClip);
                 return secondClip;
@@ -7202,13 +7346,17 @@ export class CapiauTimelineState {
                 const secondClip = {
                     ...c,
                     id: `cut_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}_${c.id.endsWith("_a") ? "a" : "v"}`,
+                    effects: Array.isArray(c.effects) ? JSON.parse(JSON.stringify(c.effects)) : [],
+                    keyframes: this._clonarValorJson(c.keyframes, {}),
+                    ...(c.keyframes_meta !== undefined ? { keyframes_meta: this._clonarValorJson(c.keyframes_meta, {}) } : {}),
                     timelineStartFrame: splitFrame,
                     timeline_start: splitFrame / fps,
                     link_id: newLinkId
                 };
                 const baseIn = c.inFrame, baseOut = c.outFrame;
-                this.aplicarCabeca(secondClip, baseIn, baseOut, offsetFrames);
+                this.aplicarCabeca(secondClip, baseIn, baseOut, offsetFrames, { deslocarFaixas: false });
                 this.aplicarCauda(c, baseIn, baseOut, offsetFrames - (baseOut - baseIn));
+                this._dividirFaixasAudio(c, secondClip, offsetFrames / fps);
 
                 currentCuts.push(secondClip);
                 createdClips.push(secondClip);
@@ -9199,6 +9347,13 @@ export class CapiauTimelineState {
 
             this.aplicarCauda(leftClip, refLeftIn, refLeftOut, clampedDelta);
 
+            if (baseRef) {
+                if (baseRef._rightKeyframes === undefined) {
+                    baseRef._rightKeyframes = rightClip.keyframes ? this._clonarValorJson(rightClip.keyframes, {}) : null;
+                } else {
+                    rightClip.keyframes = baseRef._rightKeyframes ? this._clonarValorJson(baseRef._rightKeyframes, {}) : {};
+                }
+            }
             this.aplicarCabeca(rightClip, refRightIn, refRightOut, clampedDelta);
             rightClip.timelineStartFrame = refRightStart + clampedDelta;
             rightClip.timeline_start = rightClip.timelineStartFrame / fps;
@@ -9209,6 +9364,13 @@ export class CapiauTimelineState {
 
                 this.aplicarCauda(partnerLeft, refPartnerLeftIn, refPartnerLeftOut, clampedDelta);
 
+                if (baseRef) {
+                    if (baseRef._partnerRightKeyframes === undefined) {
+                        baseRef._partnerRightKeyframes = partnerRight.keyframes ? this._clonarValorJson(partnerRight.keyframes, {}) : null;
+                    } else {
+                        partnerRight.keyframes = baseRef._partnerRightKeyframes ? this._clonarValorJson(baseRef._partnerRightKeyframes, {}) : {};
+                    }
+                }
                 this.aplicarCabeca(partnerRight, refPartnerRightIn, refPartnerRightOut, clampedDelta);
                 partnerRight.timelineStartFrame = refPartnerRightStart + clampedDelta;
                 partnerRight.timeline_start = partnerRight.timelineStartFrame / fps;
@@ -9399,6 +9561,13 @@ export class CapiauTimelineState {
             this.aplicarCauda(leftClip, refLeftIn, refLeftOut, clampedDelta);
 
             // Aplica as alterações no Clip B (Right)
+            if (rollingBase) {
+                if (rollingBase._rightKeyframes === undefined) {
+                    rollingBase._rightKeyframes = rightClip.keyframes ? this._clonarValorJson(rightClip.keyframes, {}) : null;
+                } else {
+                    rightClip.keyframes = rollingBase._rightKeyframes ? this._clonarValorJson(rollingBase._rightKeyframes, {}) : {};
+                }
+            }
             this.aplicarCabeca(rightClip, refRightIn, refRightOut, clampedDelta);
             rightClip.timelineStartFrame = refRightStart + clampedDelta;
             rightClip.timeline_start = rightClip.timelineStartFrame / fps;
@@ -9407,6 +9576,13 @@ export class CapiauTimelineState {
             if (partnerLeft && partnerRight) {
                 this.aplicarCauda(partnerLeft, refPartnerLeftIn, refPartnerLeftOut, clampedDelta);
 
+                if (rollingBase) {
+                    if (rollingBase._partnerRightKeyframes === undefined) {
+                        rollingBase._partnerRightKeyframes = partnerRight.keyframes ? this._clonarValorJson(partnerRight.keyframes, {}) : null;
+                    } else {
+                        partnerRight.keyframes = rollingBase._partnerRightKeyframes ? this._clonarValorJson(rollingBase._partnerRightKeyframes, {}) : {};
+                    }
+                }
                 this.aplicarCabeca(partnerRight, refPartnerRightIn, refPartnerRightOut, clampedDelta);
                 partnerRight.timelineStartFrame = refPartnerRightStart + clampedDelta;
                 partnerRight.timeline_start = partnerRight.timelineStartFrame / fps;

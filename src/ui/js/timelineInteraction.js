@@ -43,6 +43,8 @@ import { FONT_MODAL } from "./fontCatalogModal.js";
 import { CURATED_FONTS, ensureFontLoaded } from "./fontManager.js";
 import { pesoTitulo, estiloTitulo } from "./tituloRender.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
+import { amostrar, normalizar } from "./automacaoFaixa.js";
+import { criarControladorFaixaTimeline, duckingEstaDesatualizado, resumoFontesDucking } from "./timelineFaixa.js";
 
 // Velocidades de render MEDIDAS nesta máquina (NÃO estimadas):
 //   - cadeia ffmpeg .... 31 a 44x tempo real (22 min de áudio → ~43 s de render)
@@ -103,6 +105,9 @@ export const CURSOR_TRIM_BIDIRECTIONAL = "w-resize";
 // Cursor SVG em alta definição para Redimensionamento de Transição de Junção (Task 15 / Crossfade):
 // Mostra o badge de transição cruzada com setas nas pontas para distinguir imediatamente do trim de clipes.
 export const CURSOR_TRANSITION_RESIZE = `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2" fill="%23121216" stroke="%2310b981" stroke-width="1.4"/><line x1="12" y1="5" x2="12" y2="19" stroke="%23ffffff" stroke-width="1" stroke-dasharray="2,2"/><polygon points="5,18 12,6 12,18" fill="rgba(6,182,212,0.45)"/><polygon points="12,18 19,6 12,6" fill="rgba(16,185,129,0.45)"/><polygon points="2,12 5,8 5,16" fill="%2306b6d4" stroke="%23000" stroke-width="1"/><polygon points="22,12 19,8 19,16" fill="%2310b981" stroke="%23000" stroke-width="1"/></svg>') 12 12, ew-resize`;
+
+// Cursor SVG padrão NLE para adicionar ponto de keyframe na borracha de volume (Ctrl + Hover sobre a linha):
+export const CURSOR_VOLUME_ADD_POINT = `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><polygon points="3,2 3,15 6.8,11.8 9.2,17 11.4,16 9,10.8 13.5,10.8" fill="%23ffffff" stroke="%23000000" stroke-width="1.5" stroke-linejoin="round"/><circle cx="17" cy="17" r="5.5" fill="%2312141a" stroke="%23facc15" stroke-width="1.3"/><line x1="14.2" y1="17" x2="19.8" y2="17" stroke="%23facc15" stroke-width="1.8" stroke-linecap="round"/><line x1="17" y1="14.2" x2="17" y2="19.8" stroke="%23facc15" stroke-width="1.8" stroke-linecap="round"/></svg>') 3 2, copy`;
 
 export class CapiauTimelineInteraction {
     constructor(renderer) {
@@ -202,10 +207,19 @@ export class CapiauTimelineInteraction {
 
         // Modo de edição simultânea / sincronizada de ajustes de todos os cortes da mesma mídia
         this.syncMediaCutsMode = false;
+
+        this._fetchAudioAutoDuble = null;
+        this.dragStartKeyframes = undefined;
+        this.dragPartnerStartKeyframes = undefined;
+        this.faixaControlador = this._criarFaixaControlador();
+        if (this.renderer && this.faixaControlador) {
+            this.renderer.faixaInteracaoEstado = this.faixaControlador.estado;
+        }
         
         // Posição do mouse
         this.mouseX = 0;
         this.mouseY = 0;
+        this._lastHoverCanvasPos = null;
 
         // Rastreamento para temporizador do hover preview
         this.hoverTimer = null;
@@ -222,6 +236,10 @@ export class CapiauTimelineInteraction {
         this.boundContextMenu = (e) => this.onContextMenu(e);
         this.boundWheel = (e) => this.onWheel(e);
         this.boundMouseLeave = () => {
+            this._lastHoverCanvasPos = null;
+            if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) {
+                this.renderer.requestRedraw();
+            }
             this.hideMarkerTooltip();
             this.hideFadeTooltip();
             this.hideSlipTooltip();
@@ -1913,6 +1931,20 @@ export class CapiauTimelineInteraction {
 
                     const targetClip = trimHit ? trimHit.clip : clip;
 
+                    if (!trimHit && e.button === 0 && this.faixaControlador) {
+                        const faixaRes = this.faixaControlador.onMouseDown(e, { clip, x, y });
+                        if (faixaRes && faixaRes.handled) {
+                            TIMELINE_STATE.selectClip(clip.id, false);
+                            TIMELINE_STATE.selectedTrack = track;
+                            TIMELINE_STATE.clearSelectedGap();
+                            this.dragState = faixaRes.dragState;
+                            this.draggedClipId = clip.id;
+                            this.refreshClipInspector();
+                            if (this.renderer) this.renderer.requestRedraw();
+                            return;
+                        }
+                    }
+
                     if (!e.shiftKey) {
                         TIMELINE_STATE.selectClip(targetClip.id, false);
                     }
@@ -1935,6 +1967,7 @@ export class CapiauTimelineInteraction {
                         this.dragStartClipFrame = targetClip.timelineStartFrame;
                         this.dragStartInFrame = targetClip.inFrame;
                         this.dragStartOutFrame = targetClip.outFrame;
+                        this.dragStartKeyframes = targetClip.keyframes ? JSON.parse(JSON.stringify(targetClip.keyframes)) : null;
                         this.dragTrimLinked = !e.altKey && !!partner;
                         this.dragTrimIsUnited = trimHit ? trimHit.isUnited : false;
 
@@ -1943,11 +1976,13 @@ export class CapiauTimelineInteraction {
                             this.dragPartnerStartClipFrame = partner.timelineStartFrame;
                             this.dragPartnerStartInFrame = partner.inFrame;
                             this.dragPartnerStartOutFrame = partner.outFrame;
+                            this.dragPartnerStartKeyframes = partner.keyframes ? JSON.parse(JSON.stringify(partner.keyframes)) : null;
                         } else {
                             this.dragPartnerClipId = null;
                             this.dragPartnerStartClipFrame = null;
                             this.dragPartnerStartInFrame = null;
                             this.dragPartnerStartOutFrame = null;
+                            this.dragPartnerStartKeyframes = null;
                         }
 
                         this.dragState = trimEdge === "left" ? "trim-left" : "trim-right";
@@ -2077,6 +2112,7 @@ export class CapiauTimelineInteraction {
         this.mouseY = y;
         // 1. Se o mouse estiver sobre a régua (y < rulerHeight)
         if (!this.dragState && y < (this.renderer ? this.renderer.rulerHeight : 30)) {
+            this._lastHoverCanvasPos = null;
             const zoom = TIMELINE_STATE.zoom;
             const scrollLeft = TIMELINE_STATE.scrollLeftFrame;
             const inF = TIMELINE_STATE.inFrame;
@@ -2232,6 +2268,7 @@ export class CapiauTimelineInteraction {
 
         // Atualiza cursores dinâmicos de trim, fades e tooltip com nome do arquivo
         if (!this.dragState && track) {
+            this._lastHoverCanvasPos = { x, y, frame, track };
             // Se a ferramenta Marquee estiver ativa, cursor crosshair!
             if (TIMELINE_STATE.activeTool === "marquee") {
                 this.canvas.style.cursor = "crosshair";
@@ -2434,16 +2471,31 @@ export class CapiauTimelineInteraction {
                     const absOffset = Math.abs(status.offset);
                     const qWord = absOffset === 1 ? "quadro" : "quadros";
                     this.canvas.setAttribute("data-tooltip", `Fora de sincronia: ${status.text} ${qWord} (${lateOrEarly} em relação ao ${partnerName}) • Clique ou use botão direito para ressincronizar`);
+                    if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) this.renderer.requestRedraw();
                 } else if (trimHit) {
                     this.canvas.style.cursor = this.getTrimCursor(trimHit.activeSide, trimHit.isUnited);
                     const curTip = typeof this.canvas.getAttribute === "function" ? this.canvas.getAttribute("data-tooltip") : null;
                     if (curTip && curTip.startsWith("Fora de sincronia:") && typeof this.canvas.removeAttribute === "function") this.canvas.removeAttribute("data-tooltip");
+                    if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) this.renderer.requestRedraw();
                 } else {
-                    this.canvas.style.cursor = "grab";
+                    const faixaHover = this.faixaControlador ? this.faixaControlador.onMouseMove(e, { clip: hit.data, x, y }) : null;
+                    if (faixaHover && faixaHover.hoverMudou && this.renderer) this.renderer.requestRedraw();
+                    if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "ponto") {
+                        this.canvas.style.cursor = "pointer";
+                    } else if (faixaHover && faixaHover.addPointMode) {
+                        this.canvas.style.cursor = CURSOR_VOLUME_ADD_POINT;
+                    } else if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "linha") {
+                        this.canvas.style.cursor = "ns-resize";
+                    } else {
+                        this.canvas.style.cursor = "grab";
+                    }
                     const curTip = typeof this.canvas.getAttribute === "function" ? this.canvas.getAttribute("data-tooltip") : null;
                     if (curTip && curTip.startsWith("Fora de sincronia:") && typeof this.canvas.removeAttribute === "function") this.canvas.removeAttribute("data-tooltip");
                 }
             } else {
+                if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) {
+                    this.renderer.requestRedraw();
+                }
                 if (TIMELINE_STATE.hoveredFadeHandle !== null) {
                     TIMELINE_STATE.hoveredFadeHandle = null;
                     if (this.renderer) this.renderer.requestRedraw();
@@ -3133,6 +3185,13 @@ export class CapiauTimelineInteraction {
                 if (this.renderer) this.renderer.requestRedraw();
             }
         }
+        else if (this.dragState === "audio-vol-kf" && this.faixaControlador) {
+            const faixaDrag = this.faixaControlador.onMouseMove(e, { x, y, frame, track });
+            if (this.canvas) {
+                const axis = faixaDrag && faixaDrag.modos ? faixaDrag.modos.lockedAxis : null;
+                this.canvas.style.cursor = axis === "x" ? "ew-resize" : (axis === "y" ? "ns-resize" : "move");
+            }
+        }
         else if (this.dragState === "transition-resize" && this.resizingTransition) {
             this.canvas.style.cursor = CURSOR_TRANSITION_RESIZE;
             const tr = this.resizingTransition;
@@ -3308,6 +3367,16 @@ export class CapiauTimelineInteraction {
             if (this.renderer) this.renderer.requestRedraw();
             return;
         }
+        if (this.dragState === "audio-vol-kf" && this.faixaControlador) {
+            this.faixaControlador.onMouseUp();
+            STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+            this.dragState = null;
+            this.draggedClipId = null;
+            this.refreshClipInspector();
+            if (this.canvas) this.canvas.style.cursor = "default";
+            if (this.renderer) this.renderer.requestRedraw();
+            return;
+        }
         if (this.dragState && this.dragState.startsWith("fade-")) {
             TIMELINE_HISTORY.commit();
             STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
@@ -3463,6 +3532,8 @@ export class CapiauTimelineInteraction {
         this.dragPartnerStartClipFrame = null;
         this.dragPartnerStartInFrame = null;
         this.dragPartnerStartOutFrame = null;
+        this.dragStartKeyframes = undefined;
+        this.dragPartnerStartKeyframes = undefined;
         this.dragOriginalCuts = null;
         if (this.canvas) {
             if (TIMELINE_STATE.activeTool === "marquee") {
@@ -4359,6 +4430,104 @@ export class CapiauTimelineInteraction {
             }
         }
 
+        const clickedAudioClip = this._resolverAudioDoClipe(clip);
+        if (clickedAudioClip) {
+            const sepDuck = document.createElement("div");
+            sepDuck.className = "menu-separator";
+            sepDuck.style.height = "1px";
+            sepDuck.style.background = "var(--border-glass)";
+            sepDuck.style.margin = "4px 0";
+            menu.appendChild(sepDuck);
+
+            const duckSel = this._resolverParDuckingDaSelecao(clip);
+            const addDuckMenuItem = (iconClass, color, labelText, onClickFn, enabled = true) => {
+                const it = document.createElement("div");
+                it.className = "menu-item";
+                it.style.display = "flex";
+                it.style.alignItems = "center";
+                it.style.justifyContent = "space-between";
+                it.style.padding = "7px 12px";
+                it.style.cursor = enabled ? "pointer" : "default";
+                it.style.opacity = enabled ? "1" : "0.5";
+                it.innerHTML = `
+                    <span style="display:flex; align-items:center; gap:var(--sp-8);">
+                        <i class="fa-solid ${iconClass}" style="color:${color}; width:14px; text-align:center;"></i>
+                        <span>${labelText}</span>
+                    </span>
+                `;
+                if (enabled) {
+                    it.onclick = async () => {
+                        menu.remove();
+                        await onClickFn();
+                    };
+                }
+                menu.appendChild(it);
+            };
+
+            if (duckSel && duckSel.mode === "selection" && duckSel.targets.length > 0 && duckSel.voices.length > 0) {
+                const targetTracks = Array.from(new Set(duckSel.targets.map(c => c.track))).join(", ");
+                const voiceTracks = Array.from(new Set(duckSel.voices.map(c => c.track))).join(", ");
+                addDuckMenuItem(
+                    "fa-microphone-lines",
+                    "var(--accent)",
+                    `Abaixar ${targetTracks} sob ${voiceTracks}`,
+                    async () => {
+                        for (const t of duckSel.targets) {
+                            await this._aplicarDuckingAudio(t.id, t.id, duckSel.voices);
+                        }
+                    }
+                );
+            } else {
+                const voiceInfo = duckSel && duckSel.voiceInfo ? duckSel.voiceInfo : this._resolverClipesVozDucking(clickedAudioClip);
+                const temVoz = voiceInfo.clips.length > 0;
+                const fontesTxt = temVoz ? Array.from(new Set(voiceInfo.clips.map(c => c.track))).join(", ") : "marque pista Voz";
+                addDuckMenuItem(
+                    "fa-microphone-lines",
+                    "var(--accent)",
+                    `Abaixar sob a voz (${fontesTxt})`,
+                    async () => {
+                        await this._aplicarDuckingAudio(clickedAudioClip.id, clickedAudioClip.id, voiceInfo.clips);
+                    },
+                    temVoz
+                );
+            }
+
+            const trObj = (TIMELINE_STATE.tracks || []).find(t => t.id === clickedAudioClip.track);
+            const curRole = trObj ? (trObj.audioRole || trObj.audio_role || null) : null;
+            if (curRole === "voice") {
+                addDuckMenuItem(
+                    "fa-microphone-slash",
+                    "var(--text-secondary)",
+                    `Remover papel Voz de ${clickedAudioClip.track}`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, null);
+                        this.refreshClipInspector();
+                    }
+                );
+            } else {
+                addDuckMenuItem(
+                    "fa-microphone",
+                    "var(--color-emerald, #10b981)",
+                    `Marcar pista ${clickedAudioClip.track} como Voz`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, "voice");
+                        this.refreshClipInspector();
+                    }
+                );
+            }
+            if (curRole !== "music") {
+                addDuckMenuItem(
+                    "fa-music",
+                    "var(--color-emerald, #10b981)",
+                    `Marcar pista ${clickedAudioClip.track} como Música`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, "music");
+                        this.refreshClipInspector();
+                    }
+                );
+            }
+        }
+
         // 6.5 Rotular Cor (Task 22 — Color Labels)
         const sepColorLabel = document.createElement("div");
         sepColorLabel.className = "menu-separator";
@@ -5176,7 +5345,7 @@ export class CapiauTimelineInteraction {
      * Handler de clique duplo no canvas (abre edição de marcador ou pula para In/Out ao clicar na régua).
      */
     onDblClick(e) {
-        const { x, y, frame } = this.getCoordinates(e.clientX, e.clientY);
+        const { x, y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
         if (y < (this.renderer ? this.renderer.rulerHeight : 30)) {
             // Se der duplo clique na cabeça do playhead, não abre modal de marcador
             if (this.checkHitPlayheadHead(x, y)) {
@@ -5207,6 +5376,17 @@ export class CapiauTimelineInteraction {
         if (clipMarker) {
             this.openMarkerEditModal(clipMarker);
             this.hideMarkerTooltip();
+            return;
+        }
+
+        if (track && this.faixaControlador) {
+            const hit = this.findClipAt(frame, track, y);
+            if (hit && hit.type === "clip" && this.faixaControlador.onDoubleClick(e, { clip: hit.data, x, y })) {
+                STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+                this.refreshClipInspector();
+                if (this.renderer) this.renderer.requestRedraw();
+                e.preventDefault();
+            }
         }
     }
 
@@ -6822,6 +7002,413 @@ export class CapiauTimelineInteraction {
      * player no sync dele. Nunca lança: falha deixa o som no caminho normal até o
      * próximo sync do player (que reaplica sozinho).
      */
+    _criarFaixaControlador() {
+        if (typeof criarControladorFaixaTimeline !== "function") return null;
+        return criarControladorFaixaTimeline({
+            getCuts: () => STATE.activeTimelineCuts || [],
+            getFps: () => TIMELINE_STATE.fps || 24,
+            isTrackLocked: (trackId) => Boolean(TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(trackId)),
+            trackKindOf: (trackId) => TIMELINE_STATE.trackKindOf ? TIMELINE_STATE.trackKindOf(trackId) : "video",
+            getActiveTool: () => TIMELINE_STATE.activeTool || "select",
+            getSelectedClipId: () => TIMELINE_STATE.selectedClipId ?? null,
+            isSnapEnabled: () => Boolean(TIMELINE_STATE.snappingEnabled),
+            snapFrame: (rawFrame, tol, ignored) => this.snapFrame(rawFrame, tol, ignored),
+            setActiveSnapFrame: (f) => { if (this.renderer) this.renderer.activeSnapFrame = f; },
+            getClipGeom: (cut) => {
+                if (!cut || !this.renderer || typeof this.renderer.getLane !== "function") return null;
+                const lane = this.renderer.getLane(cut.track);
+                if (!lane) return null;
+                const zoom = TIMELINE_STATE.zoom || 1;
+                const scrollLeft = TIMELINE_STATE.scrollLeftFrame || 0;
+                const startX = ((cut.timelineStartFrame || 0) - scrollLeft) * zoom;
+                const width = ((cut.outFrame || 0) - (cut.inFrame || 0)) * zoom;
+                return { startX, clipY: lane.top, width, clipHeight: lane.height };
+            },
+            history: TIMELINE_HISTORY,
+            onUpdate: () => {
+                const pp = this._playerAudioAoVivo();
+                if (pp && typeof pp.syncAudioTracks === "function") {
+                    try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+                }
+                if (this.renderer) this.renderer.requestRedraw();
+            },
+        });
+    }
+
+    async _lerDetalheErroHttp(resp) {
+        let detalhe = `HTTP ${resp.status}`;
+        try {
+            if (typeof resp.json === "function") {
+                const corpoErro = await resp.json();
+                if (corpoErro && (corpoErro.detail || corpoErro.erro)) {
+                    detalhe = String(corpoErro.detail || corpoErro.erro);
+                }
+            }
+        } catch (_) {}
+        return detalhe;
+    }
+
+    _ehTrilhaOuMusicaAudio(cut, trackObj) {
+        const vidId = cut ? (cut.parent_video_id || cut.video_id) : null;
+        const videos = Array.isArray(STATE.allVideos) ? STATE.allVideos : [];
+        const video = vidId !== null && vidId !== undefined
+            ? videos.find(v => String(v.id) === String(vidId))
+            : null;
+        const textos = [
+            trackObj && trackObj.name,
+            video && video.category,
+            cut && cut.name,
+            video && video.title,
+            video && video.filename,
+        ].filter(Boolean).join(" ");
+        if (/\b(trilha|m[uú]sica|soundtrack|bgm|sfx|efeito)\b/i.test(textos)) {
+            return true;
+        }
+        return Boolean(
+            video && video.natureza === "audio" &&
+            /\b(trilha|m[uú]sica|ambiente|pulso)\b/i.test(String(video.title || video.filename || ""))
+        );
+    }
+
+    _resolverAudioDoClipe(clip) {
+        if (!clip) return null;
+        if (TIMELINE_STATE.trackKindOf(clip.track) === "audio") return clip;
+        if (clip.link_id) {
+            const partner = (STATE.activeTimelineCuts || []).find(
+                c => c && c.id !== clip.id && c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio"
+            );
+            if (partner) return partner;
+        }
+        return null;
+    }
+
+    _resolverClipesVozDucking(alvo, explicitVoiceClips = null) {
+        if (!alvo) return { clips: [], origem: "nenhum", trackIds: [] };
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const trackMap = new Map((TIMELINE_STATE.tracks || []).map(t => [t.id, t]));
+
+        if (Array.isArray(explicitVoiceClips) && explicitVoiceClips.length > 0) {
+            const validos = explicitVoiceClips.filter(c =>
+                c && c.id !== alvo.id && c.track !== alvo.track &&
+                TIMELINE_STATE.trackKindOf(c.track) === "audio" &&
+                !c.disabled && !c.reverse
+            );
+            return {
+                clips: validos,
+                origem: "selecao",
+                trackIds: Array.from(new Set(validos.map(c => c.track))),
+            };
+        }
+
+        const candidatos = cutsAtual.filter(c => {
+            if (!c || c.id === alvo.id || c.track === alvo.track) return false;
+            if (TIMELINE_STATE.trackKindOf(c.track) !== "audio") return false;
+            if (c.disabled || c.reverse) return false;
+            const tr = trackMap.get(c.track);
+            if (tr && tr.muted) return false;
+            return true;
+        });
+
+        // 1. Prioridade absoluta: pistas explicitamente marcadas como "voice"
+        const explicitasVoz = candidatos.filter(c => {
+            const tr = trackMap.get(c.track);
+            return tr && (tr.audioRole || tr.audio_role) === "voice";
+        });
+        if (explicitasVoz.length > 0) {
+            return {
+                clips: explicitasVoz,
+                origem: "pista_voz",
+                trackIds: Array.from(new Set(explicitasVoz.map(c => c.track))),
+            };
+        }
+
+        // 2. Fallback inteligente: exclui pistas marcadas music/sfx e heuristicas de trilha
+        const somenteVoz = candidatos.filter(c => {
+            const tr = trackMap.get(c.track);
+            const papel = tr && (tr.audioRole || tr.audio_role);
+            if (papel === "music" || papel === "sfx") return false;
+            return !this._ehTrilhaOuMusicaAudio(c, tr);
+        });
+        if (somenteVoz.length > 0) {
+            return {
+                clips: somenteVoz,
+                origem: "auto",
+                trackIds: Array.from(new Set(somenteVoz.map(c => c.track))),
+            };
+        }
+
+        return {
+            clips: candidatos,
+            origem: "fallback",
+            trackIds: Array.from(new Set(candidatos.map(c => c.track))),
+        };
+    }
+
+    _resolverParDuckingDaSelecao(clickedClip) {
+        const clickedAudio = this._resolverAudioDoClipe(clickedClip);
+        if (!clickedAudio) return null;
+
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const selIds = TIMELINE_STATE.selectedClipIds instanceof Set
+            ? Array.from(TIMELINE_STATE.selectedClipIds)
+            : [];
+        const includesClicked = clickedClip && (
+            selIds.includes(clickedClip.id) || selIds.includes(clickedAudio.id)
+        );
+
+        if (selIds.length > 1 && includesClicked) {
+            const audioMap = new Map();
+            for (const sid of selIds) {
+                const raw = cutsAtual.find(c => c && c.id === sid);
+                const au = this._resolverAudioDoClipe(raw);
+                if (au && !au.disabled && !au.reverse) {
+                    audioMap.set(au.id, au);
+                }
+            }
+            const selecionadosAudio = Array.from(audioMap.values());
+            const tracksDistintas = Array.from(new Set(selecionadosAudio.map(c => c.track)));
+
+            if (tracksDistintas.length >= 2) {
+                const trackMap = new Map((TIMELINE_STATE.tracks || []).map(t => [t.id, t]));
+                const roleOf = (c) => {
+                    const tr = trackMap.get(c.track);
+                    return tr ? (tr.audioRole || tr.audio_role || null) : null;
+                };
+
+                const musicRoleClips = selecionadosAudio.filter(c => roleOf(c) === "music");
+                const voiceRoleClips = selecionadosAudio.filter(c => roleOf(c) === "voice");
+
+                let targets = [];
+                let voices = [];
+
+                if (musicRoleClips.length > 0 && musicRoleClips.length < selecionadosAudio.length) {
+                    targets = musicRoleClips;
+                    voices = selecionadosAudio.filter(c => roleOf(c) !== "music");
+                } else if (voiceRoleClips.length > 0 && voiceRoleClips.length < selecionadosAudio.length) {
+                    voices = voiceRoleClips;
+                    targets = selecionadosAudio.filter(c => roleOf(c) !== "voice");
+                } else {
+                    const heurMusic = selecionadosAudio.filter(c => this._ehTrilhaOuMusicaAudio(c, trackMap.get(c.track)));
+                    if (heurMusic.length > 0 && heurMusic.length < selecionadosAudio.length) {
+                        targets = heurMusic;
+                        voices = selecionadosAudio.filter(c => !heurMusic.includes(c));
+                    } else {
+                        // Ambíguo: trata a pista do clipe clicado como alvo e as outras selecionadas como voz
+                        targets = selecionadosAudio.filter(c => c.track === clickedAudio.track);
+                        voices = selecionadosAudio.filter(c => c.track !== clickedAudio.track);
+                    }
+                }
+
+                if (targets.length > 0 && voices.length > 0) {
+                    return { mode: "selection", targets, voices };
+                }
+            }
+        }
+
+        return {
+            mode: "single",
+            target: clickedAudio,
+            voiceInfo: this._resolverClipesVozDucking(clickedAudio),
+        };
+    }
+
+    async _aplicarDuckingAudio(clipId, targetAudioId, explicitVoiceClips = null) {
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const alvo = cutsAtual.find(c => c.id === targetAudioId);
+        if (!alvo) return false;
+
+        const fps = TIMELINE_STATE.fps || 24;
+        const startFrame = alvo.timelineStartFrame !== undefined ? alvo.timelineStartFrame : Math.round((alvo.timeline_start || 0) * fps);
+        const durFrames = Math.max(1, (alvo.outFrame || 0) - (alvo.inFrame || 0));
+        const clipStartS = startFrame / fps;
+        const clipDurS = durFrames / fps;
+
+        const { clips: voiceClips, trackIds: voiceTrackIds } = this._resolverClipesVozDucking(alvo, explicitVoiceClips);
+        if (voiceClips.length === 0) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast("Nenhum clipe de voz em outra pista de áudio ativa para gerar ducking.", "warning");
+            }
+            return false;
+        }
+
+        const buscar = this._fetchAudioAutoDuble || fetch;
+        let data = null;
+        try {
+            const resp = await buscar("/api/audio/ducking", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    alvo: {
+                        id: alvo.id,
+                        timeline_start: clipStartS,
+                        duracao_s: clipDurS,
+                    },
+                    alvo_inicio_s: clipStartS,
+                    alvo_duracao_s: clipDurS,
+                    vozes: voiceClips.map(vc => {
+                        const vStartF = vc.timelineStartFrame !== undefined ? vc.timelineStartFrame : Math.round((vc.timeline_start || 0) * fps);
+                        return {
+                            id: String(vc.id),
+                            video_id: Number(vc.parent_video_id || vc.video_id),
+                            timeline_start: vStartF / fps,
+                            in_s: vc.in !== undefined ? vc.in : ((vc.inFrame || 0) / fps),
+                            out_s: vc.out !== undefined ? vc.out : ((vc.outFrame || 0) / fps),
+                            speed: (typeof vc.speed === "number" && vc.speed > 0) ? vc.speed : 1.0,
+                            reverse: Boolean(vc.reverse),
+                        };
+                    }),
+                }),
+            });
+            if (!resp.ok) {
+                throw new Error(await this._lerDetalheErroHttp(resp));
+            }
+            data = await resp.json();
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err || "erro desconhecido");
+            console.error("[timeline] falha ao gerar ducking:", msg);
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast(`Falha ao gerar ducking: ${msg}`, "warning");
+            }
+            return false;
+        }
+
+        const pontosBrutos = (data && (data.pontos || data.points || (data.keyframes && data.keyframes.volume))) || [];
+        if (!Array.isArray(pontosBrutos) || (data && data.ok === false)) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast((data && (data.erro || data.detail)) || "Resposta inválida da rota de ducking.", "warning");
+            }
+            return false;
+        }
+
+        const pontos = normalizar(pontosBrutos);
+        const fontesSnapshot = resumoFontesDucking(voiceClips, fps);
+
+        const metaResp = (data && (data.keyframes_meta || data.meta)) || {};
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            tc.keyframes = tc.keyframes ? { ...tc.keyframes } : {};
+            tc.keyframes.volume = pontos;
+            tc.keyframes_meta = tc.keyframes_meta ? { ...tc.keyframes_meta } : {};
+            tc.keyframes_meta.volume = {
+                ...metaResp,
+                origem: "ducking",
+                fontes: Array.isArray(metaResp.fontes) ? metaResp.fontes : voiceClips.map(v => v.id),
+                fontes_snapshot: fontesSnapshot,
+            };
+            STATE.activeTimelineCuts = cuts;
+        });
+
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+        if (typeof window !== "undefined" && typeof window.showToast === "function") {
+            const fontesTxt = voiceTrackIds && voiceTrackIds.length > 0 ? voiceTrackIds.join(", ") : "outras pistas";
+            window.showToast(`Auto-ducking em ${alvo.track} sob a voz de ${fontesTxt}`, "info");
+        }
+        return true;
+    }
+
+    async _aplicarNiveladorAudio(clipId, targetAudioId) {
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const alvo = cutsAtual.find(c => c.id === targetAudioId);
+        if (!alvo) return false;
+
+        const fps = TIMELINE_STATE.fps || 24;
+        const startFrame = alvo.timelineStartFrame !== undefined ? alvo.timelineStartFrame : Math.round((alvo.timeline_start || 0) * fps);
+        const durFrames = Math.max(1, (alvo.outFrame || 0) - (alvo.inFrame || 0));
+
+        const buscar = this._fetchAudioAutoDuble || fetch;
+        let data = null;
+        try {
+            const resp = await buscar("/api/audio/nivelador", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    video_id: Number(alvo.parent_video_id || alvo.video_id),
+                    in_s: alvo.in !== undefined ? alvo.in : ((alvo.inFrame || 0) / fps),
+                    out_s: alvo.out !== undefined ? alvo.out : ((alvo.outFrame || 0) / fps),
+                    modo: "baixar",
+                }),
+            });
+            if (!resp.ok) {
+                throw new Error(await this._lerDetalheErroHttp(resp));
+            }
+            data = await resp.json();
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err || "erro desconhecido");
+            console.error("[timeline] falha ao gerar nivelador:", msg);
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast(`Falha ao calcular nivelador: ${msg}`, "warning");
+            }
+            return false;
+        }
+
+        const pontosBrutos = (data && (data.pontos || data.points || (data.keyframes && data.keyframes.volume_nivelador))) || [];
+        if (!Array.isArray(pontosBrutos) || (data && data.ok === false)) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast((data && (data.erro || data.detail)) || "Resposta inválida da rota de nivelador.", "warning");
+            }
+            return false;
+        }
+
+        const pontos = normalizar(pontosBrutos);
+
+        const metaResp = (data && (data.keyframes_meta || data.meta)) || {};
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            tc.keyframes = tc.keyframes ? { ...tc.keyframes } : {};
+            tc.keyframes.volume_nivelador = pontos;
+            tc.keyframes_meta = tc.keyframes_meta ? { ...tc.keyframes_meta } : {};
+            tc.keyframes_meta.volume_nivelador = {
+                ...metaResp,
+                origem: "nivelador",
+                modo: (metaResp.params && metaResp.params.modo) || metaResp.modo || "baixar",
+            };
+            STATE.activeTimelineCuts = cuts;
+        });
+
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+        return true;
+    }
+
+    _limparFaixaAudio(targetAudioId, canal) {
+        TIMELINE_HISTORY.record(() => {
+            const cuts = [...(STATE.activeTimelineCuts || [])];
+            const tc = cuts.find(c => c.id === targetAudioId);
+            if (!tc) return;
+            if (tc.keyframes) {
+                tc.keyframes = { ...tc.keyframes };
+                delete tc.keyframes[canal];
+            }
+            if (tc.keyframes_meta) {
+                tc.keyframes_meta = { ...tc.keyframes_meta };
+                delete tc.keyframes_meta[canal];
+            }
+            STATE.activeTimelineCuts = cuts;
+        });
+        const pp = this._playerAudioAoVivo();
+        if (pp && typeof pp.syncAudioTracks === "function") {
+            try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+        }
+        STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+        this.refreshClipInspector();
+        if (this.renderer) this.renderer.requestRedraw();
+    }
+
     _notificarPlayerAudioAoVivo(clipAlvo) {
         const pp = this._playerAudioAoVivo();
         if (!pp || !clipAlvo || !clipAlvo.track) return false;
@@ -7014,6 +7601,9 @@ export class CapiauTimelineInteraction {
             }
             case "volume": {
                 const vol = audioEffects.find(e => e.type === "volume");
+                const hasVolKf = !!(audioTarget && audioTarget.keyframes && Array.isArray(audioTarget.keyframes.volume) && audioTarget.keyframes.volume.length > 0);
+                const hasNivKf = !!(audioTarget && audioTarget.keyframes && Array.isArray(audioTarget.keyframes.volume_nivelador) && audioTarget.keyframes.volume_nivelador.length > 0);
+                if (hasVolKf || hasNivKf) return true;
                 if (!vol) return false;
                 const v = vol.level !== undefined ? vol.level : (vol.gain !== undefined ? vol.gain : 1.0);
                 return (v !== 1.0) || vol.disabled === true;
@@ -8598,10 +9188,11 @@ export class CapiauTimelineInteraction {
             const presetInicial = this._presetDeOpcoesAudioRender(opcoesIniciais) || "custom";
             const isArOpen = states["audio_render"] !== false;
             const isArMod = this._isSectionModified(clip, "audio_render");
+            const mostrarExpAr = this._lerMostrarExplicacoesAudioRender();
             const optSel = (valor, rotulo, atual) => `<option value="${valor}"${String(atual) === String(valor) ? " selected" : ""}>${rotulo}</option>`;
             const caixaPasso = (id, rotulo, marcado, explicaChaves, ctrlId) => `
-                <div class="adjustments-row" data-control-id="${ctrlId || id}">
-                    <label style="display:flex; gap:var(--sp-6); align-items:center; padding:var(--sp-2) 0; font-size:var(--fs-10); color:var(--text-secondary); cursor:pointer; width:100%; max-width:none;">
+                <div class="adjustments-row adj-ar-passo-row" data-control-id="${ctrlId || id}">
+                    <label class="adj-ar-check-label">
                         <input id="${id}" type="checkbox" ${marcado ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
                         <span>${rotulo}${this._slotExplica(explicaChaves)}</span>
                     </label>
@@ -8609,14 +9200,27 @@ export class CapiauTimelineInteraction {
             `;
             const selEstilo = "height:20px; font-size:var(--fs-10); background:rgba(0,0,0,0.3); border:1px solid var(--border-glass); color:#fff; border-radius:4px; padding:0 2px;";
 
+            const iaDbInicial = isFinite(Number(opcoesIniciais.denoise_ia_db)) ? Number(opcoesIniciais.denoise_ia_db) : 12;
+            const iaMixInicial = isFinite(Number(opcoesIniciais.denoise_ia_mix)) ? Math.round(Number(opcoesIniciais.denoise_ia_mix)) : 100;
+            const iaSemLimInicial = opcoesIniciais.denoise_ia_sem_limite === true;
+            const lufsInicial = isFinite(Number(opcoesIniciais.lufs)) ? Number(opcoesIniciais.lufs) : -16;
+            const tetoInicial = isFinite(Number(opcoesIniciais.teto)) ? Number(opcoesIniciais.teto) : -1.5;
+            const fmtLufs = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} LUFS`;
+            const fmtTeto = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dBTP`;
+
             audioRenderHTML = `
-                <div class="adjustments-section" data-section-id="audio_render">
+                <div class="adjustments-section${mostrarExpAr ? "" : " adj-ar-hide-help"}" data-section-id="audio_render">
                     <div class="adjustments-section-header" data-section-toggle="audio_render">
                         <div class="adj-header-left">
                             <span class="adj-drag-handle" title="Arraste para reordenar"><i class="fa-solid fa-grip-vertical"></i></span>
                             <i class="fa-solid fa-chevron-right adj-collapse-chevron ${isArOpen ? 'open' : ''}"></i>
                             <span class="adj-title-text"><i class="fa-solid fa-file-audio"></i> Tratamento (gera arquivo)</span>
                             ${isArMod ? '<span class="adj-modified-dot" title="Ajustes modificados"></span>' : ''}
+                        </div>
+                        <div class="adj-header-actions" onclick="event.stopPropagation()">
+                            <button type="button" id="btn-adj-ar-toggle-help" class="adj-ar-help-toggle-btn${mostrarExpAr ? " active" : ""}" aria-pressed="${mostrarExpAr ? "true" : "false"}" title="${mostrarExpAr ? "Ocultar textos explicativos" : "Mostrar textos explicativos"}">
+                                <i class="fa-solid fa-circle-info"></i><span>Explicações</span>
+                            </button>
                         </div>
                     </div>
                     <div class="adjustments-section-body" style="${isArOpen ? '' : 'display:none;'}">
@@ -8635,23 +9239,57 @@ export class CapiauTimelineInteraction {
                             </div>
                         </div>
                         ${caixaPasso("adj-ar-reparo", "Reparo de clipping (adeclip + adeclick)", opcoesIniciais.reparo, "reparo_clipping adeclip adeclick", "ar_reparo")}
+                        ${caixaPasso("adj-ar-ia", "Limpeza de ruído por IA (DPDFNet)", opcoesIniciais.ia === true, "denoise_ia", "ar_ia")}
+                        <div id="adj-ar-ia-sliders" class="adj-ar-subsliders adj-ar-subsliders-ia" style="${opcoesIniciais.ia ? '' : 'display:none;'}">
+                            <div class="adj-ar-slider-block" data-control-id="ar_ia_db">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Força da limpeza${this._slotExplica("atenuacao denoise_ia")}</span>
+                                    <span id="adj-ar-ia-db-val" class="adj-ar-slider-val">${iaSemLimInicial ? "Máx." : `${iaDbInicial} dB`}</span>
+                                </div>
+                                <input id="adj-ar-ia-db" class="adj-ar-slider-input" type="range" min="6" max="18" step="1" value="${iaDbInicial}" ${iaSemLimInicial ? "disabled" : ""}>
+                                <div id="adj-ar-ia-db-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverForcaIa(iaDbInicial, iaSemLimInicial)}</div>
+                            </div>
+                            <label class="adj-ar-check-label adj-ar-subcheck">
+                                <input id="adj-ar-ia-sem-limite" type="checkbox" ${iaSemLimInicial ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
+                                <span>Remover limite (máximo — remove ambiência)${this._slotExplica("atenuacao")}</span>
+                            </label>
+                            <div class="adj-ar-slider-block" data-control-id="ar_ia_mix">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Mistura (Original ↔ IA)${this._slotExplica("mistura_ia denoise_ia")}</span>
+                                    <span id="adj-ar-ia-mix-val" class="adj-ar-slider-val">${iaMixInicial}%</span>
+                                </div>
+                                <input id="adj-ar-ia-mix" class="adj-ar-slider-input" type="range" min="0" max="100" step="5" value="${iaMixInicial}">
+                                <div id="adj-ar-ia-mix-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverMixIa(iaMixInicial)}</div>
+                            </div>
+                        </div>
                         ${caixaPasso("adj-ar-fala", "Nivelar fala (speechnorm)", opcoesIniciais.fala, "speechnorm nivelar_fala", "ar_fala")}
-                        <div class="adjustments-row" data-control-id="ar_loudnorm">
-                            <label></label>
-                            <div class="control-wrap" style="display:flex; gap:var(--sp-6); align-items:center; flex-wrap:wrap;">
+                        <div class="adjustments-row adj-ar-loudnorm-row" data-control-id="ar_loudnorm">
+                            <label class="adj-ar-check-label">
                                 <input id="adj-ar-loudnorm" type="checkbox" ${opcoesIniciais.loudnorm ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
-                                <span style="font-size:var(--fs-10); color:var(--text-secondary); white-space:nowrap;">Loudness alvo</span>${this._slotExplica("loudnorm lufs alvo_loudness")}
-                                <select id="adj-ar-lufs" style="${selEstilo}">
-                                    ${optSel("-16", "-16 LUFS", opcoesIniciais.lufs)}
-                                    ${optSel("-14", "-14 LUFS", opcoesIniciais.lufs)}
-                                    ${optSel("-23", "-23 LUFS (broadcast)", opcoesIniciais.lufs)}
-                                </select>
-                                <span style="font-size:var(--fs-10); color:var(--text-muted); white-space:nowrap;">teto</span>${this._slotExplica("dbtp true_peak_db teto_dbtp")}
-                                <select id="adj-ar-teto" data-tooltip="Teto de pico real (dBTP), usado pelo loudnorm e pelo alimiter" style="${selEstilo}">
-                                    ${optSel("-1.5", "-1,5 dBTP", opcoesIniciais.teto)}
-                                    ${optSel("-1", "-1,0 dBTP", opcoesIniciais.teto)}
-                                    ${optSel("-2", "-2,0 dBTP", opcoesIniciais.teto)}
-                                </select>
+                                <span>Loudness alvo${this._slotExplica("loudnorm lufs alvo_loudness")}</span>
+                            </label>
+                        </div>
+                        <div id="adj-ar-loudnorm-sliders" class="adj-ar-subsliders" style="${opcoesIniciais.loudnorm ? '' : 'display:none;'}">
+                            <div class="adj-ar-slider-block" data-control-id="ar_lufs">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Volume alvo</span>
+                                    <span id="adj-ar-lufs-val" class="adj-ar-slider-val">${fmtLufs(lufsInicial)}</span>
+                                </div>
+                                <input id="adj-ar-lufs" class="adj-ar-slider-input" type="range" min="-24" max="-12" step="0.5" value="${lufsInicial}">
+                                <div class="adj-ar-lufs-pills">
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-23)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-23">-23 TV</button>
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-16)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-16">-16 Web</button>
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-14)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-14">-14 YT</button>
+                                </div>
+                                <div id="adj-ar-lufs-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverLoudnessAlvo(lufsInicial)}</div>
+                            </div>
+                            <div class="adj-ar-slider-block" data-control-id="ar_teto">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Teto de pico${this._slotExplica("dbtp true_peak_db teto_dbtp")}</span>
+                                    <span id="adj-ar-teto-val" class="adj-ar-slider-val">${fmtTeto(tetoInicial)}</span>
+                                </div>
+                                <input id="adj-ar-teto" class="adj-ar-slider-input" type="range" min="-3" max="-0.5" step="0.5" value="${tetoInicial}">
+                                <div id="adj-ar-teto-desc" class="adj-ar-slider-desc adj-ar-help-text">Margem de segurança contra distorção em MP4/AAC (recomendado: -1,5 dBTP).</div>
                             </div>
                         </div>
                         ${caixaPasso("adj-ar-limitador", "Teto de pico (alimiter)", opcoesIniciais.limitador, "alimiter limitador", "ar_limitador")}
@@ -8668,7 +9306,7 @@ export class CapiauTimelineInteraction {
                             <button type="button" id="adj-ar-nuvem-toggle" style="background:none; border:none; padding:var(--sp-4) 0; color:var(--color-violet); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i id="adj-ar-nuvem-seta" class="fa-solid fa-chevron-right"></i> Ajustes da nuvem${this._slotExplica("ajustes_nuvem auphonic_nuvem")}<span id="adj-ar-nuvem-badge" style="color:#facc15;"></span></button>
                             <div id="adj-ar-nuvem-out" style="display:none;"></div>
                         </div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
+                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
                         <div id="adj-ar-estimativa" style="font-size:var(--fs-10); color:var(--accent); padding:var(--sp-2) 0;"></div>
                         <div id="adj-ar-aviso-ia" style="display:none; font-size:var(--fs-10); color:#facc15; padding:var(--sp-2) 0;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
                         <div style="display:flex; gap:var(--sp-12); align-items:center; padding:var(--sp-4) 0;">
@@ -8676,7 +9314,7 @@ export class CapiauTimelineInteraction {
                             <button id="adj-ar-aplicar" title="Entra numa fila de render e grava um WAV tratado; o original nunca é tocado" style="background:none; border:none; color:var(--color-emerald); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-gears"></i> Aplicar</button>
                         </div>
                         <div id="adj-ar-previa-out"></div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); padding-top:var(--sp-2);">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
+                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding-top:var(--sp-2);">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
                     </div>
                 </div>
             `;
@@ -8703,6 +9341,21 @@ export class CapiauTimelineInteraction {
             const dbVal = clampedLevel > 0 ? (20 * Math.log10(clampedLevel)).toFixed(1) : "-inf";
             const isVolOpen = states["volume"] !== false;
             const isVolMod = this._isSectionModified(clip, "volume");
+            const alvoAudio = isAudioTrack ? clip : partnerAudioClip;
+            const alvoAudioStartF = alvoAudio ? (alvoAudio.timelineStartFrame !== undefined ? alvoAudio.timelineStartFrame : Math.round((alvoAudio.timeline_start || 0) * fps)) : clipStartFrame;
+            const alvoAudioRelS = Math.max(0, (TIMELINE_STATE.playheadFrame - alvoAudioStartF) / fps);
+            const kfVolAtPlayhead = alvoAudio ? getKeyframeAt(alvoAudio, "volume", alvoAudioRelS) : null;
+            const temKfVol = alvoAudio ? hasKeyframes(alvoAudio, "volume") : false;
+            const temKfNiv = !!(alvoAudio && alvoAudio.keyframes && Array.isArray(alvoAudio.keyframes.volume_nivelador) && alvoAudio.keyframes.volume_nivelador.length > 0);
+            const duckDesatualizado = (alvoAudio && typeof duckingEstaDesatualizado === "function")
+                ? duckingEstaDesatualizado(alvoAudio, STATE.activeTimelineCuts || [], fps)
+                : false;
+            const diamondVolClass = "fa-solid fa-diamond";
+            const diamondVolStateClass = kfVolAtPlayhead ? "is-at-playhead" : (temKfVol ? "has-points" : "");
+            const duckPreview = alvoAudio ? this._resolverClipesVozDucking(alvoAudio) : { clips: [], trackIds: [] };
+            const duckTip = duckPreview.trackIds.length > 0
+                ? `Gera curva de redução sob as falas de: ${duckPreview.trackIds.join(", ")} (altere o papel Voz no cabeçalho da pista)`
+                : "Gera curva de redução de volume sob as falas de outras pistas de áudio (marque uma pista como Voz no cabeçalho)";
             volumeHTML = `
                 <div class="adjustments-section" data-section-id="volume">
                     <div class="adjustments-section-header" data-section-toggle="volume">
@@ -8718,11 +9371,38 @@ export class CapiauTimelineInteraction {
                         </div>
                     </div>
                     <div class="adjustments-section-body" style="${isVolOpen ? '' : 'display:none;'} opacity:${volDisabled ? 0.4 : 1}; pointer-events:${volDisabled ? 'none' : 'auto'}; transition:opacity 0.2s;">
-                        <div class="adjustments-row" data-control-id="vol_level">
+                        <div class="adjustments-row has-keyframing" data-control-id="vol_level">
                             <label>Nível</label>
-                            <div class="control-wrap" style="flex:1; width:100%; display:flex; align-items:center; gap:var(--sp-6); flex-wrap:nowrap;">
-                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)" style="flex:1; min-width:50px;">
-                                <span class="value-disp" style="min-width: 55px; white-space: nowrap; flex-shrink: 0; font-size: var(--fs-9);">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
+                            <div class="control-wrap audio-vol-control-wrap">
+                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)">
+                                <span class="value-disp audio-vol-disp">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
+                                <button type="button" id="btn-vol-kf-diamond" class="btn-kf-diamond ${diamondVolStateClass}" data-tooltip="${kfVolAtPlayhead ? 'Remover keyframe de volume neste instante' : 'Adicionar keyframe de volume neste instante'}"><i class="${diamondVolClass}"></i></button>
+                            </div>
+                        </div>
+                        <div class="audio-auto-panel" data-control-id="vol_automacao">
+                            <div class="audio-auto-strip">
+                                <span class="audio-auto-item">
+                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="${duckTip}">
+                                        <i class="fa-solid fa-microphone-lines"></i>
+                                        <span class="audio-auto-label">Abaixar sob a voz</span>
+                                    </button>
+                                    <button type="button" id="btn-audio-limpar-volume" class="btn-audio-auto-clear" ${temKfVol ? '' : 'disabled'} data-tooltip="Limpar faixa de automação de volume">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </span>
+                                <span class="audio-auto-item">
+                                    <button type="button" id="btn-audio-nivelador" class="btn-audio-auto btn-audio-auto-niv" data-tooltip="Gera curva de nivelamento por RMS das falas deste clipe (não é LUFS)">
+                                        <i class="fa-solid fa-wave-square"></i>
+                                        <span class="audio-auto-label">Nivelar falas</span>
+                                    </button>
+                                    <button type="button" id="btn-audio-limpar-nivelador" class="btn-audio-auto-clear" ${temKfNiv ? '' : 'disabled'} data-tooltip="Limpar faixa do nivelador">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </span>
+                            </div>
+                            <div class="audio-auto-meta">
+                                <span class="audio-auto-note"><i class="fa-solid fa-circle-info"></i> RMS por frase — não é LUFS</span>
+                                ${duckDesatualizado ? '<span id="badge-audio-ducking-desatualizado" class="badge-audio-desatualizado" data-tooltip="Um clipe de voz mudou de posição, corte ou velocidade após gerar o ducking"><i class="fa-solid fa-triangle-exclamation"></i> Desatualizado</span>' : ''}
                             </div>
                         </div>
                     </div>
@@ -9273,7 +9953,63 @@ export class CapiauTimelineInteraction {
      *  de lá, e a preocupação real do dono é a cota, então aponta para ela.
      *  Preset de IA usa a velocidade medida do denoise_ia: prometer a conta do
      *  ffmpeg aqui mentiria ~50x (30 s anunciados para um trabalho de ~11 min). */
-    _estimativaRenderTexto(duracaoS, engine, preset) {
+    _lerMostrarExplicacoesAudioRender() {
+        try {
+            if (typeof localStorage === "undefined") return true;
+            const raw = localStorage.getItem("capiau.audioRenderShowHelp");
+            if (raw === "0" || raw === "false") return false;
+        } catch (_e) {}
+        return true;
+    }
+
+    _salvarMostrarExplicacoesAudioRender(ativo) {
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.setItem("capiau.audioRenderShowHelp", ativo ? "1" : "0");
+            }
+        } catch (_e) {}
+    }
+
+    _descreverForcaIa(db, semLimite) {
+        if (semLimite === true) {
+            return "Modo extremo: leva o fundo quase a silêncio digital entre falas (pode remover ambiência).";
+        }
+        const n = Number(db);
+        if (!isFinite(n) || n <= 8) {
+            return "Leve — remove chiado suave preservando a ambiência natural da cena.";
+        }
+        if (n <= 14) {
+            return "Equilibrado — reduz ruído de fundo mantendo naturalidade na voz.";
+        }
+        return "Forte — máximo seguro contra ar-condicionado e ruído pesado sem artificializar.";
+    }
+
+    _descreverMixIa(mixPct) {
+        const m = Math.max(0, Math.min(100, Math.round(Number(mixPct) || 0)));
+        if (m >= 100) {
+            return "100% IA — saída totalmente limpa. Reduza para devolver um pouco da sala original.";
+        }
+        if (m >= 60) {
+            return `Natural (${m}% IA / ${100 - m}% original) — reduz ruído preservando textura da sala.`;
+        }
+        if (m > 0) {
+            return `Sutil (${m}% IA / ${100 - m}% original) — alivia o fundo mantendo quase todo o áudio original.`;
+        }
+        return "0% IA (bypass) — mantém o áudio original sem aplicar limpeza por IA.";
+    }
+
+    _descreverLoudnessAlvo(lufs) {
+        const n = Number(lufs);
+        if (isFinite(n) && n <= -21) {
+            return "Padrão TV / broadcast (-23 LUFS): mais espaço dinâmico.";
+        }
+        if (!isFinite(n) || n <= -15.5) {
+            return "Padrão web e documentário (-16 LUFS): volume firme e equilibrado.";
+        }
+        return "Padrão YouTube / redes (-14 LUFS): presença mais alta.";
+    }
+
+    _estimativaRenderTexto(duracaoS, engine, preset, usaIaCustom = false) {
         const duracao = Math.max(0, Number(duracaoS) || 0);
         const curta = (s) => {
             if (s < 60) return `${Number(s.toFixed(1)).toLocaleString("pt-BR")} s`;
@@ -9284,7 +10020,7 @@ export class CapiauTimelineInteraction {
         if (String(engine || "local") === "auphonic") {
             return `Estimativa (Auphonic): ${Number(duracao.toFixed(1)).toLocaleString("pt-BR")} s sobem para a nuvem; o tempo depende da fila lá. Confira a cota antes de aplicar.`;
         }
-        if (this._presetEhDeIa(preset)) {
+        if (this._presetEhDeIa(preset) || usaIaCustom === true) {
             const velIa = this._velocidadesRender().ia;
             const estimado = duracao / velIa;
             return `Estimativa (IA): ${Number(duracao.toFixed(1)).toLocaleString("pt-BR")} s ÷ ${velIa} ≈ ${curta(estimado)} de render — o passo de IA é dezenas de vezes mais lento que o ffmpeg.`;
@@ -9310,8 +10046,8 @@ export class CapiauTimelineInteraction {
             so_entrega:           { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true },
             ambiencia_preservada: { reparo: false, fala: true,  loudnorm: true, lufs: -16, teto: -1.5, limitador: false },
             previa_rapida:        { reparo: false, fala: false, loudnorm: true, lufs: -14, teto: -1,   limitador: false },
-            resgate_ia:           { reparo: true,  fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true,  ia: true, denoise_ia_db: 18 },
-            voz_limpa_ia:         { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: false, ia: true, denoise_ia_db: 6 },
+            resgate_ia:           { reparo: true,  fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true,  ia: true, denoise_ia_db: 18, denoise_ia_sem_limite: false, denoise_ia_mix: 100 },
+            voz_limpa_ia:         { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: false, ia: true, denoise_ia_db: 6,  denoise_ia_sem_limite: false, denoise_ia_mix: 100 },
         };
     }
 
@@ -9322,7 +10058,13 @@ export class CapiauTimelineInteraction {
         const num = (v, def) => { const n = Number(v); return isFinite(n) ? n : def; };
         const cadeia = [];
         if (o.reparo === true) cadeia.push("adeclip", "adeclick");
-        if (o.ia === true) cadeia.push(`denoise_ia:${num(o.denoise_ia_db, 12)}`);
+        if (o.ia === true) {
+            const baseIa = o.denoise_ia_sem_limite === true ? "sem_limite" : String(num(o.denoise_ia_db, 12));
+            const mixPct = o.denoise_ia_mix !== undefined
+                ? Math.max(0, Math.min(100, Math.round(num(o.denoise_ia_mix, 100))))
+                : 100;
+            cadeia.push(mixPct < 100 ? `denoise_ia:${baseIa}:${mixPct}` : `denoise_ia:${baseIa}`);
+        }
         if (o.fala === true) cadeia.push("speechnorm");
         if (o.loudnorm === true) cadeia.push(`loudnorm:${num(o.lufs, -16)}:${num(o.teto, -1.5)}`);
         if (o.limitador === true) cadeia.push(`alimiter:${num(o.teto, -1.5)}`);
@@ -9335,6 +10077,19 @@ export class CapiauTimelineInteraction {
         }
         for (const k of ["lufs", "teto"]) {
             if (Number(a ? a[k] : NaN) !== Number(b ? b[k] : NaN)) return false;
+        }
+        if (a && a.ia) {
+            const semA = Boolean(a.denoise_ia_sem_limite);
+            const semB = Boolean(b && b.denoise_ia_sem_limite);
+            if (semA !== semB) return false;
+            const mixA = Math.round(Number(a.denoise_ia_mix !== undefined ? a.denoise_ia_mix : 100));
+            const mixB = Math.round(Number(b && b.denoise_ia_mix !== undefined ? b.denoise_ia_mix : 100));
+            if (mixA !== mixB) return false;
+            if (!semA) {
+                const dbA = Number(a.denoise_ia_db !== undefined ? a.denoise_ia_db : 12);
+                const dbB = Number(b && b.denoise_ia_db !== undefined ? b.denoise_ia_db : 12);
+                if (dbA !== dbB) return false;
+            }
         }
         return true;
     }
@@ -9358,6 +10113,10 @@ export class CapiauTimelineInteraction {
         };
         const selPreset = container.querySelector("#adj-ar-preset");
         const defPreset = selPreset ? this._presetsAudioRender()[selPreset.value] : null;
+        const elIa = container.querySelector("#adj-ar-ia");
+        const ia = elIa ? !!elIa.checked : !!(defPreset && defPreset.ia === true);
+        const semLimiteIa = ia && marcado("adj-ar-ia-sem-limite");
+        const dbDef = (defPreset && defPreset.ia === true && defPreset.denoise_ia_db !== undefined) ? defPreset.denoise_ia_db : 12;
         return {
             reparo: marcado("adj-ar-reparo"),
             fala: marcado("adj-ar-fala"),
@@ -9365,25 +10124,32 @@ export class CapiauTimelineInteraction {
             lufs: numero("adj-ar-lufs", -16),
             teto: numero("adj-ar-teto", -1.5),
             limitador: marcado("adj-ar-limitador"),
-            // A IA não tem checkbox próprio: ela é o que diferencia resgate_ia de
-            // resgate_estourado (e voz_limpa_ia do custom), então vem do seletor.
-            ia: !!(defPreset && defPreset.ia === true),
-            denoise_ia_db: defPreset && defPreset.ia === true ? defPreset.denoise_ia_db : undefined,
+            ia,
+            denoise_ia_db: ia ? numero("adj-ar-ia-db", dbDef) : undefined,
+            denoise_ia_sem_limite: semLimiteIa,
+            denoise_ia_mix: ia ? Math.max(0, Math.min(100, Math.round(numero("adj-ar-ia-mix", 100)))) : 100,
         };
     }
 
     /** Reconstrói opções a partir da cadeia gravada no efeito (F3), para reabrir o painel coerente. */
     _opcoesDeEfeitoAudioRender(efeito) {
-        const opcoes = { reparo: false, fala: false, loudnorm: false, lufs: -16, teto: -1.5, limitador: false, ia: false };
+        const opcoes = { reparo: false, fala: false, loudnorm: false, lufs: -16, teto: -1.5, limitador: false, ia: false, denoise_ia_sem_limite: false, denoise_ia_mix: 100 };
         const cadeia = efeito && Array.isArray(efeito.chain) ? efeito.chain : [];
         for (const passo of cadeia) {
             const partes = String(passo).split(":");
             if (partes[0] === "adeclip" || partes[0] === "adeclick") opcoes.reparo = true;
             else if (partes[0] === "denoise_ia") {
-                // Render de preset *_ia grava o passo caro na chain; a presença
-                // dele reabre o seletor no preset de IA certo.
                 opcoes.ia = true;
-                if (partes[1] !== undefined && partes[1] !== "" && isFinite(Number(partes[1]))) opcoes.denoise_ia_db = Number(partes[1]);
+                if (partes[1] !== undefined && partes[1] !== "") {
+                    if (partes[1].trim().toLowerCase() === "sem_limite") {
+                        opcoes.denoise_ia_sem_limite = true;
+                    } else if (isFinite(Number(partes[1]))) {
+                        opcoes.denoise_ia_db = Number(partes[1]);
+                    }
+                }
+                if (partes[2] !== undefined && partes[2] !== "" && isFinite(Number(partes[2]))) {
+                    opcoes.denoise_ia_mix = Math.max(0, Math.min(100, Math.round(Number(partes[2]))));
+                }
             }
             else if (partes[0] === "speechnorm") opcoes.fala = true;
             else if (partes[0] === "loudnorm") {
@@ -9473,6 +10239,60 @@ export class CapiauTimelineInteraction {
 
     _erroRenderDe(alvoClipId) {
         return (this._errosRenderAudio && this._errosRenderAudio[String(alvoClipId)]) || null;
+    }
+
+    /** Extrai detail/erro JSON de respostas HTTP !ok sem quebrar se o corpo não for JSON. */
+    async _extrairErroHttpAudio(resp, fallback404) {
+        if (!resp) return fallback404 || "Resposta inválida do servidor.";
+        let corpo = null;
+        try {
+            if (typeof resp.json === "function") corpo = await resp.json();
+        } catch (err) {
+            corpo = null;
+        }
+        if (corpo && typeof corpo === "object") {
+            const bruto = corpo.detail !== undefined ? corpo.detail : corpo.erro;
+            if (typeof bruto === "string" && bruto.trim()) return bruto.trim();
+            if (Array.isArray(bruto) && bruto.length > 0) {
+                const msgs = bruto
+                    .map((item) => (item && typeof item === "object" && item.msg) ? String(item.msg) : String(item))
+                    .filter(Boolean);
+                if (msgs.length > 0) return msgs.join("; ");
+            }
+        }
+        if (resp.status === 404 && fallback404) return fallback404;
+        return `O servidor respondeu HTTP ${resp.status}.`;
+    }
+
+    /** Consulta leve da disponibilidade do motor local de denoise por IA (TTL 60 s). */
+    async _consultarStatusMotorIa() {
+        const agora = Date.now();
+        if (this._statusIaCacheDados && (agora - (this._statusIaCacheQuando || 0)) < 60000) {
+            return this._statusIaCacheDados;
+        }
+        if (this._statusIaEmVoo) return this._statusIaEmVoo;
+        this._statusIaEmVoo = (async () => {
+            const buscar = this._fetchStatusIaDuble || this._fetchRenderDuble || (typeof fetch === "function" ? fetch : null);
+            let dados = null;
+            if (buscar) {
+                try {
+                    const resp = await buscar("/api/audio/denoise/status");
+                    if (resp && resp.ok && typeof resp.json === "function") {
+                        const j = await resp.json();
+                        if (j && typeof j === "object") dados = j;
+                    }
+                } catch (err) {
+                    dados = null;
+                }
+            }
+            if (dados) {
+                this._statusIaCacheDados = dados;
+                this._statusIaCacheQuando = Date.now();
+            }
+            this._statusIaEmVoo = null;
+            return dados;
+        })();
+        return this._statusIaEmVoo;
     }
 
     /** ProgramPlayer cru (sem exigir WebAudio, diferente de _playerAudioAoVivo). */
@@ -9704,7 +10524,7 @@ export class CapiauTimelineInteraction {
                 body: JSON.stringify(corpo),
             });
             if (resp.ok) data = await resp.json();
-            else falha = resp.status === 404 ? "Rota de render não encontrada no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+            else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de render.";
         }
@@ -9875,7 +10695,7 @@ export class CapiauTimelineInteraction {
                 body: JSON.stringify(corpo),
             });
             if (resp.ok) data = await resp.json();
-            else falha = resp.status === 404 ? "Rota de render não encontrada no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+            else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de render.";
         }
@@ -9894,6 +10714,7 @@ export class CapiauTimelineInteraction {
 
         let status = data.status || "pending";
         let path = data.path || null;
+        let erroPoll = null;
         let tentativas = 0;
         while (status !== "ready" && status !== "failed" && tentativas < 60) {
             await esperar(1000);
@@ -9901,7 +10722,11 @@ export class CapiauTimelineInteraction {
                 const r = await buscar(`/api/video/${videoId}/audio/render/${data.chain_hash}`);
                 if (r.ok) {
                     const d = await r.json();
-                    if (d && d.ok === true) { status = d.status; path = d.path || path; }
+                    if (d && d.ok === true) {
+                        status = d.status;
+                        path = d.path || path;
+                        if (d.erro || d.detail) erroPoll = String(d.erro || d.detail);
+                    }
                 }
             } catch (err) {
                 console.error("[timeline] falha acompanhando a prévia:", err);
@@ -9916,7 +10741,7 @@ export class CapiauTimelineInteraction {
                 <audio controls preload="none" src="${url}" style="width:100%; height:26px; margin-top:var(--sp-2);"></audio>
             `;
         } else if (status === "failed") {
-            saidaViva.innerHTML = erroBox((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "A prévia falhou no servidor.");
+            saidaViva.innerHTML = erroBox(erroPoll || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "A prévia falhou no servidor."));
         } else {
             saidaViva.innerHTML = erroBox("A prévia não ficou pronta a tempo. Tente novamente.");
         }
@@ -9962,7 +10787,8 @@ export class CapiauTimelineInteraction {
                     const j = await resp.json();
                     if (j && typeof j === "object") dados = j;
                 } else {
-                    dados = { ok: false, erro: `O servidor respondeu HTTP ${resp.status} na rota de cota.` };
+                    const erroCota = await this._extrairErroHttpAudio(resp);
+                    dados = { ok: false, erro: erroCota || `O servidor respondeu HTTP ${resp.status} na rota de cota.` };
                 }
             } catch (err) {
                 console.error("[timeline] falha ao consultar a cota da nuvem:", err);
@@ -10387,29 +11213,109 @@ export class CapiauTimelineInteraction {
         const presetSel = container.querySelector("#adj-ar-preset");
         const estimativaEl = container.querySelector("#adj-ar-estimativa");
 
+        const textoAvisoIaPadrao = "Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.";
+        const iaSlidersWrap = container.querySelector("#adj-ar-ia-sliders");
+        const loudnormSlidersWrap = container.querySelector("#adj-ar-loudnorm-sliders");
+        const iaCheck = container.querySelector("#adj-ar-ia");
+        const iaDbRange = container.querySelector("#adj-ar-ia-db");
+        const iaSemLimCheck = container.querySelector("#adj-ar-ia-sem-limite");
+        const iaMixRange = container.querySelector("#adj-ar-ia-mix");
+        const loudnormCheck = container.querySelector("#adj-ar-loudnorm");
+        const lufsRange = container.querySelector("#adj-ar-lufs");
+        const tetoRange = container.querySelector("#adj-ar-teto");
+
+        const syncSlidersVisuais = () => {
+            const iaLigada = !!(iaCheck && iaCheck.checked);
+            if (iaSlidersWrap) iaSlidersWrap.style.display = iaLigada ? "" : "none";
+            const semLim = !!(iaSemLimCheck && iaSemLimCheck.checked);
+            const dbVal = iaDbRange ? parseFloat(iaDbRange.value) : 12;
+            if (iaDbRange) iaDbRange.disabled = semLim;
+            const dbValEl = container.querySelector("#adj-ar-ia-db-val");
+            if (dbValEl) dbValEl.textContent = semLim ? "Máx." : `${Math.round(isFinite(dbVal) ? dbVal : 12)} dB`;
+            const dbDescEl = container.querySelector("#adj-ar-ia-db-desc");
+            if (dbDescEl) dbDescEl.textContent = this._descreverForcaIa(dbVal, semLim);
+
+            const mixVal = iaMixRange ? Math.max(0, Math.min(100, Math.round(parseFloat(iaMixRange.value)))) : 100;
+            const mixValEl = container.querySelector("#adj-ar-ia-mix-val");
+            if (mixValEl) mixValEl.textContent = `${isFinite(mixVal) ? mixVal : 100}%`;
+            const mixDescEl = container.querySelector("#adj-ar-ia-mix-desc");
+            if (mixDescEl) mixDescEl.textContent = this._descreverMixIa(isFinite(mixVal) ? mixVal : 100);
+
+            if (loudnormSlidersWrap) loudnormSlidersWrap.style.display = (loudnormCheck && loudnormCheck.checked) ? "" : "none";
+            const lufsVal = lufsRange && isFinite(parseFloat(lufsRange.value)) ? parseFloat(lufsRange.value) : -16;
+            const lufsValEl = container.querySelector("#adj-ar-lufs-val");
+            if (lufsValEl) lufsValEl.textContent = `${lufsVal.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} LUFS`;
+            const lufsDescEl = container.querySelector("#adj-ar-lufs-desc");
+            if (lufsDescEl) lufsDescEl.textContent = this._descreverLoudnessAlvo(lufsVal);
+            container.querySelectorAll("[data-ar-lufs-preset]").forEach((btn) => {
+                const alvo = parseFloat(btn.dataset.arLufsPreset);
+                btn.classList.toggle("active", isFinite(alvo) && Math.abs(lufsVal - alvo) < 0.1);
+            });
+
+            const tetoVal = tetoRange && isFinite(parseFloat(tetoRange.value)) ? parseFloat(tetoRange.value) : -1.5;
+            const tetoValEl = container.querySelector("#adj-ar-teto-val");
+            if (tetoValEl) tetoValEl.textContent = `${tetoVal.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dBTP`;
+        };
+
         const recalcEstimativa = () => {
             if (!estimativaEl) return;
             const alvo = STATE.activeTimelineCuts.find(c => c.id === this._alvoAudioRenderId(clip));
             const duracao = alvo ? Math.max(0, Number(alvo.out) - Number(alvo.in)) : 0;
             const motorSel = container.querySelector('input[name="adj-ar-motor"]:checked');
             const presetAtual = presetSel ? String(presetSel.value || "") : "";
-            estimativaEl.textContent = this._estimativaRenderTexto(duracao, motorSel ? motorSel.value : "local", presetAtual);
-            // Aviso NÃO bloqueante: com preset de IA o custo muda de ordem de
-            // grandeza, então ele fica VISÍVEL enquanto o preset estiver escolhido.
+            const usaIa = !!(iaCheck && iaCheck.checked);
+            estimativaEl.textContent = this._estimativaRenderTexto(duracao, motorSel ? motorSel.value : "local", presetAtual, usaIa);
+            // Aviso NÃO bloqueante: com preset ou slider de IA o custo muda de ordem
+            // de grandeza, então ele fica VISÍVEL enquanto a IA estiver ligada.
             const avisoIaEl = container.querySelector("#adj-ar-aviso-ia");
-            if (avisoIaEl) avisoIaEl.style.display = this._presetEhDeIa(presetAtual) ? "" : "none";
+            if (avisoIaEl) {
+                const ehIa = this._presetEhDeIa(presetAtual) || usaIa;
+                avisoIaEl.style.display = ehIa ? "" : "none";
+                if (ehIa) {
+                    const stIa = this._statusIaCacheDados;
+                    if (stIa && stIa.ok === false) {
+                        const motivo = String(stIa.motivo || "dependências ou modelo ausentes").trim();
+                        avisoIaEl.style.color = "var(--color-rose)";
+                        avisoIaEl.textContent = `Motor de IA indisponível nesta máquina: ${motivo}. Use um preset clássico (FFmpeg) ou instale o modelo/dependências.`;
+                    } else {
+                        avisoIaEl.style.color = "#facc15";
+                        avisoIaEl.textContent = textoAvisoIaPadrao;
+                    }
+                }
+            }
         };
+        syncSlidersVisuais();
         recalcEstimativa();
+        this._consultarStatusMotorIa().then(() => {
+            if (container && container.isConnected !== false) recalcEstimativa();
+        }).catch(() => {});
 
-        const marcarCustom = () => { if (presetSel) presetSel.value = "custom"; recalcEstimativa(); };
+        const marcarCustomOuPreset = () => {
+            if (presetSel) {
+                const matched = this._presetDeOpcoesAudioRender(this._lerOpcoesAudioRender(container));
+                presetSel.value = matched || "custom";
+            }
+            syncSlidersVisuais();
+            recalcEstimativa();
+        };
 
-        ["adj-ar-reparo", "adj-ar-fala", "adj-ar-loudnorm", "adj-ar-limitador"].forEach((id) => {
+        ["adj-ar-reparo", "adj-ar-ia", "adj-ar-ia-sem-limite", "adj-ar-fala", "adj-ar-loudnorm", "adj-ar-limitador"].forEach((id) => {
             const el = container.querySelector(`#${id}`);
-            if (el) el.onchange = marcarCustom;
+            if (el) el.onchange = marcarCustomOuPreset;
         });
-        ["adj-ar-lufs", "adj-ar-teto"].forEach((id) => {
+        ["adj-ar-ia-db", "adj-ar-ia-mix", "adj-ar-lufs", "adj-ar-teto"].forEach((id) => {
             const el = container.querySelector(`#${id}`);
-            if (el) el.onchange = () => { marcarCustom(); recalcEstimativa(); };
+            if (el) {
+                el.oninput = marcarCustomOuPreset;
+                el.onchange = marcarCustomOuPreset;
+            }
+        });
+        container.querySelectorAll("[data-ar-lufs-preset]").forEach((btn) => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                if (lufsRange) lufsRange.value = String(btn.dataset.arLufsPreset);
+                marcarCustomOuPreset();
+            };
         });
         container.querySelectorAll('input[name="adj-ar-motor"]').forEach((radio) => {
             radio.onchange = () => { recalcEstimativa(); this._pintarCotaAuphonic(); this._pintarAjustesNuvem(); };
@@ -10458,13 +11364,22 @@ export class CapiauTimelineInteraction {
             presetSel.onchange = () => {
                 const def = this._presetsAudioRender()[presetSel.value];
                 if (!def) return;
-                const marcar = (id, valor) => { const el = container.querySelector(`#${id}`); if (el) el.checked = valor; };
+                const marcar = (id, valor) => { const el = container.querySelector(`#${id}`); if (el) el.checked = !!valor; };
                 marcar("adj-ar-reparo", def.reparo);
+                marcar("adj-ar-ia", def.ia === true);
+                marcar("adj-ar-ia-sem-limite", def.denoise_ia_sem_limite === true);
                 marcar("adj-ar-fala", def.fala);
                 marcar("adj-ar-loudnorm", def.loudnorm);
                 marcar("adj-ar-limitador", def.limitador);
-                const lufs = container.querySelector("#adj-ar-lufs"); if (lufs) lufs.value = String(def.lufs);
-                const teto = container.querySelector("#adj-ar-teto"); if (teto) teto.value = String(def.teto);
+                if (iaDbRange && def.ia === true && def.denoise_ia_db !== undefined) {
+                    iaDbRange.value = String(def.denoise_ia_db);
+                }
+                if (iaMixRange) {
+                    iaMixRange.value = String(def.denoise_ia_mix !== undefined ? def.denoise_ia_mix : 100);
+                }
+                if (lufsRange) lufsRange.value = String(def.lufs);
+                if (tetoRange) tetoRange.value = String(def.teto);
+                syncSlidersVisuais();
                 recalcEstimativa();
             };
         }
@@ -10473,6 +11388,20 @@ export class CapiauTimelineInteraction {
         if (btnPrevia) btnPrevia.onclick = async (e) => { e.stopPropagation(); await this._tocarPreviaAudioRender(container, clip.id); };
         const btnAplicar = container.querySelector("#adj-ar-aplicar");
         if (btnAplicar) btnAplicar.onclick = async (e) => { e.stopPropagation(); await this.aplicarRenderAudio(container, clip.id); };
+
+        const btnToggleHelp = container.querySelector("#btn-adj-ar-toggle-help");
+        const arSectionEl = container.querySelector('[data-section-id="audio_render"]');
+        if (btnToggleHelp && arSectionEl) {
+            btnToggleHelp.onclick = (e) => {
+                e.stopPropagation();
+                const proximo = !this._lerMostrarExplicacoesAudioRender();
+                this._salvarMostrarExplicacoesAudioRender(proximo);
+                arSectionEl.classList.toggle("adj-ar-hide-help", !proximo);
+                btnToggleHelp.classList.toggle("active", proximo);
+                btnToggleHelp.setAttribute("aria-pressed", proximo ? "true" : "false");
+                btnToggleHelp.title = proximo ? "Ocultar textos explicativos" : "Mostrar textos explicativos";
+            };
+        }
 
         // RESULTADO é repintado por fora (poll/descarte): cabos por delegação no corpo.
         const resultadoBody = container.querySelector("#adj-ar-resultado-body");
@@ -10810,7 +11739,7 @@ export class CapiauTimelineInteraction {
             if (resp.ok) {
                 data = await resp.json();
             } else {
-                falha = resp.status === 404 ? "Vídeo não encontrado no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+                falha = await this._extrairErroHttpAudio(resp, "Vídeo não encontrado no servidor (HTTP 404).");
             }
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de análise.";
@@ -11741,6 +12670,116 @@ export class CapiauTimelineInteraction {
             });
         }
 
+        const resolverTargetAudioId = () => {
+            const cur = (STATE.activeTimelineCuts || []).find(c => c.id === clipId);
+            if (!cur) return null;
+            if (TIMELINE_STATE.trackKindOf(cur.track) === "audio") return cur.id;
+            if (cur.type === "video" && cur.link_id) {
+                const partner = (STATE.activeTimelineCuts || []).find(c => c.link_id === cur.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
+                if (partner) return partner.id;
+            }
+            return cur.id;
+        };
+
+        const btnVolKf = container.querySelector("#btn-vol-kf-diamond");
+        if (btnVolKf) {
+            btnVolKf.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (!targetId) return;
+                const targetCur = (STATE.activeTimelineCuts || []).find(c => c.id === targetId);
+                if (!targetCur) return;
+                const tStart = targetCur.timelineStartFrame !== undefined ? targetCur.timelineStartFrame : Math.round((targetCur.timeline_start || 0) * fps);
+                const tRelS = Math.max(0, (TIMELINE_STATE.playheadFrame - tStart) / fps);
+                TIMELINE_HISTORY.record(() => {
+                    const cuts = [...(STATE.activeTimelineCuts || [])];
+                    const tc = cuts.find(c => c.id === targetId);
+                    if (!tc) return;
+                    const atKf = getKeyframeAt(tc, "volume", tRelS);
+                    if (atKf) {
+                        removeKeyframe(tc, "volume", tRelS);
+                        if (tc.keyframes && Array.isArray(tc.keyframes.volume) && tc.keyframes.volume.length === 0) {
+                            delete tc.keyframes.volume;
+                        }
+                    } else {
+                        const valAtual = amostrar(tc.keyframes && tc.keyframes.volume, tRelS, 1.0);
+                        addOrUpdateKeyframe(tc, "volume", tRelS, valAtual, "linear");
+                        tc.keyframes.volume = normalizar(tc.keyframes.volume);
+                    }
+                    STATE.activeTimelineCuts = cuts;
+                    this._notificarPlayerAudioAoVivo(tc);
+                });
+                const pp = this._playerAudioAoVivo();
+                if (pp && typeof pp.syncAudioTracks === "function") {
+                    try { pp.syncAudioTracks(STATE.activeTimelineCuts || [], TIMELINE_STATE.playheadFrame || 0); } catch (_) {}
+                }
+                this.refreshClipInspector();
+                if (this.renderer) this.renderer.requestRedraw();
+            };
+        }
+
+        const executarAcaoAudioAuto = async (btn, acaoFn, toastSucesso) => {
+            const targetId = resolverTargetAudioId();
+            if (!targetId) return;
+            const iconEl = typeof btn.querySelector === "function" ? btn.querySelector("i") : null;
+            const origIconClass = iconEl ? iconEl.className : null;
+            if (btn.classList) btn.classList.add("btn-thumb-click-pulse");
+            if (iconEl) iconEl.className = "fa-solid fa-circle-notch fa-spin";
+            btn.disabled = true;
+            try {
+                const ok = await acaoFn(targetId);
+                if (ok && typeof window !== "undefined" && typeof window.showToast === "function") {
+                    window.showToast(toastSucesso, "success");
+                }
+            } finally {
+                if (iconEl && origIconClass !== null) iconEl.className = origIconClass;
+                if (btn.classList) btn.classList.remove("btn-thumb-click-pulse");
+                btn.disabled = false;
+            }
+        };
+
+        const btnDucking = container.querySelector("#btn-audio-ducking");
+        if (btnDucking) {
+            btnDucking.onclick = async (e) => {
+                e.stopPropagation();
+                await executarAcaoAudioAuto(
+                    btnDucking,
+                    (targetId) => this._aplicarDuckingAudio(clipId, targetId),
+                    "Ducking aplicado na faixa de volume"
+                );
+            };
+        }
+
+        const btnNivelador = container.querySelector("#btn-audio-nivelador");
+        if (btnNivelador) {
+            btnNivelador.onclick = async (e) => {
+                e.stopPropagation();
+                await executarAcaoAudioAuto(
+                    btnNivelador,
+                    (targetId) => this._aplicarNiveladorAudio(clipId, targetId),
+                    "Nivelamento de falas aplicado"
+                );
+            };
+        }
+
+        const btnLimparVol = container.querySelector("#btn-audio-limpar-volume");
+        if (btnLimparVol) {
+            btnLimparVol.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (targetId) this._limparFaixaAudio(targetId, "volume");
+            };
+        }
+
+        const btnLimparNiv = container.querySelector("#btn-audio-limpar-nivelador");
+        if (btnLimparNiv) {
+            btnLimparNiv.onclick = (e) => {
+                e.stopPropagation();
+                const targetId = resolverTargetAudioId();
+                if (targetId) this._limparFaixaAudio(targetId, "volume_nivelador");
+            };
+        }
+
 
 
         // Explicações (i): delegação única por painel (ver _ligarDelegacaoExplica).
@@ -12065,6 +13104,10 @@ export class CapiauTimelineInteraction {
                 }
             }
             return;
+        }
+
+        if (e.key === "Control" || e.key === "Meta" || e.key === "Shift" || e.key === "Alt") {
+            this.refreshAudioFaixaModifierState(e);
         }
 
         // Travar / Destravar Todas as Pistas (Ctrl+Alt+Shift+L)
@@ -12953,7 +13996,14 @@ export class CapiauTimelineInteraction {
             return;
         }
 
-        // Deletes (Apagar clipe selecionado, marcadores, gap ou ripple delete)
+        // Deletes (Apagar ponto de automação de volume, clipe selecionado, marcadores, gap ou ripple delete)
+        if ((e.key === "Delete" || e.key === "Backspace") && this.faixaControlador && this.faixaControlador.onKeyDown(e)) {
+            STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+            this.refreshClipInspector();
+            if (this.renderer) this.renderer.requestRedraw();
+            e.preventDefault();
+            return;
+        }
         const hasMarkers = TIMELINE_STATE.selectedMarkerIds && TIMELINE_STATE.selectedMarkerIds.size > 0;
         const hasClips = (TIMELINE_STATE.selectedClipIds && TIMELINE_STATE.selectedClipIds.size > 0) || !!selectedId;
         const isDeleteKey = e.key === "Delete" || e.key === "Backspace";
@@ -13147,6 +14197,9 @@ export class CapiauTimelineInteraction {
     }
 
     onKeyUp(e) {
+        if (e.key === "Control" || e.key === "Meta" || e.key === "Shift" || e.key === "Alt") {
+            this.refreshAudioFaixaModifierState(e);
+        }
         if (e.key === "Shift") {
             if (this.canvas && !this.dragState) {
                 if (TIMELINE_STATE.activeTool === "track-forward" || TIMELINE_STATE.activeTool === "track-backward") {
@@ -13163,6 +14216,46 @@ export class CapiauTimelineInteraction {
     }
 
     // --- MÉTODOS AUXILIARES DE EDICAO ---
+
+    /**
+     * Atualiza cursor e badge de modo na borracha de volume quando Ctrl/Shift/Alt
+     * são pressionados ou soltos sem precisar mover o mouse.
+     */
+    refreshAudioFaixaModifierState(e) {
+        if (!this.faixaControlador) return;
+        if (this.dragState === "audio-vol-kf") {
+            const mudou = typeof this.faixaControlador.atualizarModificadoresArraste === "function"
+                ? this.faixaControlador.atualizarModificadoresArraste(e)
+                : false;
+            if (this.canvas) {
+                const axis = this.faixaControlador.estado?.dragging?.modos?.lockedAxis;
+                this.canvas.style.cursor = axis === "x" ? "ew-resize" : (axis === "y" ? "ns-resize" : "move");
+            }
+            if (mudou && this.renderer) this.renderer.requestRedraw();
+            return;
+        }
+        if (!this.dragState && TIMELINE_STATE.activeTool === "select" && this._lastHoverCanvasPos && this.canvas) {
+            const { x, y, frame, track } = this._lastHoverCanvasPos;
+            const hit = track ? this.findClipAt(frame, track, y) : null;
+            if (hit && hit.type === "clip") {
+                const fadeZone = this.checkFadeZone(x, y, hit.data, false);
+                const trimHit = this.getTrimHit(x, track);
+                if (!fadeZone && !trimHit) {
+                    const faixaHover = this.faixaControlador.onMouseMove(e, { clip: hit.data, x, y });
+                    if (faixaHover && faixaHover.hoverMudou && this.renderer) this.renderer.requestRedraw();
+                    if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "ponto") {
+                        this.canvas.style.cursor = "pointer";
+                    } else if (faixaHover && faixaHover.addPointMode) {
+                        this.canvas.style.cursor = CURSOR_VOLUME_ADD_POINT;
+                    } else if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "linha") {
+                        this.canvas.style.cursor = "ns-resize";
+                    } else {
+                        this.canvas.style.cursor = "grab";
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Garante que o frame informado esteja visível no viewport da timeline, ajustando o scroll horizontal se necessário.
@@ -13498,6 +14591,9 @@ export class CapiauTimelineInteraction {
 
         const targetStart = Math.max(neighbors.prevEnd, baseStart + actualDelta);
 
+        if (emArraste && this.dragStartKeyframes !== undefined) {
+            clip.keyframes = this.dragStartKeyframes ? JSON.parse(JSON.stringify(this.dragStartKeyframes)) : {};
+        }
         TIMELINE_STATE.aplicarCabeca(clip, baseIn, baseOut, actualDelta);
         clip.timelineStartFrame = targetStart;
         clip.timeline_start = targetStart / fps;
@@ -13505,6 +14601,9 @@ export class CapiauTimelineInteraction {
         if (partner && partnerBaseIn !== null && partnerBaseStart !== null) {
             const partnerMinStart = pNeighbors ? pNeighbors.prevEnd : 0;
             const partnerTargetStart = Math.max(partnerMinStart, partnerBaseStart + actualDelta);
+            if (emArraste && this.dragPartnerStartKeyframes !== undefined) {
+                partner.keyframes = this.dragPartnerStartKeyframes ? JSON.parse(JSON.stringify(this.dragPartnerStartKeyframes)) : {};
+            }
             TIMELINE_STATE.aplicarCabeca(partner, partnerBaseIn, partnerBaseOut, actualDelta);
             partner.timelineStartFrame = partnerTargetStart;
             partner.timeline_start = partnerTargetStart / fps;
