@@ -106,6 +106,9 @@ export const CURSOR_TRIM_BIDIRECTIONAL = "w-resize";
 // Mostra o badge de transição cruzada com setas nas pontas para distinguir imediatamente do trim de clipes.
 export const CURSOR_TRANSITION_RESIZE = `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2" fill="%23121216" stroke="%2310b981" stroke-width="1.4"/><line x1="12" y1="5" x2="12" y2="19" stroke="%23ffffff" stroke-width="1" stroke-dasharray="2,2"/><polygon points="5,18 12,6 12,18" fill="rgba(6,182,212,0.45)"/><polygon points="12,18 19,6 12,6" fill="rgba(16,185,129,0.45)"/><polygon points="2,12 5,8 5,16" fill="%2306b6d4" stroke="%23000" stroke-width="1"/><polygon points="22,12 19,8 19,16" fill="%2310b981" stroke="%23000" stroke-width="1"/></svg>') 12 12, ew-resize`;
 
+// Cursor SVG padrão NLE para adicionar ponto de keyframe na borracha de volume (Ctrl + Hover sobre a linha):
+export const CURSOR_VOLUME_ADD_POINT = `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><polygon points="3,2 3,15 6.8,11.8 9.2,17 11.4,16 9,10.8 13.5,10.8" fill="%23ffffff" stroke="%23000000" stroke-width="1.5" stroke-linejoin="round"/><circle cx="17" cy="17" r="5.5" fill="%2312141a" stroke="%23facc15" stroke-width="1.3"/><line x1="14.2" y1="17" x2="19.8" y2="17" stroke="%23facc15" stroke-width="1.8" stroke-linecap="round"/><line x1="17" y1="14.2" x2="17" y2="19.8" stroke="%23facc15" stroke-width="1.8" stroke-linecap="round"/></svg>') 3 2, copy`;
+
 export class CapiauTimelineInteraction {
     constructor(renderer) {
         this.renderer = renderer;
@@ -216,6 +219,7 @@ export class CapiauTimelineInteraction {
         // Posição do mouse
         this.mouseX = 0;
         this.mouseY = 0;
+        this._lastHoverCanvasPos = null;
 
         // Rastreamento para temporizador do hover preview
         this.hoverTimer = null;
@@ -232,6 +236,10 @@ export class CapiauTimelineInteraction {
         this.boundContextMenu = (e) => this.onContextMenu(e);
         this.boundWheel = (e) => this.onWheel(e);
         this.boundMouseLeave = () => {
+            this._lastHoverCanvasPos = null;
+            if (this.faixaControlador && this.faixaControlador.limparHover() && this.renderer) {
+                this.renderer.requestRedraw();
+            }
             this.hideMarkerTooltip();
             this.hideFadeTooltip();
             this.hideSlipTooltip();
@@ -2104,6 +2112,7 @@ export class CapiauTimelineInteraction {
         this.mouseY = y;
         // 1. Se o mouse estiver sobre a régua (y < rulerHeight)
         if (!this.dragState && y < (this.renderer ? this.renderer.rulerHeight : 30)) {
+            this._lastHoverCanvasPos = null;
             const zoom = TIMELINE_STATE.zoom;
             const scrollLeft = TIMELINE_STATE.scrollLeftFrame;
             const inF = TIMELINE_STATE.inFrame;
@@ -2259,6 +2268,7 @@ export class CapiauTimelineInteraction {
 
         // Atualiza cursores dinâmicos de trim, fades e tooltip com nome do arquivo
         if (!this.dragState && track) {
+            this._lastHoverCanvasPos = { x, y, frame, track };
             // Se a ferramenta Marquee estiver ativa, cursor crosshair!
             if (TIMELINE_STATE.activeTool === "marquee") {
                 this.canvas.style.cursor = "crosshair";
@@ -2470,8 +2480,12 @@ export class CapiauTimelineInteraction {
                 } else {
                     const faixaHover = this.faixaControlador ? this.faixaControlador.onMouseMove(e, { clip: hit.data, x, y }) : null;
                     if (faixaHover && faixaHover.hoverMudou && this.renderer) this.renderer.requestRedraw();
-                    if (faixaHover && faixaHover.hit) {
-                        this.canvas.style.cursor = faixaHover.hit.tipo === "ponto" ? "pointer" : "ns-resize";
+                    if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "ponto") {
+                        this.canvas.style.cursor = "pointer";
+                    } else if (faixaHover && faixaHover.addPointMode) {
+                        this.canvas.style.cursor = CURSOR_VOLUME_ADD_POINT;
+                    } else if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "linha") {
+                        this.canvas.style.cursor = "ns-resize";
                     } else {
                         this.canvas.style.cursor = "grab";
                     }
@@ -3172,8 +3186,11 @@ export class CapiauTimelineInteraction {
             }
         }
         else if (this.dragState === "audio-vol-kf" && this.faixaControlador) {
-            if (this.canvas) this.canvas.style.cursor = "ns-resize";
-            this.faixaControlador.onMouseMove(e, { x, y, frame, track });
+            const faixaDrag = this.faixaControlador.onMouseMove(e, { x, y, frame, track });
+            if (this.canvas) {
+                const axis = faixaDrag && faixaDrag.modos ? faixaDrag.modos.lockedAxis : null;
+                this.canvas.style.cursor = axis === "x" ? "ew-resize" : (axis === "y" ? "ns-resize" : "move");
+            }
         }
         else if (this.dragState === "transition-resize" && this.resizingTransition) {
             this.canvas.style.cursor = CURSOR_TRANSITION_RESIZE;
@@ -4410,6 +4427,104 @@ export class CapiauTimelineInteraction {
                     menu.remove();
                 };
                 menu.appendChild(itemLink);
+            }
+        }
+
+        const clickedAudioClip = this._resolverAudioDoClipe(clip);
+        if (clickedAudioClip) {
+            const sepDuck = document.createElement("div");
+            sepDuck.className = "menu-separator";
+            sepDuck.style.height = "1px";
+            sepDuck.style.background = "var(--border-glass)";
+            sepDuck.style.margin = "4px 0";
+            menu.appendChild(sepDuck);
+
+            const duckSel = this._resolverParDuckingDaSelecao(clip);
+            const addDuckMenuItem = (iconClass, color, labelText, onClickFn, enabled = true) => {
+                const it = document.createElement("div");
+                it.className = "menu-item";
+                it.style.display = "flex";
+                it.style.alignItems = "center";
+                it.style.justifyContent = "space-between";
+                it.style.padding = "7px 12px";
+                it.style.cursor = enabled ? "pointer" : "default";
+                it.style.opacity = enabled ? "1" : "0.5";
+                it.innerHTML = `
+                    <span style="display:flex; align-items:center; gap:var(--sp-8);">
+                        <i class="fa-solid ${iconClass}" style="color:${color}; width:14px; text-align:center;"></i>
+                        <span>${labelText}</span>
+                    </span>
+                `;
+                if (enabled) {
+                    it.onclick = async () => {
+                        menu.remove();
+                        await onClickFn();
+                    };
+                }
+                menu.appendChild(it);
+            };
+
+            if (duckSel && duckSel.mode === "selection" && duckSel.targets.length > 0 && duckSel.voices.length > 0) {
+                const targetTracks = Array.from(new Set(duckSel.targets.map(c => c.track))).join(", ");
+                const voiceTracks = Array.from(new Set(duckSel.voices.map(c => c.track))).join(", ");
+                addDuckMenuItem(
+                    "fa-microphone-lines",
+                    "var(--accent)",
+                    `Abaixar ${targetTracks} sob ${voiceTracks}`,
+                    async () => {
+                        for (const t of duckSel.targets) {
+                            await this._aplicarDuckingAudio(t.id, t.id, duckSel.voices);
+                        }
+                    }
+                );
+            } else {
+                const voiceInfo = duckSel && duckSel.voiceInfo ? duckSel.voiceInfo : this._resolverClipesVozDucking(clickedAudioClip);
+                const temVoz = voiceInfo.clips.length > 0;
+                const fontesTxt = temVoz ? Array.from(new Set(voiceInfo.clips.map(c => c.track))).join(", ") : "marque pista Voz";
+                addDuckMenuItem(
+                    "fa-microphone-lines",
+                    "var(--accent)",
+                    `Abaixar sob a voz (${fontesTxt})`,
+                    async () => {
+                        await this._aplicarDuckingAudio(clickedAudioClip.id, clickedAudioClip.id, voiceInfo.clips);
+                    },
+                    temVoz
+                );
+            }
+
+            const trObj = (TIMELINE_STATE.tracks || []).find(t => t.id === clickedAudioClip.track);
+            const curRole = trObj ? (trObj.audioRole || trObj.audio_role || null) : null;
+            if (curRole === "voice") {
+                addDuckMenuItem(
+                    "fa-microphone-slash",
+                    "var(--text-secondary)",
+                    `Remover papel Voz de ${clickedAudioClip.track}`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, null);
+                        this.refreshClipInspector();
+                    }
+                );
+            } else {
+                addDuckMenuItem(
+                    "fa-microphone",
+                    "var(--color-emerald, #10b981)",
+                    `Marcar pista ${clickedAudioClip.track} como Voz`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, "voice");
+                        this.refreshClipInspector();
+                    }
+                );
+            }
+            if (curRole !== "music") {
+                addDuckMenuItem(
+                    "fa-music",
+                    "var(--color-emerald, #10b981)",
+                    `Marcar pista ${clickedAudioClip.track} como Música`,
+                    () => {
+                        TIMELINE_STATE.setTrackAudioRole(clickedAudioClip.track, "music");
+                        this.refreshClipInspector();
+                    }
+                );
             }
         }
 
@@ -6920,7 +7035,184 @@ export class CapiauTimelineInteraction {
         });
     }
 
-    async _aplicarDuckingAudio(clipId, targetAudioId) {
+    async _lerDetalheErroHttp(resp) {
+        let detalhe = `HTTP ${resp.status}`;
+        try {
+            if (typeof resp.json === "function") {
+                const corpoErro = await resp.json();
+                if (corpoErro && (corpoErro.detail || corpoErro.erro)) {
+                    detalhe = String(corpoErro.detail || corpoErro.erro);
+                }
+            }
+        } catch (_) {}
+        return detalhe;
+    }
+
+    _ehTrilhaOuMusicaAudio(cut, trackObj) {
+        const vidId = cut ? (cut.parent_video_id || cut.video_id) : null;
+        const videos = Array.isArray(STATE.allVideos) ? STATE.allVideos : [];
+        const video = vidId !== null && vidId !== undefined
+            ? videos.find(v => String(v.id) === String(vidId))
+            : null;
+        const textos = [
+            trackObj && trackObj.name,
+            video && video.category,
+            cut && cut.name,
+            video && video.title,
+            video && video.filename,
+        ].filter(Boolean).join(" ");
+        if (/\b(trilha|m[uú]sica|soundtrack|bgm|sfx|efeito)\b/i.test(textos)) {
+            return true;
+        }
+        return Boolean(
+            video && video.natureza === "audio" &&
+            /\b(trilha|m[uú]sica|ambiente|pulso)\b/i.test(String(video.title || video.filename || ""))
+        );
+    }
+
+    _resolverAudioDoClipe(clip) {
+        if (!clip) return null;
+        if (TIMELINE_STATE.trackKindOf(clip.track) === "audio") return clip;
+        if (clip.link_id) {
+            const partner = (STATE.activeTimelineCuts || []).find(
+                c => c && c.id !== clip.id && c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio"
+            );
+            if (partner) return partner;
+        }
+        return null;
+    }
+
+    _resolverClipesVozDucking(alvo, explicitVoiceClips = null) {
+        if (!alvo) return { clips: [], origem: "nenhum", trackIds: [] };
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const trackMap = new Map((TIMELINE_STATE.tracks || []).map(t => [t.id, t]));
+
+        if (Array.isArray(explicitVoiceClips) && explicitVoiceClips.length > 0) {
+            const validos = explicitVoiceClips.filter(c =>
+                c && c.id !== alvo.id && c.track !== alvo.track &&
+                TIMELINE_STATE.trackKindOf(c.track) === "audio" &&
+                !c.disabled && !c.reverse
+            );
+            return {
+                clips: validos,
+                origem: "selecao",
+                trackIds: Array.from(new Set(validos.map(c => c.track))),
+            };
+        }
+
+        const candidatos = cutsAtual.filter(c => {
+            if (!c || c.id === alvo.id || c.track === alvo.track) return false;
+            if (TIMELINE_STATE.trackKindOf(c.track) !== "audio") return false;
+            if (c.disabled || c.reverse) return false;
+            const tr = trackMap.get(c.track);
+            if (tr && tr.muted) return false;
+            return true;
+        });
+
+        // 1. Prioridade absoluta: pistas explicitamente marcadas como "voice"
+        const explicitasVoz = candidatos.filter(c => {
+            const tr = trackMap.get(c.track);
+            return tr && (tr.audioRole || tr.audio_role) === "voice";
+        });
+        if (explicitasVoz.length > 0) {
+            return {
+                clips: explicitasVoz,
+                origem: "pista_voz",
+                trackIds: Array.from(new Set(explicitasVoz.map(c => c.track))),
+            };
+        }
+
+        // 2. Fallback inteligente: exclui pistas marcadas music/sfx e heuristicas de trilha
+        const somenteVoz = candidatos.filter(c => {
+            const tr = trackMap.get(c.track);
+            const papel = tr && (tr.audioRole || tr.audio_role);
+            if (papel === "music" || papel === "sfx") return false;
+            return !this._ehTrilhaOuMusicaAudio(c, tr);
+        });
+        if (somenteVoz.length > 0) {
+            return {
+                clips: somenteVoz,
+                origem: "auto",
+                trackIds: Array.from(new Set(somenteVoz.map(c => c.track))),
+            };
+        }
+
+        return {
+            clips: candidatos,
+            origem: "fallback",
+            trackIds: Array.from(new Set(candidatos.map(c => c.track))),
+        };
+    }
+
+    _resolverParDuckingDaSelecao(clickedClip) {
+        const clickedAudio = this._resolverAudioDoClipe(clickedClip);
+        if (!clickedAudio) return null;
+
+        const cutsAtual = STATE.activeTimelineCuts || [];
+        const selIds = TIMELINE_STATE.selectedClipIds instanceof Set
+            ? Array.from(TIMELINE_STATE.selectedClipIds)
+            : [];
+        const includesClicked = clickedClip && (
+            selIds.includes(clickedClip.id) || selIds.includes(clickedAudio.id)
+        );
+
+        if (selIds.length > 1 && includesClicked) {
+            const audioMap = new Map();
+            for (const sid of selIds) {
+                const raw = cutsAtual.find(c => c && c.id === sid);
+                const au = this._resolverAudioDoClipe(raw);
+                if (au && !au.disabled && !au.reverse) {
+                    audioMap.set(au.id, au);
+                }
+            }
+            const selecionadosAudio = Array.from(audioMap.values());
+            const tracksDistintas = Array.from(new Set(selecionadosAudio.map(c => c.track)));
+
+            if (tracksDistintas.length >= 2) {
+                const trackMap = new Map((TIMELINE_STATE.tracks || []).map(t => [t.id, t]));
+                const roleOf = (c) => {
+                    const tr = trackMap.get(c.track);
+                    return tr ? (tr.audioRole || tr.audio_role || null) : null;
+                };
+
+                const musicRoleClips = selecionadosAudio.filter(c => roleOf(c) === "music");
+                const voiceRoleClips = selecionadosAudio.filter(c => roleOf(c) === "voice");
+
+                let targets = [];
+                let voices = [];
+
+                if (musicRoleClips.length > 0 && musicRoleClips.length < selecionadosAudio.length) {
+                    targets = musicRoleClips;
+                    voices = selecionadosAudio.filter(c => roleOf(c) !== "music");
+                } else if (voiceRoleClips.length > 0 && voiceRoleClips.length < selecionadosAudio.length) {
+                    voices = voiceRoleClips;
+                    targets = selecionadosAudio.filter(c => roleOf(c) !== "voice");
+                } else {
+                    const heurMusic = selecionadosAudio.filter(c => this._ehTrilhaOuMusicaAudio(c, trackMap.get(c.track)));
+                    if (heurMusic.length > 0 && heurMusic.length < selecionadosAudio.length) {
+                        targets = heurMusic;
+                        voices = selecionadosAudio.filter(c => !heurMusic.includes(c));
+                    } else {
+                        // Ambíguo: trata a pista do clipe clicado como alvo e as outras selecionadas como voz
+                        targets = selecionadosAudio.filter(c => c.track === clickedAudio.track);
+                        voices = selecionadosAudio.filter(c => c.track !== clickedAudio.track);
+                    }
+                }
+
+                if (targets.length > 0 && voices.length > 0) {
+                    return { mode: "selection", targets, voices };
+                }
+            }
+        }
+
+        return {
+            mode: "single",
+            target: clickedAudio,
+            voiceInfo: this._resolverClipesVozDucking(clickedAudio),
+        };
+    }
+
+    async _aplicarDuckingAudio(clipId, targetAudioId, explicitVoiceClips = null) {
         const cutsAtual = STATE.activeTimelineCuts || [];
         const alvo = cutsAtual.find(c => c.id === targetAudioId);
         if (!alvo) return false;
@@ -6931,15 +7223,10 @@ export class CapiauTimelineInteraction {
         const clipStartS = startFrame / fps;
         const clipDurS = durFrames / fps;
 
-        const voiceClips = cutsAtual.filter(c =>
-            c && c.id !== alvo.id &&
-            c.track !== alvo.track &&
-            TIMELINE_STATE.trackKindOf(c.track) === "audio" &&
-            !c.disabled && !c.reverse
-        );
+        const { clips: voiceClips, trackIds: voiceTrackIds } = this._resolverClipesVozDucking(alvo, explicitVoiceClips);
         if (voiceClips.length === 0) {
             if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                window.showToast("Nenhum clipe de voz em outra pista de áudio para gerar ducking.", "warning");
+                window.showToast("Nenhum clipe de voz em outra pista de áudio ativa para gerar ducking.", "warning");
             }
             return false;
         }
@@ -6973,13 +7260,14 @@ export class CapiauTimelineInteraction {
                 }),
             });
             if (!resp.ok) {
-                throw new Error(`HTTP ${resp.status}`);
+                throw new Error(await this._lerDetalheErroHttp(resp));
             }
             data = await resp.json();
         } catch (err) {
-            console.error("[timeline] falha ao gerar ducking:", err);
+            const msg = (err && err.message) ? err.message : String(err || "erro desconhecido");
+            console.error("[timeline] falha ao gerar ducking:", msg);
             if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                window.showToast("Falha ao gerar ducking de áudio.", "warning");
+                window.showToast(`Falha ao gerar ducking: ${msg}`, "warning");
             }
             return false;
         }
@@ -7019,6 +7307,10 @@ export class CapiauTimelineInteraction {
         STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
         this.refreshClipInspector();
         if (this.renderer) this.renderer.requestRedraw();
+        if (typeof window !== "undefined" && typeof window.showToast === "function") {
+            const fontesTxt = voiceTrackIds && voiceTrackIds.length > 0 ? voiceTrackIds.join(", ") : "outras pistas";
+            window.showToast(`Auto-ducking em ${alvo.track} sob a voz de ${fontesTxt}`, "info");
+        }
         return true;
     }
 
@@ -7045,13 +7337,14 @@ export class CapiauTimelineInteraction {
                 }),
             });
             if (!resp.ok) {
-                throw new Error(`HTTP ${resp.status}`);
+                throw new Error(await this._lerDetalheErroHttp(resp));
             }
             data = await resp.json();
         } catch (err) {
-            console.error("[timeline] falha ao gerar nivelador:", err);
+            const msg = (err && err.message) ? err.message : String(err || "erro desconhecido");
+            console.error("[timeline] falha ao gerar nivelador:", msg);
             if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                window.showToast("Falha ao calcular nivelador de falas.", "warning");
+                window.showToast(`Falha ao calcular nivelador: ${msg}`, "warning");
             }
             return false;
         }
@@ -9011,6 +9304,10 @@ export class CapiauTimelineInteraction {
                 : false;
             const diamondVolClass = "fa-solid fa-diamond";
             const diamondVolStateClass = kfVolAtPlayhead ? "is-at-playhead" : (temKfVol ? "has-points" : "");
+            const duckPreview = alvoAudio ? this._resolverClipesVozDucking(alvoAudio) : { clips: [], trackIds: [] };
+            const duckTip = duckPreview.trackIds.length > 0
+                ? `Gera curva de redução sob as falas de: ${duckPreview.trackIds.join(", ")} (altere o papel Voz no cabeçalho da pista)`
+                : "Gera curva de redução de volume sob as falas de outras pistas de áudio (marque uma pista como Voz no cabeçalho)";
             volumeHTML = `
                 <div class="adjustments-section" data-section-id="volume">
                     <div class="adjustments-section-header" data-section-toggle="volume">
@@ -9037,7 +9334,7 @@ export class CapiauTimelineInteraction {
                         <div class="audio-auto-panel" data-control-id="vol_automacao">
                             <div class="audio-auto-strip">
                                 <span class="audio-auto-item">
-                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="Gera curva de redução de volume sob as falas de outras pistas de áudio">
+                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="${duckTip}">
                                         <i class="fa-solid fa-microphone-lines"></i>
                                         <span class="audio-auto-label">Abaixar sob a voz</span>
                                     </button>
@@ -12512,6 +12809,10 @@ export class CapiauTimelineInteraction {
             return;
         }
 
+        if (e.key === "Control" || e.key === "Meta" || e.key === "Shift" || e.key === "Alt") {
+            this.refreshAudioFaixaModifierState(e);
+        }
+
         // Travar / Destravar Todas as Pistas (Ctrl+Alt+Shift+L)
         if (KEYMAP_SERVICE.matches(e, "timeline.toggle_all_tracks_lock")) {
             e.preventDefault();
@@ -13599,6 +13900,9 @@ export class CapiauTimelineInteraction {
     }
 
     onKeyUp(e) {
+        if (e.key === "Control" || e.key === "Meta" || e.key === "Shift" || e.key === "Alt") {
+            this.refreshAudioFaixaModifierState(e);
+        }
         if (e.key === "Shift") {
             if (this.canvas && !this.dragState) {
                 if (TIMELINE_STATE.activeTool === "track-forward" || TIMELINE_STATE.activeTool === "track-backward") {
@@ -13615,6 +13919,46 @@ export class CapiauTimelineInteraction {
     }
 
     // --- MÉTODOS AUXILIARES DE EDICAO ---
+
+    /**
+     * Atualiza cursor e badge de modo na borracha de volume quando Ctrl/Shift/Alt
+     * são pressionados ou soltos sem precisar mover o mouse.
+     */
+    refreshAudioFaixaModifierState(e) {
+        if (!this.faixaControlador) return;
+        if (this.dragState === "audio-vol-kf") {
+            const mudou = typeof this.faixaControlador.atualizarModificadoresArraste === "function"
+                ? this.faixaControlador.atualizarModificadoresArraste(e)
+                : false;
+            if (this.canvas) {
+                const axis = this.faixaControlador.estado?.dragging?.modos?.lockedAxis;
+                this.canvas.style.cursor = axis === "x" ? "ew-resize" : (axis === "y" ? "ns-resize" : "move");
+            }
+            if (mudou && this.renderer) this.renderer.requestRedraw();
+            return;
+        }
+        if (!this.dragState && TIMELINE_STATE.activeTool === "select" && this._lastHoverCanvasPos && this.canvas) {
+            const { x, y, frame, track } = this._lastHoverCanvasPos;
+            const hit = track ? this.findClipAt(frame, track, y) : null;
+            if (hit && hit.type === "clip") {
+                const fadeZone = this.checkFadeZone(x, y, hit.data, false);
+                const trimHit = this.getTrimHit(x, track);
+                if (!fadeZone && !trimHit) {
+                    const faixaHover = this.faixaControlador.onMouseMove(e, { clip: hit.data, x, y });
+                    if (faixaHover && faixaHover.hoverMudou && this.renderer) this.renderer.requestRedraw();
+                    if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "ponto") {
+                        this.canvas.style.cursor = "pointer";
+                    } else if (faixaHover && faixaHover.addPointMode) {
+                        this.canvas.style.cursor = CURSOR_VOLUME_ADD_POINT;
+                    } else if (faixaHover && faixaHover.hit && faixaHover.hit.tipo === "linha") {
+                        this.canvas.style.cursor = "ns-resize";
+                    } else {
+                        this.canvas.style.cursor = "grab";
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Garante que o frame informado esteja visível no viewport da timeline, ajustando o scroll horizontal se necessário.

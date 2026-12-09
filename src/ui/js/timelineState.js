@@ -3,6 +3,16 @@
 import { STATE } from "./state.js";
 import { deslocar as deslocarFaixa, dividir as dividirFaixa } from "./automacaoFaixa.js";
 
+export const AUDIO_TRACK_ROLES = ["voice", "music", "sfx"];
+
+export function normalizeAudioTrackRole(role) {
+    const r = typeof role === "string" ? role.trim().toLowerCase() : "";
+    if (r === "voice" || r === "voz" || r === "dialogo" || r === "diálogo" || r === "fala") return "voice";
+    if (r === "music" || r === "musica" || r === "música" || r === "trilha") return "music";
+    if (r === "sfx" || r === "efeito" || r === "efeitos") return "sfx";
+    return null;
+}
+
 // --- UTILITÁRIOS DE CONVERSÃO DE TEMPO ---
 
 /**
@@ -2111,6 +2121,7 @@ export class CapiauTimelineState {
                 magnetic: !!t.magnetic,
                 heightPx: t.heightPx != null ? Number(t.heightPx) : null,
                 hidden: !!t.hidden,
+                audioRole: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
                 thumbnailsEnabled: t.thumbnailsEnabled !== undefined ? !!t.thumbnailsEnabled : (t.kind === "video" || !t.kind)
             }));
             if (!this.tracks.some(t => t.kind === "ai")) {
@@ -2134,6 +2145,7 @@ export class CapiauTimelineState {
             syncLocked: true,
             magnetic: false,
             hidden: false,
+            audioRole: null,
             thumbnailsEnabled: false
         };
         this.history.record(() => {
@@ -2191,6 +2203,7 @@ export class CapiauTimelineState {
             syncLocked: true,
             magnetic: false,
             hidden: false,
+            audioRole: null,
             thumbnailsEnabled: false
         };
         this.history.record(() => {
@@ -2273,6 +2286,41 @@ export class CapiauTimelineState {
         track.muted = !track.muted;
         this._emit("timelineTracksChanged", this.tracks);
         this._emit("timelineCutsUpdated", this._getCuts());
+    }
+
+    /** Define explicitamente o papel de áudio da pista ("voice" | "music" | "sfx" | null). */
+    setTrackAudioRole(trackId, role) {
+        const track = this.getTrack(trackId);
+        if (!track || track.kind !== "audio") return false;
+        const nextRole = normalizeAudioTrackRole(role);
+        const curRole = normalizeAudioTrackRole(track.audioRole ?? track.audio_role);
+        if (curRole === nextRole) return false;
+        this.history.record(() => {
+            const liveTrack = this.getTrack(trackId);
+            if (!liveTrack || liveTrack.kind !== "audio") return;
+            liveTrack.audioRole = nextRole;
+            this._emit("timelineTracksChanged", this.tracks);
+            this._emit("timelineCutsUpdated", this._getCuts());
+        });
+        return nextRole;
+    }
+
+    /** Alterna ciclicamente o papel da pista de áudio: Auto (null) -> Voz -> Música -> SFX -> Auto. */
+    cycleTrackAudioRole(trackId) {
+        const track = this.getTrack(trackId);
+        if (!track || track.kind !== "audio") return false;
+        const ordem = [null, "voice", "music", "sfx"];
+        const curRole = normalizeAudioTrackRole(track.audioRole ?? track.audio_role);
+        const idx = ordem.indexOf(curRole);
+        const nextRole = ordem[(idx + 1) % ordem.length];
+        return this.setTrackAudioRole(trackId, nextRole);
+    }
+
+    /** Retorna os IDs de pistas de áudio ativas (não mutadas) explicitamente marcadas como Voz. */
+    getVoiceTrackIds() {
+        return (this.tracks || [])
+            .filter(t => t && t.kind === "audio" && !t.muted && normalizeAudioTrackRole(t.audioRole ?? t.audio_role) === "voice")
+            .map(t => t.id);
     }
 
     _purgeSelectionOnLockedTrack(trackId) {
@@ -2560,6 +2608,8 @@ export class CapiauTimelineState {
             sync_locked: t.syncLocked !== undefined ? !!t.syncLocked : (t.kind !== "ai"),
             magnetic: !!t.magnetic,
             hidden: !!t.hidden,
+            audioRole: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
+            audio_role: t.kind === "audio" ? normalizeAudioTrackRole(t.audioRole ?? t.audio_role) : null,
             thumbnailsEnabled: !!t.thumbnailsEnabled
         }));
     }

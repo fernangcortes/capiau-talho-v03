@@ -3696,13 +3696,31 @@ export class PanelsManager {
                 ? `<i class="fa-solid fa-image" style="color: var(--accent);"></i>`
                 : `<i class="fa-regular fa-image" style="color: var(--text-secondary); opacity: 0.5;"></i>`;
 
+            const audioRole = isAudio ? (track.audioRole || track.audio_role || null) : null;
             let kindIcon = "";
             if (isAudio) {
-                kindIcon = `<i class="fa-solid fa-music" style="font-size: var(--fs-8); color: var(--color-emerald, #10b981);"></i> `;
+                if (audioRole === "voice") {
+                    kindIcon = `<i class="fa-solid fa-microphone" style="font-size: var(--fs-8); color: var(--accent);"></i> `;
+                } else if (audioRole === "sfx") {
+                    kindIcon = `<i class="fa-solid fa-bolt" style="font-size: var(--fs-8); color: var(--color-violet);"></i> `;
+                } else {
+                    kindIcon = `<i class="fa-solid fa-music" style="font-size: var(--fs-8); color: var(--color-emerald, #10b981);"></i> `;
+                }
             } else if (isText) {
                 kindIcon = `<i class="fa-solid fa-font" style="font-size: var(--fs-8); color: #f59e0b;"></i> `;
             }
             const muteBtn = isAudio ? `<button class="btn-track-mute btn-track-action" title="Mutar Trilha (Duplo clique para 100%)" style="color: var(--text-secondary); font-size: var(--fs-10);">${muteIcon}</button>` : "";
+            let roleBtn = "";
+            if (isAudio) {
+                const roleMeta = audioRole === "voice"
+                    ? { cls: "role-voice", icon: "fa-microphone", text: "Voz", desc: "Papel da pista: Voz (referência do Auto-Ducking)" }
+                    : audioRole === "music"
+                        ? { cls: "role-music", icon: "fa-music", text: "Mús", desc: "Papel da pista: Música / Trilha (alvo do Auto-Ducking)" }
+                        : audioRole === "sfx"
+                            ? { cls: "role-sfx", icon: "fa-bolt", text: "SFX", desc: "Papel da pista: SFX / Efeitos" }
+                            : { cls: "role-auto", icon: "fa-microphone-lines", text: "", desc: "Papel da pista: Automático (clique: alternar Voz/Música/SFX · botão direito: escolher)" };
+                roleBtn = `<button type="button" class="btn-track-role btn-track-action ${roleMeta.cls}" data-tooltip="${roleMeta.desc}" title="${roleMeta.desc}"><i class="fa-solid ${roleMeta.icon}"></i>${(h >= 40 && roleMeta.text) ? `<span>${roleMeta.text}</span>` : ""}</button>`;
+            }
             const volumeSlider = isAudio ? `<input type="range" class="slider-track-volume" min="0" max="1" step="0.01" value="${trackVol}" data-tooltip="Volume: ${volPct}%" title="Volume: ${volPct}%" style="flex: 1; min-width: 30px;">` : "";
             const thumbBtn = (isAudio || isText) ? "" : `<button class="btn-track-thumbnails btn-track-action" title="${track.thumbnailsEnabled ? 'Desativar miniaturas na pista' : 'Ativar miniaturas na pista'}" style="font-size: var(--fs-9);">${thumbIcon}</button>`;
 
@@ -3717,14 +3735,15 @@ export class PanelsManager {
                             <button class="btn-track-remove btn-track-action" title="Remover pista (clipes vão para outra pista do mesmo tipo)" style="color: var(--text-muted); font-size: var(--fs-9);"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     </div>
-                    <div style="display: flex; align-items: center; width: 100%; gap: var(--sp-6); margin-top: var(--sp-2);">
-                        <div style="display: flex; gap: var(--sp-6); flex-shrink: 0; align-items: center;">
+                    <div style="display: flex; align-items: center; width: 100%; gap: var(--sp-4); margin-top: var(--sp-2);">
+                        <div style="display: flex; gap: var(--sp-4); flex-shrink: 0; align-items: center;">
                             ${thumbBtn}
                             ${syncBtn}
                             ${lockBtn}
                             ${muteBtn}
+                            ${roleBtn}
                         </div>
-                        ${volumeSlider ? `<div class="track-volume-wrapper" title="Volume: ${volPct}% (Duplo clique para 100%)" style="flex: 1; display: flex; align-items: center; min-width: 40px; gap: var(--sp-4); margin-left: var(--sp-2);">${volumeSlider}<span class="track-volume-val" style="font-size: var(--fs-9); font-family: monospace; color: var(--accent); min-width: 26px; text-align: right; flex-shrink: 0; user-select: none;">${volPct}%</span></div>` : ''}
+                        ${volumeSlider ? `<div class="track-volume-wrapper" title="Volume: ${volPct}% (Duplo clique para 100%)" style="flex: 1; display: flex; align-items: center; min-width: 36px; gap: var(--sp-4); margin-left: var(--sp-2);">${volumeSlider}<span class="track-volume-val" style="font-size: var(--fs-9); font-family: monospace; color: var(--accent); min-width: 26px; text-align: right; flex-shrink: 0; user-select: none;">${volPct}%</span></div>` : ''}
                     </div>
                 `;
             } else {
@@ -3737,6 +3756,7 @@ export class PanelsManager {
                             ${syncBtn}
                             ${lockBtn}
                             ${muteBtn}
+                            ${roleBtn}
                             <button class="btn-track-remove btn-track-action" title="Remover pista (clipes vão para outra pista do mesmo tipo)" style="color: var(--text-muted); font-size: var(--fs-9);"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     </div>
@@ -3835,6 +3855,38 @@ export class PanelsManager {
                 });
             }
             
+            const roleEl = row.querySelector(".btn-track-role");
+            if (roleEl) {
+                roleEl.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    const next = TIMELINE_STATE.cycleTrackAudioRole(track.id);
+                    if (next !== false && typeof window !== "undefined" && typeof window.showToast === "function") {
+                        const nomePapel = next === "voice"
+                            ? "Voz (referência do Auto-Ducking)"
+                            : next === "music"
+                                ? "Música / Trilha"
+                                : next === "sfx"
+                                    ? "SFX / Efeitos"
+                                    : "Automático";
+                        window.showToast(`Pista ${track.id}: ${nomePapel}`, "info");
+                    }
+                    if (typeof window !== "undefined" && window.timelineInteraction?.refreshClipInspector) {
+                        window.timelineInteraction.refreshClipInspector();
+                    }
+                });
+                roleEl.addEventListener("contextmenu", (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.showAudioTrackRoleMenu(e.clientX, e.clientY, track, roleEl.ownerDocument || document);
+                });
+            }
+            row.oncontextmenu = isAudio ? (e) => {
+                if (e.target && (e.target.tagName === "INPUT" || e.target.isContentEditable)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                this.showAudioTrackRoleMenu(e.clientX, e.clientY, track, row.ownerDocument || document);
+            } : null;
+
             this.setupTrackRenameInline(row, track, h);
         }
 
@@ -3842,6 +3894,66 @@ export class PanelsManager {
         if (existingHandle && !row.querySelector(".track-resize-handle")) {
             row.appendChild(existingHandle);
         }
+    }
+
+    /** Menu de contexto compacto no cabeçalho da pista de áudio para escolher papel (Voz / Música / SFX / Automático). */
+    showAudioTrackRoleMenu(clientX, clientY, track, doc = document) {
+        const old = doc.getElementById("custom-track-role-menu");
+        if (old) old.remove();
+
+        const win = doc.defaultView || window;
+        const menu = doc.createElement("div");
+        menu.id = "custom-track-role-menu";
+        menu.className = "custom-context-menu";
+        menu.style.cssText = `position:fixed; left:${clientX}px; top:${clientY}px; width:235px; z-index:100000; padding:6px 0;`;
+
+        const title = doc.createElement("div");
+        title.style.cssText = "padding:6px 12px; font-size:var(--fs-10); font-weight:bold; color:var(--accent); border-bottom:1px solid var(--border-glass); margin-bottom:4px; display:flex; align-items:center; gap:6px;";
+        title.innerHTML = `<i class="fa-solid fa-sliders"></i> PAPEL DA PISTA [${this.escapeHtml(track.id)}]`;
+        menu.appendChild(title);
+
+        const curRole = track.audioRole || track.audio_role || null;
+        const opcoes = [
+            { role: "voice", icon: "fa-microphone", color: "var(--accent)", label: "Voz (referência do Auto-Ducking)" },
+            { role: "music", icon: "fa-music", color: "var(--color-emerald, #10b981)", label: "Música / Trilha (alvo Ducking)" },
+            { role: "sfx", icon: "fa-bolt", color: "var(--color-violet)", label: "SFX / Efeitos" },
+            { role: null, icon: "fa-circle-dot", color: "var(--text-muted)", label: "Automático (padrão)" },
+        ];
+
+        for (const op of opcoes) {
+            const item = doc.createElement("div");
+            item.className = "menu-item";
+            item.style.cssText = "display:flex; align-items:center; justify-content:space-between; padding:7px 12px; cursor:pointer; font-size:var(--fs-11);";
+            const ativo = curRole === op.role;
+            item.innerHTML = `
+                <span style="display:flex; align-items:center; gap:var(--sp-8);">
+                    <i class="fa-solid ${op.icon}" style="color:${op.color}; width:14px; text-align:center;"></i>
+                    <span>${op.label}</span>
+                </span>
+                ${ativo ? `<i class="fa-solid fa-check" style="color:var(--accent); font-size:var(--fs-10);"></i>` : ""}
+            `;
+            item.onclick = () => {
+                TIMELINE_STATE.setTrackAudioRole(track.id, op.role);
+                if (typeof win.timelineInteraction?.refreshClipInspector === "function") {
+                    win.timelineInteraction.refreshClipInspector();
+                }
+                menu.remove();
+            };
+            menu.appendChild(item);
+        }
+
+        doc.body.appendChild(menu);
+        const rect = menu.getBoundingClientRect();
+        if (rect.right > win.innerWidth) menu.style.left = `${win.innerWidth - rect.width - 10}px`;
+        if (rect.bottom > win.innerHeight) menu.style.top = `${win.innerHeight - rect.height - 10}px`;
+
+        const closeHandler = (evt) => {
+            if (!menu.contains(evt.target)) {
+                menu.remove();
+                doc.removeEventListener("mousedown", closeHandler);
+            }
+        };
+        setTimeout(() => doc.addEventListener("mousedown", closeHandler), 10);
     }
 
     /**

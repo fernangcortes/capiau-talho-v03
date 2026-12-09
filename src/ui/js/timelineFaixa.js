@@ -13,6 +13,10 @@ import { themeColor } from "./themeTokens.js";
 export const RAIO_NO_FAIXA = 7;
 export const TOLERANCIA_LINHA_FAIXA = 5;
 export const PASSO_DB_ARRASTE = 0.5;
+export const PASSO_DB_FINO = 0.1;
+export const FATOR_VELOCIDADE_FINO_Y = 0.20;
+export const FATOR_VELOCIDADE_FINO_X = 0.25;
+const LIMIAR_TRAVA_EIXO_PX = 4;
 
 const EPS_TEMPO = 1e-6;
 
@@ -83,12 +87,90 @@ export function yParaGanho(y, clipY, clipHeight, opcoes = {}) {
     return _clamp(dbParaGanho(db), 0.0, 1.0);
 }
 
-function _formatarDb(ganho) {
+function _formatarDb(ganho, casas = 1) {
     const g = Number(ganho);
     if (!Number.isFinite(g) || g <= 1e-6) return "-∞ dB";
     const db = Math.max(PISO_DB, Math.min(0.0, ganhoParaDb(g)));
-    const txt = (Math.abs(db) < 0.05 ? 0 : db).toFixed(1);
+    const dec = Math.max(0, Math.min(2, Number(casas) || 1));
+    const limiarZero = dec >= 2 ? 0.005 : 0.05;
+    const txt = (Math.abs(db) < limiarZero ? 0 : db).toFixed(dec);
     return `${txt} dB`;
+}
+
+function _rotuloModoArraste(modos) {
+    if (!modos || typeof modos !== "object") return "";
+    const tags = [];
+    if (modos.fine) tags.push("Fino");
+    if (modos.lockedAxis === "y") tags.push("Só dB");
+    else if (modos.lockedAxis === "x") tags.push("Só Tempo");
+    if (modos.free) tags.push("Livre");
+    return tags.length > 0 ? ` · ${tags.join(" · ")}` : "";
+}
+
+/**
+ * Desenha a pilula flutuante de leitura dB / modo de arraste na camada superior da timeline
+ * (sem recorte de clipe), respeitando os limites uteis do viewport.
+ */
+export function desenharPilulaFaixaVolume(ctx, pilula, viewport = null) {
+    if (!ctx || !pilula || !pilula.texto) return;
+    const texto = String(pilula.texto);
+    const clipRect = pilula.clipRect || { x: 0, y: 0, w: 400, h: 100 };
+
+    ctx.save();
+    ctx.font = "600 10px 'Outfit', 'Inter', monospace";
+    const textW = ctx.measureText ? (ctx.measureText(texto).width || texto.length * 6) : texto.length * 6;
+    const padX = 6;
+    const boxW = Math.ceil(textW + padX * 2);
+    const boxH = 18;
+
+    const minX = viewport && Number.isFinite(viewport.width) ? 6 : clipRect.x + 2;
+    const maxX = viewport && Number.isFinite(viewport.width)
+        ? Math.max(minX, viewport.width - boxW - 6)
+        : Math.max(minX, clipRect.x + clipRect.w - boxW - 2);
+    const minY = viewport && Number.isFinite(viewport.rulerHeight)
+        ? viewport.rulerHeight + 4
+        : clipRect.y + 2;
+    const maxY = viewport && Number.isFinite(viewport.height)
+        ? Math.max(minY, viewport.height - boxH - 6)
+        : Math.max(minY, clipRect.y + clipRect.h - boxH - 2);
+
+    let rx = pilula.px + 10;
+    if (rx + boxW > maxX + 2 && pilula.px - boxW - 10 >= minX) {
+        rx = pilula.px - boxW - 10;
+    }
+    rx = _clamp(rx, minX, maxX);
+
+    let ry = pilula.py - boxH - 8;
+    if (ry < minY) {
+        ry = _clamp(pilula.py + 10, minY, maxY);
+    } else {
+        ry = _clamp(ry, minY, maxY);
+    }
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 2;
+
+    ctx.fillStyle = themeColor("surface-0", "rgba(12, 14, 20, 0.96)");
+    ctx.strokeStyle = pilula.isFine ? "rgba(56, 189, 248, 0.92)" : "rgba(250, 204, 21, 0.90)";
+    ctx.lineWidth = 1;
+    if (typeof ctx.roundRect === "function") {
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, boxW, boxH, 3);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.stroke();
+    } else {
+        ctx.fillRect(rx, ry, boxW, boxH);
+        ctx.shadowColor = "transparent";
+        ctx.strokeRect(rx, ry, boxW, boxH);
+    }
+
+    ctx.fillStyle = "#fef08a";
+    ctx.textBaseline = "middle";
+    ctx.fillText(texto, rx + padX, ry + boxH / 2);
+    ctx.restore();
 }
 
 function _construirVerticesVisiveis(pontos, startX, width, clipY, clipHeight, clipDurS) {
@@ -152,7 +234,7 @@ function _distanciaPontoSegmento(px, py, x1, y1, x2, y2) {
  * Desenha a linha de automacao de volume, nos editaveis e curva de referencia
  * do nivelador (quando presente) sobre a waveform de um clipe de audio.
  */
-export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, fps = 24, estadoInteracao = null) {
+export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, fps = 24, estadoInteracao = null, overlayQueue = null) {
     if (!ctx || !cut || width <= 4 || clipHeight < 14) return;
     const clipDurS = _clipDurS(cut, fps);
     if (clipDurS <= 0) return;
@@ -165,6 +247,7 @@ export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, 
     const isClipHovered = estado.hoveredClipId !== null && estado.hoveredClipId !== undefined && String(estado.hoveredClipId) === clipIdStr;
     const isClipActive = estado.activeClipId !== null && estado.activeClipId !== undefined && String(estado.activeClipId) === clipIdStr;
     const isLineHovered = estado.hoveredLineClipId !== null && estado.hoveredLineClipId !== undefined && String(estado.hoveredLineClipId) === clipIdStr;
+    const isCtrlAddHover = estado.ctrlAddHoverClipId !== null && estado.ctrlAddHoverClipId !== undefined && String(estado.ctrlAddHoverClipId) === clipIdStr;
 
     ctx.save();
     ctx.beginPath();
@@ -195,10 +278,10 @@ export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, 
         if (vertices.length >= 2) {
             ctx.save();
             ctx.beginPath();
-            ctx.strokeStyle = isLineHovered || isClipActive
+            ctx.strokeStyle = isLineHovered || isClipActive || isCtrlAddHover
                 ? "rgba(253, 224, 71, 0.98)"
                 : "rgba(250, 204, 21, 0.9)";
-            ctx.lineWidth = isLineHovered ? 2.2 : 1.6;
+            ctx.lineWidth = isLineHovered || isCtrlAddHover ? 2.2 : 1.6;
             ctx.moveTo(vertices[0].x, vertices[0].y);
             for (let i = 1; i < vertices.length; i++) {
                 ctx.lineTo(vertices[i].x, vertices[i].y);
@@ -211,7 +294,7 @@ export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, 
         for (const no of nos) {
             const isHovered = isClipHovered && estado.hoveredPointIndex === no.index;
             const isSelected = isClipActive && estado.selectedPointIndex === no.index;
-            const isDragging = estado.dragging && String(estado.dragging.clipId) === clipIdStr && estado.dragging.pointIndex === no.index;
+            const isDragging = Boolean(estado.dragging && String(estado.dragging.clipId) === clipIdStr && estado.dragging.pointIndex === no.index);
             const destaque = isHovered || isSelected || isDragging;
             const raio = destaque ? 4.8 : 3.4;
 
@@ -226,44 +309,40 @@ export function desenharFaixaVolume(ctx, cut, startX, clipY, width, clipHeight, 
             ctx.restore();
 
             if (destaque) {
-                rotuloPendente = no;
+                rotuloPendente = { no, isDragging };
             }
         }
 
         if (rotuloPendente) {
-            const texto = _formatarDb(rotuloPendente.ponto.value);
-            ctx.save();
-            ctx.font = "600 10px 'Outfit', 'Inter', monospace";
-            const textW = ctx.measureText ? (ctx.measureText(texto).width || texto.length * 6) : texto.length * 6;
-            const padX = 6;
-            const boxW = Math.ceil(textW + padX * 2);
-            const boxH = 17;
-            const rx = _clamp(rotuloPendente.px + 7, startX + 2, Math.max(startX + 2, startX + width - boxW - 2));
-            const ry = _clamp(rotuloPendente.py - boxH - 4, clipY + 2, Math.max(clipY + 2, clipY + clipHeight - boxH - 2));
-            ctx.fillStyle = themeColor("surface-0", "rgba(12, 14, 20, 0.94)");
-            ctx.strokeStyle = "rgba(250, 204, 21, 0.85)";
-            ctx.lineWidth = 1;
-            if (typeof ctx.roundRect === "function") {
-                ctx.beginPath();
-                ctx.roundRect(rx, ry, boxW, boxH, 3);
-                ctx.fill();
-                ctx.stroke();
+            const { no, isDragging } = rotuloPendente;
+            const modos = isDragging && estado.dragging ? estado.dragging.modos : null;
+            const isFree = Boolean(isDragging && modos && modos.free);
+            const isFine = Boolean(isDragging && modos && modos.fine);
+            const lockedAxis = isDragging && modos ? (modos.lockedAxis || null) : null;
+            const texto = _formatarDb(no.ponto.value, isFree ? 2 : 1) + (isDragging ? _rotuloModoArraste(modos) : "");
+            const pilula = {
+                tipo: "faixa-volume-db",
+                texto,
+                px: no.px,
+                py: no.py,
+                clipRect: { x: startX, y: clipY, w: width, h: clipHeight },
+                isDragging,
+                isFine,
+                lockedAxis,
+            };
+            if (Array.isArray(overlayQueue)) {
+                overlayQueue.push(pilula);
             } else {
-                ctx.fillRect(rx, ry, boxW, boxH);
-                ctx.strokeRect(rx, ry, boxW, boxH);
+                desenharPilulaFaixaVolume(ctx, pilula, null);
             }
-            ctx.fillStyle = "#fef08a";
-            ctx.textBaseline = "middle";
-            ctx.fillText(texto, rx + padX, ry + boxH / 2);
-            ctx.restore();
         }
-    } else if (isClipHovered || estado.showGuideWhenEmpty) {
+    } else if (isClipHovered || estado.showGuideWhenEmpty || isCtrlAddHover) {
         const yZero = ganhoParaY(1.0, clipY, clipHeight);
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = "rgba(250, 204, 21, 0.32)";
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = isCtrlAddHover ? "rgba(250, 204, 21, 0.65)" : "rgba(250, 204, 21, 0.32)";
+        ctx.lineWidth = isCtrlAddHover ? 1.4 : 1;
         ctx.moveTo(startX + 2, yZero);
         ctx.lineTo(startX + width - 2, yZero);
         ctx.stroke();
@@ -447,6 +526,7 @@ export function criarControladorFaixaTimeline(deps = {}) {
         hoveredClipId: null,
         hoveredPointIndex: -1,
         hoveredLineClipId: null,
+        ctrlAddHoverClipId: null,
         activeClipId: null,
         selectedPointIndex: -1,
         dragging: null,
@@ -476,10 +556,14 @@ export function criarControladorFaixaTimeline(deps = {}) {
     }
 
     function limparHover() {
-        const mudou = estado.hoveredClipId !== null || estado.hoveredPointIndex !== -1 || estado.hoveredLineClipId !== null;
+        const mudou = estado.hoveredClipId !== null ||
+            estado.hoveredPointIndex !== -1 ||
+            estado.hoveredLineClipId !== null ||
+            estado.ctrlAddHoverClipId !== null;
         estado.hoveredClipId = null;
         estado.hoveredPointIndex = -1;
         estado.hoveredLineClipId = null;
+        estado.ctrlAddHoverClipId = null;
         return mudou;
     }
 
@@ -508,6 +592,8 @@ export function criarControladorFaixaTimeline(deps = {}) {
         const hasVol = !!(clip.keyframes && Array.isArray(clip.keyframes.volume) && clip.keyframes.volume.length > 0);
         const hit = hasVol ? hitTestFaixaVolume(x, y, clip, geom, fps) : null;
         const isCtrl = !!(e && (e.ctrlKey || e.metaKey));
+        const isShift = !!(e && e.shiftKey);
+        const isAlt = !!(e && e.altKey);
         if (!hit && !isCtrl) return false;
 
         const clipDurS = _clipDurS(clip, fps);
@@ -528,21 +614,38 @@ export function criarControladorFaixaTimeline(deps = {}) {
             const relTimeS = _clamp((x - geom.startX) / Math.max(1, geom.width), 0, 1) * clipDurS;
             const novoValor = (!isCtrl && hit && hit.tipo === "linha")
                 ? _clamp(hit.value, 0, 1)
-                : yParaGanho(y, geom.clipY, geom.clipHeight, { passoDb: PASSO_DB_ARRASTE });
+                : yParaGanho(y, geom.clipY, geom.clipHeight, { passoDb: isAlt ? 0 : PASSO_DB_ARRASTE });
             const tArred = Math.round(relTimeS * 1e6) / 1e6;
             pontos = normalizar([...pontos, { time_offset_s: tArred, value: novoValor, easing: "linear" }]);
             clip.keyframes.volume = pontos;
             pointIndex = _acharIndicePonto(pontos, tArred, novoValor);
         }
 
+        const pontoAtual = clip.keyframes.volume[pointIndex];
+        const startPx = geom.startX + _clamp((pontoAtual?.time_offset_s ?? 0) / clipDurS, 0, 1) * geom.width;
+        const startPy = ganhoParaY(pontoAtual?.value ?? 1.0, geom.clipY, geom.clipHeight);
+
         estado.activeClipId = clip.id;
         estado.selectedPointIndex = pointIndex;
         estado.hoveredClipId = clip.id;
         estado.hoveredPointIndex = pointIndex;
+        estado.ctrlAddHoverClipId = null;
         estado.dragging = {
             clipId: clip.id,
             pointIndex,
             clipDurS,
+            lastRawX: x,
+            lastRawY: y,
+            virtualX: startPx,
+            virtualY: startPy,
+            usedFine: false,
+            shiftAnchor: null,
+            modos: {
+                fine: isCtrl,
+                shift: isShift,
+                free: isAlt,
+                lockedAxis: null,
+            },
         };
 
         onUpdate(clip, { fase: "down", pointIndex });
@@ -553,8 +656,9 @@ export function criarControladorFaixaTimeline(deps = {}) {
         const fps = getFps() || 24;
 
         if (estado.dragging) {
+            const drag = estado.dragging;
             const cuts = getCuts() || [];
-            const clip = cuts.find(c => String(c.id) === String(estado.dragging.clipId));
+            const clip = cuts.find(c => String(c.id) === String(drag.clipId));
             if (!clip || !_clipeElegivel(clip) || !clip.keyframes || !Array.isArray(clip.keyframes.volume)) {
                 estado.dragging = null;
                 setActiveSnapFrame(null);
@@ -567,28 +671,95 @@ export function criarControladorFaixaTimeline(deps = {}) {
             const y = Number(contexto.y);
             const clipDurS = _clipDurS(clip, fps);
             const clipStartF = _clipStartFrame(clip, fps);
+            const isCtrl = !!(e && (e.ctrlKey || e.metaKey));
+            const isShift = !!(e && e.shiftKey);
+            const isAlt = !!(e && e.altKey);
 
-            const rawRelS = _clamp((x - geom.startX) / Math.max(1, geom.width), 0, 1) * clipDurS;
-            let relS = rawRelS;
-            let snapGuide = null;
+            const dx = Number.isFinite(drag.lastRawX) ? (x - drag.lastRawX) : 0;
+            const dy = Number.isFinite(drag.lastRawY) ? (y - drag.lastRawY) : 0;
+            drag.lastRawX = x;
+            drag.lastRawY = y;
 
-            if (isSnapEnabled() && !(e && e.altKey) && typeof snapFrame === "function") {
-                const rawFrame = Math.round(clipStartF + rawRelS * fps);
-                const snapped = snapFrame(rawFrame, 8, [clip.id]);
-                if (snapped !== rawFrame) {
-                    const candRelS = (snapped - clipStartF) / fps;
-                    if (candRelS >= 0 && candRelS <= clipDurS) {
-                        relS = candRelS;
-                        snapGuide = snapped;
+            if (isCtrl) {
+                drag.virtualX += dx * FATOR_VELOCIDADE_FINO_X;
+                drag.virtualY += dy * FATOR_VELOCIDADE_FINO_Y;
+                drag.usedFine = true;
+            } else if (drag.usedFine) {
+                drag.virtualX += dx;
+                drag.virtualY += dy;
+            } else {
+                drag.virtualX = x;
+                drag.virtualY = y;
+            }
+
+            const { yBase, yZeroDb } = faixaGeometriaVertical(geom.clipY, geom.clipHeight);
+            drag.virtualX = _clamp(drag.virtualX, geom.startX, geom.startX + geom.width);
+            drag.virtualY = _clamp(drag.virtualY, yZeroDb, yBase);
+
+            const atual = normalizar(clip.keyframes.volume);
+            const idx = _clamp(drag.pointIndex, 0, Math.max(0, atual.length - 1));
+            const pontoAntes = atual[idx] || { time_offset_s: 0, value: 1.0 };
+
+            let lockedAxis = null;
+            if (isShift) {
+                if (!drag.shiftAnchor) {
+                    drag.shiftAnchor = {
+                        rawX: x - dx,
+                        rawY: y - dy,
+                        timeS: pontoAntes.time_offset_s,
+                        value: pontoAntes.value,
+                        lockedAxis: null,
+                    };
+                }
+                if (!drag.shiftAnchor.lockedAxis) {
+                    const adx = Math.abs(x - drag.shiftAnchor.rawX);
+                    const ady = Math.abs(y - drag.shiftAnchor.rawY);
+                    if (Math.max(adx, ady) >= LIMIAR_TRAVA_EIXO_PX) {
+                        drag.shiftAnchor.lockedAxis = ady >= adx ? "y" : "x";
                     }
                 }
+                lockedAxis = drag.shiftAnchor.lockedAxis || "y";
+            } else {
+                drag.shiftAnchor = null;
             }
-            setActiveSnapFrame(snapGuide);
 
-            const novoValor = yParaGanho(y, geom.clipY, geom.clipHeight, { passoDb: PASSO_DB_ARRASTE });
+            const passoDb = isAlt ? 0 : (isCtrl ? PASSO_DB_FINO : PASSO_DB_ARRASTE);
+
+            let relS;
+            let snapGuide = null;
+            let novoValor;
+
+            if (lockedAxis === "y" && drag.shiftAnchor) {
+                relS = drag.shiftAnchor.timeS;
+                novoValor = yParaGanho(drag.virtualY, geom.clipY, geom.clipHeight, { passoDb });
+            } else {
+                const rawRelS = _clamp((drag.virtualX - geom.startX) / Math.max(1, geom.width), 0, 1) * clipDurS;
+                relS = rawRelS;
+                if (isSnapEnabled() && !isAlt && typeof snapFrame === "function") {
+                    const rawFrame = Math.round(clipStartF + rawRelS * fps);
+                    const snapped = snapFrame(rawFrame, 8, [clip.id]);
+                    if (snapped !== rawFrame) {
+                        const candRelS = (snapped - clipStartF) / fps;
+                        if (candRelS >= 0 && candRelS <= clipDurS) {
+                            relS = candRelS;
+                            snapGuide = snapped;
+                        }
+                    }
+                }
+                novoValor = (lockedAxis === "x" && drag.shiftAnchor)
+                    ? drag.shiftAnchor.value
+                    : yParaGanho(drag.virtualY, geom.clipY, geom.clipHeight, { passoDb });
+            }
+
+            setActiveSnapFrame(snapGuide);
+            drag.modos = {
+                fine: isCtrl,
+                shift: isShift,
+                free: isAlt,
+                lockedAxis,
+            };
+
             const tArred = Math.round(relS * 1e6) / 1e6;
-            const atual = normalizar(clip.keyframes.volume);
-            const idx = _clamp(estado.dragging.pointIndex, 0, Math.max(0, atual.length - 1));
             if (atual.length > 0) {
                 atual[idx] = { ...atual[idx], time_offset_s: tArred, value: novoValor };
             } else {
@@ -598,42 +769,83 @@ export function criarControladorFaixaTimeline(deps = {}) {
             clip.keyframes.volume = norm;
 
             const novoIdx = _acharIndicePonto(norm, tArred, novoValor);
-            estado.dragging.pointIndex = novoIdx;
+            drag.pointIndex = novoIdx;
             estado.selectedPointIndex = novoIdx;
             estado.hoveredClipId = clip.id;
             estado.hoveredPointIndex = novoIdx;
 
-            onUpdate(clip, { fase: "move", pointIndex: novoIdx });
-            return { handled: true, clipId: clip.id, pointIndex: novoIdx };
+            onUpdate(clip, { fase: "move", pointIndex: novoIdx, modos: drag.modos });
+            return { handled: true, clipId: clip.id, pointIndex: novoIdx, modos: drag.modos };
         }
 
         // Hover passivo (sem drag ativo)
         if (getActiveTool() !== "select") {
-            return limparHover() ? { hoverMudou: true, hit: null } : null;
+            return limparHover() ? { hoverMudou: true, hit: null, overGuideLine: false, addPointMode: false } : null;
         }
         const clip = contexto.clip;
         if (!_clipeElegivel(clip)) {
-            return limparHover() ? { hoverMudou: true, hit: null } : null;
+            return limparHover() ? { hoverMudou: true, hit: null, overGuideLine: false, addPointMode: false } : null;
         }
         const geom = contexto.geom || getClipGeom(clip);
         const x = Number(contexto.x);
         const y = Number(contexto.y);
-        const hit = (geom && Number.isFinite(x) && Number.isFinite(y))
-            ? hitTestFaixaVolume(x, y, clip, geom, fps)
-            : null;
+        const coordsValidas = Boolean(geom && Number.isFinite(x) && Number.isFinite(y));
+        const hit = coordsValidas ? hitTestFaixaVolume(x, y, clip, geom, fps) : null;
+
+        const hasVol = Boolean(clip.keyframes && Array.isArray(clip.keyframes.volume) && clip.keyframes.volume.length > 0);
+        let overGuideLine = false;
+        if (!hasVol && coordsValidas && geom.width > 2 && geom.clipHeight >= 14 &&
+            x >= geom.startX && x <= geom.startX + geom.width) {
+            const yZero = ganhoParaY(1.0, geom.clipY, geom.clipHeight);
+            overGuideLine = Math.abs(y - yZero) <= TOLERANCIA_LINHA_FAIXA + 3;
+        }
+
+        const isCtrl = Boolean(e && (e.ctrlKey || e.metaKey));
+        const addPointMode = Boolean(isCtrl && ((hit && hit.tipo === "linha") || overGuideLine));
 
         const nextClipId = clip.id;
         const nextPtIdx = hit && hit.tipo === "ponto" ? hit.index : -1;
         const nextLineId = hit && hit.tipo === "linha" ? clip.id : null;
+        const nextCtrlAddId = addPointMode ? clip.id : null;
         const mudou = String(estado.hoveredClipId ?? "") !== String(nextClipId ?? "") ||
                       estado.hoveredPointIndex !== nextPtIdx ||
-                      String(estado.hoveredLineClipId ?? "") !== String(nextLineId ?? "");
+                      String(estado.hoveredLineClipId ?? "") !== String(nextLineId ?? "") ||
+                      String(estado.ctrlAddHoverClipId ?? "") !== String(nextCtrlAddId ?? "");
 
         estado.hoveredClipId = nextClipId;
         estado.hoveredPointIndex = nextPtIdx;
         estado.hoveredLineClipId = nextLineId;
+        estado.ctrlAddHoverClipId = nextCtrlAddId;
 
-        return { hoverMudou: mudou, hit };
+        return { hoverMudou: mudou, hit, overGuideLine, addPointMode };
+    }
+
+    function atualizarModificadoresArraste(e) {
+        if (!estado.dragging) return false;
+        const drag = estado.dragging;
+        const isCtrl = !!(e && (e.ctrlKey || e.metaKey));
+        const isShift = !!(e && e.shiftKey);
+        const isAlt = !!(e && e.altKey);
+
+        let lockedAxis = drag.modos ? drag.modos.lockedAxis : null;
+        if (!isShift) {
+            drag.shiftAnchor = null;
+            lockedAxis = null;
+        }
+
+        const prev = drag.modos || {};
+        const mudou = Boolean(prev.fine) !== isCtrl ||
+            Boolean(prev.shift) !== isShift ||
+            Boolean(prev.free) !== isAlt ||
+            (prev.lockedAxis || null) !== (lockedAxis || null);
+
+        drag.modos = {
+            fine: isCtrl,
+            shift: isShift,
+            free: isAlt,
+            lockedAxis,
+        };
+        return mudou;
     }
 
     function onMouseUp() {
@@ -697,6 +909,7 @@ export function criarControladorFaixaTimeline(deps = {}) {
         onMouseUp,
         onDoubleClick,
         onKeyDown,
+        atualizarModificadoresArraste,
         limparHover,
         limparSelecao,
     };

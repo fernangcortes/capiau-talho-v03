@@ -8801,6 +8801,28 @@ select option, .nle-select option {
     text-shadow: 0 0 8px var(--color-emerald, #10b981);
 }
 
+.btn-track-role {
+    gap: var(--sp-2);
+    font-size: var(--fs-9);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text-muted);
+    padding: 0 var(--sp-2);
+    line-height: 1;
+}
+.btn-track-role.role-voice {
+    color: var(--accent) !important;
+}
+.btn-track-role.role-music {
+    color: var(--color-emerald, #10b981) !important;
+}
+.btn-track-role.role-sfx {
+    color: var(--color-violet) !important;
+}
+.btn-track-role:hover {
+    color: var(--text-primary) !important;
+}
+
 .btn-track-remove {
     transition: color 0.2s, text-shadow 0.2s, transform 0.2s;
 }

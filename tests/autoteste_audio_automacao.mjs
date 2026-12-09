@@ -35,6 +35,7 @@ const {
     yParaGanho,
     faixaGeometriaVertical,
     desenharFaixaVolume,
+    desenharPilulaFaixaVolume,
     hitTestFaixaVolume,
     criarControladorFaixaTimeline,
     resumoFontesDucking,
@@ -679,6 +680,304 @@ console.log("--- Autoteste Timeline Automacao de Audio ---");
         globalThis.document.getElementById = origGetEl;
     }
     console.log("OK 9: timelineInteraction (drag trim-left + inspetor diamante/ducking/badge/nivelador/limpar) validado");
+}
+
+// 10. Modificadores NLE (Ctrl hover/fino, Shift trava de eixo, Alt continuo) e fila de pilula na camada superior
+{
+    SEQUENCE_MANAGER.resetToSingleSequence();
+    TIMELINE_STATE.fps = 24;
+    TIMELINE_STATE.zoom = 1.0;
+
+    const clipCheio = {
+        id: "mod_cheio",
+        track: "A1",
+        video_id: "1",
+        inFrame: 0,
+        outFrame: 240,
+        timelineStartFrame: 0,
+        timeline_start: 0,
+        in: 0,
+        out: 10,
+        effects: [],
+        keyframes: {
+            volume: [
+                { time_offset_s: 0.0, value: dbParaGanho(-12), easing: "linear" },
+                { time_offset_s: 5.0, value: dbParaGanho(-12), easing: "linear" },
+                { time_offset_s: 10.0, value: dbParaGanho(-12), easing: "linear" },
+            ],
+        },
+    };
+    const clipVazio = {
+        id: "mod_vazio",
+        track: "A2",
+        video_id: "2",
+        inFrame: 0,
+        outFrame: 240,
+        timelineStartFrame: 0,
+        timeline_start: 0,
+        in: 0,
+        out: 10,
+        effects: [],
+        keyframes: {},
+    };
+    STATE.activeTimelineCuts = [clipCheio, clipVazio];
+
+    const geom = { startX: 0, clipY: 100, width: 240, clipHeight: 80 };
+    let lastSnap = null;
+    const ctrl = criarControladorFaixaTimeline({
+        getCuts: () => STATE.activeTimelineCuts,
+        getFps: () => TIMELINE_STATE.fps,
+        isTrackLocked: () => false,
+        trackKindOf: () => "audio",
+        getActiveTool: () => "select",
+        getSelectedClipId: () => clipCheio.id,
+        getClipGeom: () => geom,
+        isSnapEnabled: () => true,
+        snapFrame: (f) => (Math.abs(f - 120) <= 8 ? 120 : f),
+        setActiveSnapFrame: (f) => { lastSnap = f; },
+        history: TIMELINE_HISTORY,
+        onUpdate: () => {},
+    });
+
+    // 10a. Hover com Ctrl sobre a linha amarela e sobre a guia 0 dB de clipe vazio ativa addPointMode
+    const yLinha = ganhoParaY(dbParaGanho(-12), geom.clipY, geom.clipHeight);
+    const hoverSemCtrl = ctrl.onMouseMove({ ctrlKey: false }, { clip: clipCheio, x: 60, y: yLinha });
+    assert.strictEqual(hoverSemCtrl.addPointMode, false, "Sem Ctrl nao entra em addPointMode");
+    assert.strictEqual(ctrl.estado.ctrlAddHoverClipId, null);
+
+    const hoverComCtrl = ctrl.onMouseMove({ ctrlKey: true }, { clip: clipCheio, x: 60, y: yLinha });
+    assert.strictEqual(hoverComCtrl.addPointMode, true, "Ctrl sobre linha amarela ativa addPointMode");
+    assert.strictEqual(ctrl.estado.ctrlAddHoverClipId, "mod_cheio");
+
+    const yGuiaZero = ganhoParaY(1.0, geom.clipY, geom.clipHeight);
+    const hoverVazioCtrl = ctrl.onMouseMove({ ctrlKey: true }, { clip: clipVazio, x: 60, y: yGuiaZero });
+    assert.strictEqual(hoverVazioCtrl.overGuideLine, true, "Detecta guia 0 dB em clipe vazio");
+    assert.strictEqual(hoverVazioCtrl.addPointMode, true, "Ctrl sobre guia 0 dB ativa addPointMode");
+
+    // 10b. Drag com Ctrl (Ajuste Fino: 0.20x vertical, passo 0.1 dB, sem salto)
+    const xPt1 = 120; // t = 5.0s (indice 1)
+    const downFino = ctrl.onMouseDown({ button: 0, ctrlKey: false }, { clip: clipCheio, x: xPt1, y: yLinha });
+    assert.ok(downFino && downFino.dragState === "audio-vol-kf");
+    const dbAntes = ganhoParaDb(clipCheio.keyframes.volume[downFino.pointIndex].value);
+
+    // Move +20px para baixo com Ctrl (deve andar ~0.20 * 20px = 4px virtuais em Y e quantizar a 0.1 dB)
+    const resFino = ctrl.onMouseMove({ ctrlKey: true }, { x: xPt1 + 20, y: yLinha + 20 });
+    assert.strictEqual(resFino.modos.fine, true);
+    const ptAposFino = clipCheio.keyframes.volume[resFino.pointIndex];
+    const dbFino = ganhoParaDb(ptAposFino.value);
+    quaseIgual(dbFino, Math.round(dbFino * 10) / 10, 1e-6, "Modo fino Ctrl quantiza a 0.1 dB");
+
+    // Comparacao: mesmo delta Y sem Ctrl causaria variacao ~5x maior no ganho em dB
+    const dbSemFino = ganhoParaDb(yParaGanho(yLinha + 20, geom.clipY, geom.clipHeight, { passoDb: 0.5 }));
+    const deltaFino = Math.abs(dbAntes - dbFino);
+    const deltaNormal = Math.abs(dbAntes - dbSemFino);
+    assert.ok(deltaFino > 0 && deltaFino < deltaNormal * 0.4, `Ctrl fino reduz velocidade (${deltaFino.toFixed(2)} dB vs ${deltaNormal.toFixed(2)} dB)`);
+
+    // Soltar Ctrl no meio do drag nao salta abruptamente
+    ctrl.onMouseMove({ ctrlKey: false }, { x: xPt1 + 21, y: yLinha + 21 });
+    const dbSemSalto = ganhoParaDb(clipCheio.keyframes.volume[ctrl.estado.dragging.pointIndex].value);
+    assert.ok(Math.abs(dbSemSalto - dbFino) < 2.5, "Soltar Ctrl continua relativo ao ponto virtual sem salto");
+    ctrl.onMouseUp();
+
+    // 10c. Shift Trava de Eixo Vertical (So dB) e Horizontal (So Tempo)
+    const ptIdx1 = clipCheio.keyframes.volume[1];
+    const yPt1 = ganhoParaY(ptIdx1.value, geom.clipY, geom.clipHeight);
+    const xPt1Cur = (ptIdx1.time_offset_s / 10) * geom.width;
+    const tInicial = ptIdx1.time_offset_s;
+    const vInicial = ptIdx1.value;
+
+    ctrl.onMouseDown({ button: 0 }, { clip: clipCheio, x: xPt1Cur, y: yPt1 });
+    // Movimento dominante vertical (dx=2, dy=15) com Shift -> trava tempo
+    const resShiftY = ctrl.onMouseMove({ shiftKey: true }, { x: xPt1Cur + 2, y: yPt1 + 15 });
+    assert.strictEqual(resShiftY.modos.lockedAxis, "y");
+    quaseIgual(clipCheio.keyframes.volume[resShiftY.pointIndex].time_offset_s, tInicial, 1e-6, "Shift vertical trava time_offset_s");
+    assert.ok(clipCheio.keyframes.volume[resShiftY.pointIndex].value < vInicial, "Shift vertical altera apenas o volume");
+    ctrl.onMouseUp();
+
+    const ptAgora = clipCheio.keyframes.volume[1];
+    const xAgora = (ptAgora.time_offset_s / 10) * geom.width;
+    const yAgora = ganhoParaY(ptAgora.value, geom.clipY, geom.clipHeight);
+    const vAntesHoriz = ptAgora.value;
+    ctrl.onMouseDown({ button: 0 }, { clip: clipCheio, x: xAgora, y: yAgora });
+    // Movimento dominante horizontal (dx=25, dy=2) com Shift -> trava volume dB
+    const resShiftX = ctrl.onMouseMove({ shiftKey: true, altKey: true }, { x: xAgora + 25, y: yAgora + 2 });
+    assert.strictEqual(resShiftX.modos.lockedAxis, "x");
+    quaseIgual(clipCheio.keyframes.volume[resShiftX.pointIndex].value, vAntesHoriz, 1e-6, "Shift horizontal trava dB");
+    assert.ok(clipCheio.keyframes.volume[resShiftX.pointIndex].time_offset_s > ptAgora.time_offset_s, "Shift horizontal desliza apenas no tempo");
+    ctrl.onMouseUp();
+
+    // 10d. Alt Modo Livre (sem snap + dB continuo sem degrau de 0.5 dB)
+    const xSnap = 123;
+    const yNaoQuant = ganhoParaY(dbParaGanho(-12.23), geom.clipY, geom.clipHeight);
+    ctrl.onMouseDown({ button: 0 }, { clip: clipCheio, x: (clipCheio.keyframes.volume[1].time_offset_s / 10) * geom.width, y: yAgora });
+    const resAlt = ctrl.onMouseMove({ altKey: true }, { x: xSnap, y: yNaoQuant });
+    assert.strictEqual(resAlt.modos.free, true);
+    assert.strictEqual(lastSnap, null, "Alt desliga snap");
+    const dbAlt = ganhoParaDb(clipCheio.keyframes.volume[resAlt.pointIndex].value);
+    assert.ok(Math.abs(dbAlt - Math.round(dbAlt * 2) / 2) > 0.05, `Alt permite dB continuo fora da grade de 0.5 dB (${dbAlt.toFixed(3)} dB)`);
+    ctrl.onMouseUp();
+
+    // 10e. Fila de overlay diferido (overlayQueue) impede texto dentro do clipe e desenharPilulaFaixaVolume respeita viewport
+    const opsFila = [];
+    const textosInline = [];
+    const ctxSpy = {
+        save() {},
+        restore() {},
+        beginPath() {},
+        rect() {},
+        clip() {},
+        roundRect(x, y, w, h) { opsFila.push(["roundRect", x, y, w, h]); },
+        setLineDash() {},
+        moveTo() {},
+        lineTo() {},
+        arc() {},
+        stroke() {},
+        fill() {},
+        fillRect() {},
+        strokeRect() {},
+        fillText(t, x, y) { textosInline.push([t, x, y]); },
+        measureText(t) { return { width: t.length * 6 }; },
+    };
+    const filaOverlays = [];
+    desenharFaixaVolume(
+        ctxSpy,
+        { id: "ov_1", inFrame: 0, outFrame: 240, keyframes: { volume: [{ time_offset_s: 0, value: 0.25, easing: "linear" }, { time_offset_s: 5, value: 0.25, easing: "linear" }] } },
+        10, 40, 200, 60, 24,
+        { activeClipId: "ov_1", selectedPointIndex: 0, dragging: { clipId: "ov_1", pointIndex: 0, modos: { fine: true, lockedAxis: "y", free: false } } },
+        filaOverlays
+    );
+    assert.strictEqual(textosInline.length, 0, "Com overlayQueue, texto dB nao e desenhado dentro do ctx.clip() do clipe");
+    assert.strictEqual(filaOverlays.length, 1, "Pilula enfileirada em overlayQueue");
+    assert.ok(filaOverlays[0].texto.includes("-12.0 dB") && filaOverlays[0].texto.includes("Fino") && filaOverlays[0].texto.includes("Só dB"));
+
+    desenharPilulaFaixaVolume(ctxSpy, filaOverlays[0], { width: 800, height: 400, rulerHeight: 30 });
+    assert.strictEqual(textosInline.length, 1, "Passagem final desenharPilulaFaixaVolume desenhou o texto");
+    const ryBox = opsFila[0][2];
+    assert.ok(ryBox >= 34, `Pilula respeita limite inferior da regua (ry=${ryBox} >= 34)`);
+    console.log("OK 10: Modificadores NLE (Ctrl fino + hover add, Shift trava, Alt continuo) e overlayQueue validados");
+}
+
+// 11. _aplicarDuckingAudio filtra pistas mutadas/trilhas e extrai detalhe HTTP em caso de falha
+{
+    SEQUENCE_MANAGER.resetToSingleSequence();
+    TIMELINE_STATE.fps = 24;
+    TIMELINE_STATE.tracks = [
+        { id: "A1", name: "Áudio Falas", kind: "audio", muted: false, locked: false },
+        { id: "A2", name: "Trilha Ambiente (Curva)", kind: "audio", muted: false, locked: false },
+        { id: "A3", name: "Trilha Demo", kind: "audio", muted: false, locked: false },
+        { id: "A4", name: "Pulso Extra", kind: "audio", muted: true, locked: false },
+    ];
+    STATE.allVideos = [
+        { id: 183, title: "Entrevista Bruno", category: "Entrevista", natureza: "video" },
+        { id: 557, title: "Pad Suave", category: "Trilha", natureza: "audio" },
+        { id: 558, title: "Outro Audio", category: "Entrevista", natureza: "video" },
+    ];
+    STATE.activeTimelineCuts = [
+        { id: "v_fala", track: "A1", video_id: 183, name: "Fala 1", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "m_pad", track: "A2", video_id: 557, name: "Trilha Ambiente", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "m_alvo", track: "A3", video_id: 555, name: "Trilha Alvo", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "m_mutada", track: "A4", video_id: 558, name: "Clipe Mutado", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+    ];
+
+    const fakeCanvas = {
+        style: {},
+        width: 800,
+        height: 300,
+        addEventListener() {},
+        removeEventListener() {},
+        getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 300 }; },
+    };
+    const fakeRenderer = { canvas: fakeCanvas, requestRedraw() {} };
+    const { CapiauTimelineInteraction } = await import("../src/ui/js/timelineInteraction.js");
+    const inter = new CapiauTimelineInteraction(fakeRenderer);
+
+    let vozesEnviadas = null;
+    inter._fetchAudioAutoDuble = async (_url, init) => {
+        const body = JSON.parse(init.body);
+        vozesEnviadas = body.vozes.map(v => v.id);
+        return {
+            ok: true,
+            json: async () => ({ ok: true, points: [{ time_offset_s: 0, value: 1 }, { time_offset_s: 1, value: 0.25 }], keyframes_meta: { origem: "ducking", fontes: ["v_fala"] } }),
+        };
+    };
+    const okDuck = await inter._aplicarDuckingAudio("m_alvo", "m_alvo");
+    assert.strictEqual(okDuck, true, "Ducking conclui quando ha voz valida");
+    assert.deepStrictEqual(vozesEnviadas, ["v_fala"], "Ducking ignora pista de trilha (A2) e pista mutada (A4)");
+
+    // Erro HTTP devolve detail legivel no logger e falha sem quebrar
+    let loggedMsg = "";
+    const origErr = console.error;
+    console.error = (_tag, msg) => { loggedMsg = String(msg); };
+    try {
+        inter._fetchAudioAutoDuble = async () => ({
+            ok: false,
+            status: 404,
+            json: async () => ({ detail: "Nenhum clipe de voz acessivel." }),
+        });
+        const failDuck = await inter._aplicarDuckingAudio("m_alvo", "m_alvo");
+        assert.strictEqual(failDuck, false);
+        assert.ok(loggedMsg.includes("Nenhum clipe de voz acessivel"), `Detalhe HTTP propagado (${loggedMsg})`);
+    } finally {
+        console.error = origErr;
+    }
+    console.log("OK 11: _aplicarDuckingAudio filtra trilhas/mutadas e propaga detail HTTP");
+}
+
+// 12. audioRole na pista (Voz / Música / SFX / Auto + Undo) e resolução multi-seleção para Auto-Ducking
+{
+    SEQUENCE_MANAGER.resetToSingleSequence();
+    TIMELINE_STATE.fps = 24;
+    TIMELINE_STATE.setTracks([
+        { id: "V1", name: "Falas", kind: "video" },
+        { id: "A1", name: "Locucao", kind: "audio" },
+        { id: "A2", name: "Trilha Principal", kind: "audio", audioRole: "music" },
+        { id: "A3", name: "Trilha Secundaria", kind: "audio" },
+    ]);
+    assert.strictEqual(TIMELINE_STATE.getTrack("A2").audioRole, "music", "setTracks preserva audioRole");
+
+    // Cicla A1: null -> voice -> music -> sfx -> null, com Undo
+    assert.strictEqual(TIMELINE_STATE.cycleTrackAudioRole("A1"), "voice");
+    assert.deepStrictEqual(TIMELINE_STATE.getVoiceTrackIds(), ["A1"]);
+    assert.strictEqual(TIMELINE_STATE.serializeTracks().find(t => t.id === "A1").audioRole, "voice");
+    TIMELINE_HISTORY.undo();
+    assert.strictEqual(TIMELINE_STATE.getTrack("A1").audioRole, null, "Undo restaura audioRole anterior");
+    TIMELINE_HISTORY.redo();
+    assert.strictEqual(TIMELINE_STATE.getTrack("A1").audioRole, "voice", "Redo restaura audioRole");
+
+    // Papel explicito "voice" em A2 sobrescreve heuristica mesmo quando nome contem "Trilha"
+    TIMELINE_STATE.setTrackAudioRole("A1", null);
+    TIMELINE_STATE.setTrackAudioRole("A2", "voice");
+    STATE.allVideos = [{ id: 557, title: "Trilha Falada", category: "Trilha", natureza: "audio" }];
+    STATE.activeTimelineCuts = [
+        { id: "v_a1", track: "A1", video_id: 183, name: "Clip A1", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "m_a2", track: "A2", video_id: 557, name: "Trilha Falada", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "m_a3", track: "A3", video_id: 555, name: "Musica Alvo", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+        { id: "v_vid", track: "V1", video_id: 183, link_id: "lnk_av_1", name: "Video Falado", inFrame: 0, outFrame: 240, timelineStartFrame: 0 },
+    ];
+    STATE.activeTimelineCuts[0].link_id = "lnk_av_1";
+
+    const fakeCanvas = {
+        style: {}, width: 800, height: 300,
+        addEventListener() {}, removeEventListener() {},
+        getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 300 }; },
+    };
+    const { CapiauTimelineInteraction } = await import("../src/ui/js/timelineInteraction.js");
+    const inter = new CapiauTimelineInteraction({ canvas: fakeCanvas, requestRedraw() {} });
+
+    const resExplicitVoice = inter._resolverClipesVozDucking(STATE.activeTimelineCuts[2]);
+    assert.strictEqual(resExplicitVoice.origem, "pista_voz");
+    assert.deepStrictEqual(resExplicitVoice.clips.map(c => c.id), ["m_a2"], "Pista marcada Voz tem prioridade sobre heuristica");
+
+    // Multi-selecao: selecionar video vinculado V1 + audio A3 resolve corretamente alvo=A3, voz=A1
+    TIMELINE_STATE.setTrackAudioRole("A2", "music");
+    TIMELINE_STATE.setTrackAudioRole("A1", "voice");
+    TIMELINE_STATE.selectedClipIds = new Set(["v_vid", "m_a3"]);
+    const parSel = inter._resolverParDuckingDaSelecao(STATE.activeTimelineCuts[2]);
+    assert.strictEqual(parSel.mode, "selection");
+    assert.deepStrictEqual(parSel.targets.map(c => c.id), ["m_a3"]);
+    assert.deepStrictEqual(parSel.voices.map(c => c.id), ["v_a1"]);
+
+    console.log("OK 12: audioRole persistente e resolucao multi-selecao para Auto-Ducking validados");
 }
 
 console.log("\nTODOS OS AUTOTESTES DE TIMELINE AUTOMACAO DE AUDIO PASSARAM!");
