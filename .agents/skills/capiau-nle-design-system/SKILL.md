@@ -567,3 +567,19 @@ Vale para colunas do editor, pilhas de coluna, faixas, janelas destacadas simple
     3. Se deve adotar a **Cor Semântica ou de Tipo** (ex.: cor específica da trilha de vídeo, áudio, texto ou IA);
     4. Se o realce da cor de interação deve permanecer contínuo enquanto o elemento estiver ativo/aberto (como em caixas de renomeação inline) ou se deve manifestar-se estritamente no `:hover` ou `:focus`.
 
+---
+
+## XII. Camada Superior de Overlays Funcionais na Timeline (Timeline Transient Overlays)
+
+### 21. Regra de Z-Order e Visibilidade de Pílulas e Cards Provisórios
+* **Regra Obrigatória de Visibilidade:**
+  * Qualquer texto flutuante, pílula numérica, indicador de modo ou card provisório que apareça por função ou interação na timeline (ex.: pílula `-12.0 dB` / `-12.3 dB · Fino` na borracha de volume, leituras de delta no trim/slip/slide, badges de snap, feedback de curva de fade ou dicas contextuais de cursor) **DEVE ficar sempre visível acima do título da mídia, da waveform e de qualquer borda/conteúdo do clipe**.
+  * **Proibido** desenhar pílulas ou cards provisórios dentro do `ctx.clip()` individual de um clipe ou antes da passagem de textos/rótulos de clipes em `timelineRenderer.js`.
+* **Implementação via Fila de Camada Superior (`drawTransientOverlays()`):**
+  1. Durante a renderização dos clipes e ferramentas (`drawWaveform`, etc.), enfileirar apenas o descritor geométrico da pílula/card em `this._transientOverlays` (ex.: `desenharFaixaVolume(..., this._transientOverlays)`).
+  2. Renderizar todos os itens da fila numa passagem final dedicada (`this.drawTransientOverlays()`), chamada no encerramento de `CapiauTimelineRenderer.draw()` (após `drawClips()`, `drawTransitions()`, `drawLockedTracksOverlay()`, `drawMarkers()` e `drawPlayhead()`).
+  3. Usar clamp pelas bordas úteis do **viewport inteiro** da timeline (respeitando `rulerHeight + 4` no topo para não invadir a régua, mas sem jamais ser cortado pela altura ou largura do clipe).
+* **Acabamento Visual Flat & Alto Contraste:**
+  * Superfície escura opaca (`var(--surface-0)` / `rgba(12, 14, 20, 0.96)`), borda semântica nítida de `1px` (`#facc15` padrão ou `#38bdf8` em modo de precisão fino), sombra sutil (`rgba(0, 0, 0, 0.5)`, `blur 6px`) apenas para separar do conteúdo subjacente e fonte tabular/monoespaçada de alto contraste (`10px`).
+
+
