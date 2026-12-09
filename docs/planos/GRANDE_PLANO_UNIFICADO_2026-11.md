@@ -147,19 +147,17 @@
 
 ---
 
-### Estágio 2 — Prioridade 1: Ferramentas NLE Restantes & Fluxo de Áudio/Sequência — 🟡 EM ANDAMENTO (2A concluído)
+### Estágio 2 — Prioridade 1: Ferramentas NLE Restantes & Fluxo de Áudio/Sequência — 🟡 EM ANDAMENTO (`2A` e `2C` na `main`; `2B` implementado na branch ⚠️ sem revisão `T4`)
 1. **Estágio 2A — Índice de Sequência (*Sequence Index*) — ✅ CONCLUÍDO (`2cac41f`):**
    * Nova aba nativa `"Índice"` (`tabpanel-index` em `tabPanels.js` / `dockModel.js` / `workspaceManager.js`), alimentada somente leitura via fachada `TIMELINE_STATE` (`src/ui/js/sequenceIndex.js`: clipes, mídias offline, *flash frames* `<= 5f`, trilhas mutadas/ocultas, clipes desativados, dessincronia A/V, transições e marcadores), com busca e filtros combinados, salto direto ao corte, modo *Seguir agulha*, destaque em janela própria, layout `@container seq-index` e exportação CSV + `tests/autoteste_sequence_index.mjs`.
    * *Correção lateral achada no teste da Onda I:* a aba direita salva voltou a reabrir certa ao recarregar e o cabeçalho do Painel Lateral/Biblioteca acompanha a aba ativa (`c645973` + `12214c1`, merge `8f12ef0`; `main.js` + `tabPanels.js`).
    * **Onda I / `2A.2` — ✅ ENTREGUE (`acb8198`, na `main`):** micro-gaps, *through edits*, *duplicate frames*, mismatch FPS/resolução, `fora_do_projeto`, seleção múltipla + ações em lote (1 Undo), marcadores *To-Do*, revisão de títulos e somatório de duração — ver [`PLANO_INDICE_SEQUENCIA_EVOLUCAO.md`](./PLANO_INDICE_SEQUENCIA_EVOLUCAO.md).
-2. **Estágio 2B — Áudio Completo com Paridade (`Frente A` + `Task 19` + `Task 20` + `Task 21`) (~2,5–3 sem):**
-   * **`Frente A` Etapa 1:** extrair `audioCadeia.js` de `player.js:5684+`.
-   * **Task 19 (VU Meter `#program-audio-meter`):** acoplar `AnalyserNode` à saída agregada do `AudioContext` único em `audioCadeia.js` (zero conflito de `createMediaElementSource`).
-   * **`Frente A` Etapas 2–7:** gate/compressor em `OfflineAudioContext` via `src/navegador/` + null tests na Frente B + reescrever `fidelidade.py:47-60`.
-   * **Task 20 = `Frente F` (F0–F3):** `automacaoFaixa.js`/`automacao.py`, borracha de volume em `clip.keyframes.volume` + `Ctrl+Clique` na waveform + soma plana/`asetnsamples=256` no FFmpeg.
-   * **Task 21 = `Frente F` (F4–F5):** auto-ducking determinístico por `transcript` / `silencedetect` gerando pontos editáveis + `keyframes_meta.volume` + nivelador em faixa separada.
-   * **Offline Denoise:** acoplar trava impedindo auto-denoise em `trilha/ambiente/efeito/room_tone`; benchmark opcional A/B de **DeepFilterNet 3 ONNX** vs `dpdfnet` no `audio_denoise.py`.
-   * **Gancho Índice (Onda II / `2B-idx`):** iniciar `POST /api/timeline/index-enrich` (`audio`) com alertas `CLIPPING` / `SALTO LUFS` / `FALA SEM TRAT.` e preset `Music Cue Sheet (.csv)` ([`PLANO_INDICE_SEQUENCIA_EVOLUCAO.md`](./PLANO_INDICE_SEQUENCIA_EVOLUCAO.md)).
+2. **Estágio 2B — Áudio Completo com Paridade (`Frente A` + `Task 19` + `Task 20` + `Task 21`) — ✅ IMPLEMENTADO NA BRANCH `feat/2b-audio-completo` (`d3f6d9b`, `d8cbf75`) · ⚠️ REVISÃO CRUZADA `T4` PENDENTE:**
+   * ✅ **`Frente A` Etapa 1 + Task 19 (`d3f6d9b`):** extraído `audioCadeia.js` com `AudioContext` único + VU Meter estéreo retrátil `#program-audio-meter` acoplado ao `AnalyserNode`.
+   * ✅ **`Frente A` Etapas 2–5 (`d8cbf75`):** `OfflineAudioContext` via `src/navegador/` (`render_audio.html`, `renderAudio.js`, `wav_f32.py`, `cadeia_audio.py`), setting `render.audio_cadeia`, medições Windows em [`MEDICOES_AUDIO.md`](../MEDICOES_AUDIO.md) e *null-test* `0.0` (`AUDIO_NAVEGADOR_PARIDADE_MEDIDA` permanece `False` em `fidelidade.py` até revisão/ativação).
+   * ✅ **Task 20 & Task 21 = `Frente F` (`F0–F5`, `d8cbf75`):** `automacaoFaixa.js`/`automacao.py` (soma em árvore balanceada + `-/filter_complex` para FFmpeg 8), borracha interativa `Ctrl+Clique` (`timelineFaixa.js`) + UI *flat* no Inspetor (`styles.css`, `timelineInteraction.js`), auto-ducking determinístico e nivelador RMS (`audio_analise.py`, `routes/audio_automacao.py`).
+   * ✅ **Offline Denoise (`d8cbf75`):** trava `CATEGORIAS_SEM_FALA` bloqueando auto-denoise em `trilha/efeito/ambiente/room_tone` (`audio_analysis.py`, `audio_denoise.py`, `routes/media.py`).
+   * ⏳ **Pendências pós-branch:** revisão cruzada entre harnesses (**`T4`** no Claude Code / `dsh`), eventual ativação de `AUDIO_NAVEGADOR_PARIDADE_MEDIDA = True` e gancho **Onda II / `2B-idx`** (`POST /api/timeline/index-enrich` `audio` + `Music Cue Sheet (.csv)`) no **Trem 3**.
 3. **Estágio 2C — Paridade de Viewport & Multi-Track no Player (~3–4 d) — ✅ CONCLUÍDO (`0fbef6a..712f51f`):**
    * ✅ **Defeito #8 e Defeito #6 fechados:** composição dinâmica de N pistas de vídeo visíveis com pools expansíveis (`player.js`, `renderCache.js`), reverso em `out - 1` frame com fila de `_pendingSeekTarget` e remoção do `xfail` `REVERSO_UM_QUADRO`.
    * ✅ **Viewport, Crop & Volume:** consolidado `computeContentRect()` / `normalizeCropInset()` + paridade backend `filtros_crop_em_fit` (`geometria.py`, `grafo_video.py`), `#adj-volume-slider` alinhado a `0–100%`, `autoteste_2c_viewport_multitrack_reverso.mjs` e guia de evidência UI em [`GUIA_TESTES_EVIDENCIA_UI_E_WEBMCP.md`](../GUIA_TESTES_EVIDENCIA_UI_E_WEBMCP.md).
