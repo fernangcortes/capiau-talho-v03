@@ -10,6 +10,7 @@ Siga este fluxo em toda implementação ou correção concluída neste repositó
 1. **Antes do commit — Teste Integrado de Baixa Inferência, Relatório de Evidências e Aprovação:**
    - Rode os testes automatizados pertinentes (`pytest`, `tests/render_regressao/`, `node tests/autoteste_*.mjs` ou linters) combinando a ferramenta nova com as ferramentas já existentes no CapIAu-Talho.
    - **Baixo custo de inferência:** priorize execução direta via CLI/Python/FFmpeg ou chamadas JSON enxutas via WebMCP (`navigator.modelContext`) em vez de varreduras caras de HTML/DOM em múltiplos turnos.
+   - **Destino único das evidências (fora do GitHub):** salve todos os `.mp4`, `.wav`, prints `.png`, `.receipt.json` e resumos em `evidencias/<YYYY-MM-DD>_<bloco>/` na raiz do projeto (pasta ignorada no `.gitignore`), evitando que fiquem dispersos em diretórios efêmeros por ID de conversa.
    - Entregue um **Relatório Conciso de Evidências adaptado ao caso**:
      - **Render / Vídeo / Cor / Títulos / Legendas / Geometria:** link clicável do vídeo `.mp4` gerado + prints PNG dos quadros críticos (ou tira `referência | atual | diff ×8`) + métricas do `.receipt.json` / `ffprobe` (frames, duração, cor).
      - **Áudio (WebAudio / FFmpeg / Ducking / Denoise / VU):** links dos arquivos de áudio/vídeo (`antes` vs `depois`) + print PNG compacto de waveform / curva de ganho / espectro + `LUFS-I`, `True Peak (dBTP)` e residual de *null test*.

@@ -45,6 +45,7 @@ watch/*
 
 # Rascunhos e Testes Locais
 scratch/
+evidencias/
 data_test_export/
 *.backup
 .tmp_test/
