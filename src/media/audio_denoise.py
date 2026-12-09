@@ -403,7 +403,7 @@ def _validar_atenuacao(valor: Any, sem_limite: bool
 
 def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
              por_canal: bool = False, progresso: Optional[Callable[..., None]] = None,
-             *, sem_limite: bool = False) -> Dict[str, Any]:
+             *, sem_limite: bool = False, mix: float = 1.0) -> Dict[str, Any]:
     """Reduz ruido do clipe com IA local e grava em `dest`.
 
     Contratos:
@@ -416,11 +416,12 @@ def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
       acompanhada do aviso de destruicao de ambiencia.
     """
     inicio = time.monotonic()
+    mix_efetivo = min(1.0, max(0.0, float(mix)))
     resultado: Dict[str, Any] = {
         "ok": False, "erro": None, "motor": motor, "destino": str(dest),
         "atenuacao_db": None, "por_canal": bool(por_canal),
-        "sem_limite": bool(sem_limite), "saida_hz": None,
-        "duracao_s": None, "tempo_decorrido_s": None, "avisos": [],
+        "sem_limite": bool(sem_limite), "mix": round(mix_efetivo, 3),
+        "saida_hz": None, "duracao_s": None, "tempo_decorrido_s": None, "avisos": [],
     }
     origem = Path(src)
     destino = Path(dest)
@@ -522,6 +523,9 @@ def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
             final = np.concatenate(saida[0])
         else:
             final = np.stack([np.concatenate(ch) for ch in saida], axis=1)
+        if mix_efetivo < 0.9999:
+            orig_match = dados[:final.shape[0]]
+            final = (mix_efetivo * final + (1.0 - mix_efetivo) * orig_match).astype(np.float32)
         _gravar_wav(out_tmp, final, sr)
 
         # Renomeio atomico so no fim: ou o destino nasce pronto, ou nao nasce.

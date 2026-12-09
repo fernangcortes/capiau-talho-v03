@@ -155,6 +155,32 @@ class TestNormalizarCadeia(unittest.TestCase):
             with self.assertRaises(ValueError):
                 normalizar_cadeia({"denoise_ia": True, "denoise_ia_db": ruim})
 
+    def test_denoise_ia_com_sem_limite_e_mix(self):
+        self.assertEqual(
+            normalizar_cadeia({"denoise_ia": True, "denoise_ia_db": 10, "denoise_ia_mix": 70}),
+            ["denoise_ia:10:70"],
+        )
+        self.assertEqual(
+            normalizar_cadeia({"denoise_ia": True, "denoise_ia_db": 10, "denoise_ia_mix": 100}),
+            ["denoise_ia:10"],
+        )
+        self.assertEqual(
+            normalizar_cadeia({"denoise_ia": True, "denoise_ia_sem_limite": True, "denoise_ia_mix": 80}),
+            ["denoise_ia:sem_limite:80"],
+        )
+        self.assertEqual(
+            normalizar_cadeia({"denoise_ia": True, "denoise_ia_sem_limite": True}),
+            ["denoise_ia:sem_limite"],
+        )
+        for mix_ruim in (-5, 105, "metade"):
+            with self.assertRaises(ValueError):
+                normalizar_cadeia({"denoise_ia": True, "denoise_ia_db": 12, "denoise_ia_mix": mix_ruim})
+        for passo_ruim in ("denoise_ia:10:150", "denoise_ia:10:-1"):
+            with self.assertRaises(ValueError):
+                hash_cadeia(1, 0, 1, [passo_ruim])
+        self.assertEqual(len(hash_cadeia(1, 0, 1, ["denoise_ia:10:70"])), 64)
+        self.assertEqual(len(hash_cadeia(1, 0, 1, ["denoise_ia:sem_limite:80"])), 64)
+
 
 class TestPresetsDeIA(unittest.TestCase):
     """Os dois presets de IA restauram a intencao ORIGINAL da secao 7 do plano

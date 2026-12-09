@@ -160,7 +160,7 @@ def dividir_cadeia(cadeia: List[str]) -> Tuple[List[str], Optional[str], List[st
 
 
 def parametros_ia(passo_ia: str) -> Tuple[Optional[float], bool]:
-    """Parametros do passo "denoise_ia[:<dB>|sem_limite]" -> (atenuacao|None, sem_limite).
+    """Parametros do passo "denoise_ia[:<dB>|sem_limite[:<mix_pct>]]" -> (atenuacao|None, sem_limite).
 
     Sem parametro -> (None, False): a atenuacao sai da regra da secao 7 sobre a
     analise 'antes' (audio_denoise.atenuacao_recomendada) ou do default de 12 dB.
@@ -169,8 +169,10 @@ def parametros_ia(passo_ia: str) -> Tuple[Optional[float], bool]:
     if not partes or not partes[0].strip():
         return None, False
     token = partes[0].strip().lower()
-    if len(partes) > 1:
-        raise ValueError(f"Passo {PASSO_IA} aceita no maximo 1 parametro: {passo_ia!r}.")
+    if len(partes) > 2:
+        raise ValueError(f"Passo {PASSO_IA} aceita no maximo 2 parametros: {passo_ia!r}.")
+    if len(partes) == 2:
+        mix_ia(passo_ia)  # valida segundo parametro em [0, 100]
     if token == SEM_LIMITE_TOKEN:
         return None, True
     try:
@@ -179,6 +181,20 @@ def parametros_ia(passo_ia: str) -> Tuple[Optional[float], bool]:
         raise ValueError(
             f"Parametro de {PASSO_IA} invalido: {partes[0]!r} "
             f"(use dB numerico ou '{SEM_LIMITE_TOKEN}').")
+
+
+def mix_ia(passo_ia: str) -> float:
+    """Extrai a proporcao Dry/Wet (0.0..1.0) do 2o parametro de denoise_ia, padrao 1.0."""
+    partes = str(passo_ia).split(":")[1:]
+    if len(partes) < 2 or not partes[1].strip():
+        return 1.0
+    try:
+        pct = float(partes[1].strip())
+    except ValueError:
+        raise ValueError(f"Mix de {PASSO_IA} invalido: {partes[1]!r} (use 0 a 100).")
+    if pct < 0.0 or pct > 100.0 or pct != pct:
+        raise ValueError(f"Mix de {PASSO_IA} fora de [0, 100]: {pct:g}%.")
+    return pct / 100.0
 
 
 # ---------------------------------------------------------------------------
@@ -933,13 +949,15 @@ def processar_item(linha: sqlite3.Row, args: argparse.Namespace) -> Dict[str, An
             raise ValueError(f"Arquivo de origem nao encontrado: {origem}")
         if passo_ia:
             aten_pedida, sem_limite = parametros_ia(passo_ia)
+            mix_val = mix_ia(passo_ia)
             plano = plano_item(diag, aten_pedida, sem_limite)
+            plano["mix"] = mix_val
             disp = audio_denoise.motor_disponivel(args.motor)
             if not disp["ok"]:
                 raise ValueError(f"Denoise indisponivel: {disp['motivo']}")
         else:
             plano = {"atenuacao_db": None, "sem_limite": False,
-                     "por_canal": False, "duas_fontes": False}
+                     "por_canal": False, "duas_fontes": False, "mix": 1.0}
     except (ValueError, TypeError) as e:
         _falhar(linha, task_key, diag, str(e), tempos, avisos)
         return {"status": "failed", "erro": str(e)}
@@ -1006,10 +1024,16 @@ def processar_item(linha: sqlite3.Row, args: argparse.Namespace) -> Dict[str, An
             def _cb_ia(fracao, _etiqueta=None):
                 _progresso_etapa(0.15, 0.85)(fracao)
             t0 = time.perf_counter()
+            kwargs_ia = {
+                "motor": args.motor,
+                "por_canal": plano["por_canal"],
+                "progresso": _cb_ia,
+                "sem_limite": plano["sem_limite"],
+            }
+            if plano["mix"] < 0.9999:
+                kwargs_ia["mix"] = plano["mix"]
             resultado_ia = audio_denoise.denoisar(
-                fonte, tmp_pos, plano["atenuacao_enviada_db"],
-                motor=args.motor, por_canal=plano["por_canal"],
-                progresso=_cb_ia, sem_limite=plano["sem_limite"])
+                fonte, tmp_pos, plano["atenuacao_enviada_db"], **kwargs_ia)
             tempos["denoise_ia_s"] = round(time.perf_counter() - t0, 3)
             avisos.extend(resultado_ia.get("avisos") or [])
             if not resultado_ia.get("ok"):
@@ -1041,6 +1065,7 @@ def processar_item(linha: sqlite3.Row, args: argparse.Namespace) -> Dict[str, An
                 "motor": args.motor if passo_ia else None,
                 "atenuacao_db": plano["atenuacao_enviada_db"],
                 "sem_limite": plano["sem_limite"],
+                "mix": round(plano["mix"], 3) if passo_ia else None,
                 "por_canal": plano["por_canal"],
                 "duas_fontes": plano["duas_fontes"],
                 "cadeia_pre": pre, "cadeia_ia": [passo_ia] if passo_ia else [],

@@ -9188,10 +9188,11 @@ export class CapiauTimelineInteraction {
             const presetInicial = this._presetDeOpcoesAudioRender(opcoesIniciais) || "custom";
             const isArOpen = states["audio_render"] !== false;
             const isArMod = this._isSectionModified(clip, "audio_render");
+            const mostrarExpAr = this._lerMostrarExplicacoesAudioRender();
             const optSel = (valor, rotulo, atual) => `<option value="${valor}"${String(atual) === String(valor) ? " selected" : ""}>${rotulo}</option>`;
             const caixaPasso = (id, rotulo, marcado, explicaChaves, ctrlId) => `
-                <div class="adjustments-row" data-control-id="${ctrlId || id}">
-                    <label style="display:flex; gap:var(--sp-6); align-items:center; padding:var(--sp-2) 0; font-size:var(--fs-10); color:var(--text-secondary); cursor:pointer; width:100%; max-width:none;">
+                <div class="adjustments-row adj-ar-passo-row" data-control-id="${ctrlId || id}">
+                    <label class="adj-ar-check-label">
                         <input id="${id}" type="checkbox" ${marcado ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
                         <span>${rotulo}${this._slotExplica(explicaChaves)}</span>
                     </label>
@@ -9199,14 +9200,27 @@ export class CapiauTimelineInteraction {
             `;
             const selEstilo = "height:20px; font-size:var(--fs-10); background:rgba(0,0,0,0.3); border:1px solid var(--border-glass); color:#fff; border-radius:4px; padding:0 2px;";
 
+            const iaDbInicial = isFinite(Number(opcoesIniciais.denoise_ia_db)) ? Number(opcoesIniciais.denoise_ia_db) : 12;
+            const iaMixInicial = isFinite(Number(opcoesIniciais.denoise_ia_mix)) ? Math.round(Number(opcoesIniciais.denoise_ia_mix)) : 100;
+            const iaSemLimInicial = opcoesIniciais.denoise_ia_sem_limite === true;
+            const lufsInicial = isFinite(Number(opcoesIniciais.lufs)) ? Number(opcoesIniciais.lufs) : -16;
+            const tetoInicial = isFinite(Number(opcoesIniciais.teto)) ? Number(opcoesIniciais.teto) : -1.5;
+            const fmtLufs = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} LUFS`;
+            const fmtTeto = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dBTP`;
+
             audioRenderHTML = `
-                <div class="adjustments-section" data-section-id="audio_render">
+                <div class="adjustments-section${mostrarExpAr ? "" : " adj-ar-hide-help"}" data-section-id="audio_render">
                     <div class="adjustments-section-header" data-section-toggle="audio_render">
                         <div class="adj-header-left">
                             <span class="adj-drag-handle" title="Arraste para reordenar"><i class="fa-solid fa-grip-vertical"></i></span>
                             <i class="fa-solid fa-chevron-right adj-collapse-chevron ${isArOpen ? 'open' : ''}"></i>
                             <span class="adj-title-text"><i class="fa-solid fa-file-audio"></i> Tratamento (gera arquivo)</span>
                             ${isArMod ? '<span class="adj-modified-dot" title="Ajustes modificados"></span>' : ''}
+                        </div>
+                        <div class="adj-header-actions" onclick="event.stopPropagation()">
+                            <button type="button" id="btn-adj-ar-toggle-help" class="adj-ar-help-toggle-btn${mostrarExpAr ? " active" : ""}" aria-pressed="${mostrarExpAr ? "true" : "false"}" title="${mostrarExpAr ? "Ocultar textos explicativos" : "Mostrar textos explicativos"}">
+                                <i class="fa-solid fa-circle-info"></i><span>Explicações</span>
+                            </button>
                         </div>
                     </div>
                     <div class="adjustments-section-body" style="${isArOpen ? '' : 'display:none;'}">
@@ -9225,23 +9239,57 @@ export class CapiauTimelineInteraction {
                             </div>
                         </div>
                         ${caixaPasso("adj-ar-reparo", "Reparo de clipping (adeclip + adeclick)", opcoesIniciais.reparo, "reparo_clipping adeclip adeclick", "ar_reparo")}
+                        ${caixaPasso("adj-ar-ia", "Limpeza de ruído por IA (DPDFNet)", opcoesIniciais.ia === true, "denoise_ia", "ar_ia")}
+                        <div id="adj-ar-ia-sliders" class="adj-ar-subsliders adj-ar-subsliders-ia" style="${opcoesIniciais.ia ? '' : 'display:none;'}">
+                            <div class="adj-ar-slider-block" data-control-id="ar_ia_db">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Força da limpeza${this._slotExplica("atenuacao denoise_ia")}</span>
+                                    <span id="adj-ar-ia-db-val" class="adj-ar-slider-val">${iaSemLimInicial ? "Máx." : `${iaDbInicial} dB`}</span>
+                                </div>
+                                <input id="adj-ar-ia-db" class="adj-ar-slider-input" type="range" min="6" max="18" step="1" value="${iaDbInicial}" ${iaSemLimInicial ? "disabled" : ""}>
+                                <div id="adj-ar-ia-db-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverForcaIa(iaDbInicial, iaSemLimInicial)}</div>
+                            </div>
+                            <label class="adj-ar-check-label adj-ar-subcheck">
+                                <input id="adj-ar-ia-sem-limite" type="checkbox" ${iaSemLimInicial ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
+                                <span>Remover limite (máximo — remove ambiência)${this._slotExplica("atenuacao")}</span>
+                            </label>
+                            <div class="adj-ar-slider-block" data-control-id="ar_ia_mix">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Mistura (Original ↔ IA)${this._slotExplica("mistura_ia denoise_ia")}</span>
+                                    <span id="adj-ar-ia-mix-val" class="adj-ar-slider-val">${iaMixInicial}%</span>
+                                </div>
+                                <input id="adj-ar-ia-mix" class="adj-ar-slider-input" type="range" min="0" max="100" step="5" value="${iaMixInicial}">
+                                <div id="adj-ar-ia-mix-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverMixIa(iaMixInicial)}</div>
+                            </div>
+                        </div>
                         ${caixaPasso("adj-ar-fala", "Nivelar fala (speechnorm)", opcoesIniciais.fala, "speechnorm nivelar_fala", "ar_fala")}
-                        <div class="adjustments-row" data-control-id="ar_loudnorm">
-                            <label></label>
-                            <div class="control-wrap" style="display:flex; gap:var(--sp-6); align-items:center; flex-wrap:wrap;">
+                        <div class="adjustments-row adj-ar-loudnorm-row" data-control-id="ar_loudnorm">
+                            <label class="adj-ar-check-label">
                                 <input id="adj-ar-loudnorm" type="checkbox" ${opcoesIniciais.loudnorm ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
-                                <span style="font-size:var(--fs-10); color:var(--text-secondary); white-space:nowrap;">Loudness alvo</span>${this._slotExplica("loudnorm lufs alvo_loudness")}
-                                <select id="adj-ar-lufs" style="${selEstilo}">
-                                    ${optSel("-16", "-16 LUFS", opcoesIniciais.lufs)}
-                                    ${optSel("-14", "-14 LUFS", opcoesIniciais.lufs)}
-                                    ${optSel("-23", "-23 LUFS (broadcast)", opcoesIniciais.lufs)}
-                                </select>
-                                <span style="font-size:var(--fs-10); color:var(--text-muted); white-space:nowrap;">teto</span>${this._slotExplica("dbtp true_peak_db teto_dbtp")}
-                                <select id="adj-ar-teto" data-tooltip="Teto de pico real (dBTP), usado pelo loudnorm e pelo alimiter" style="${selEstilo}">
-                                    ${optSel("-1.5", "-1,5 dBTP", opcoesIniciais.teto)}
-                                    ${optSel("-1", "-1,0 dBTP", opcoesIniciais.teto)}
-                                    ${optSel("-2", "-2,0 dBTP", opcoesIniciais.teto)}
-                                </select>
+                                <span>Loudness alvo${this._slotExplica("loudnorm lufs alvo_loudness")}</span>
+                            </label>
+                        </div>
+                        <div id="adj-ar-loudnorm-sliders" class="adj-ar-subsliders" style="${opcoesIniciais.loudnorm ? '' : 'display:none;'}">
+                            <div class="adj-ar-slider-block" data-control-id="ar_lufs">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Volume alvo</span>
+                                    <span id="adj-ar-lufs-val" class="adj-ar-slider-val">${fmtLufs(lufsInicial)}</span>
+                                </div>
+                                <input id="adj-ar-lufs" class="adj-ar-slider-input" type="range" min="-24" max="-12" step="0.5" value="${lufsInicial}">
+                                <div class="adj-ar-lufs-pills">
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-23)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-23">-23 TV</button>
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-16)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-16">-16 Web</button>
+                                    <button type="button" class="adj-ar-pill-btn${Math.abs(lufsInicial - (-14)) < 0.1 ? " active" : ""}" data-ar-lufs-preset="-14">-14 YT</button>
+                                </div>
+                                <div id="adj-ar-lufs-desc" class="adj-ar-slider-desc adj-ar-help-text">${this._descreverLoudnessAlvo(lufsInicial)}</div>
+                            </div>
+                            <div class="adj-ar-slider-block" data-control-id="ar_teto">
+                                <div class="adj-ar-slider-head">
+                                    <span class="adj-ar-slider-lbl">Teto de pico${this._slotExplica("dbtp true_peak_db teto_dbtp")}</span>
+                                    <span id="adj-ar-teto-val" class="adj-ar-slider-val">${fmtTeto(tetoInicial)}</span>
+                                </div>
+                                <input id="adj-ar-teto" class="adj-ar-slider-input" type="range" min="-3" max="-0.5" step="0.5" value="${tetoInicial}">
+                                <div id="adj-ar-teto-desc" class="adj-ar-slider-desc adj-ar-help-text">Margem de segurança contra distorção em MP4/AAC (recomendado: -1,5 dBTP).</div>
                             </div>
                         </div>
                         ${caixaPasso("adj-ar-limitador", "Teto de pico (alimiter)", opcoesIniciais.limitador, "alimiter limitador", "ar_limitador")}
@@ -9258,7 +9306,7 @@ export class CapiauTimelineInteraction {
                             <button type="button" id="adj-ar-nuvem-toggle" style="background:none; border:none; padding:var(--sp-4) 0; color:var(--color-violet); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i id="adj-ar-nuvem-seta" class="fa-solid fa-chevron-right"></i> Ajustes da nuvem${this._slotExplica("ajustes_nuvem auphonic_nuvem")}<span id="adj-ar-nuvem-badge" style="color:#facc15;"></span></button>
                             <div id="adj-ar-nuvem-out" style="display:none;"></div>
                         </div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
+                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
                         <div id="adj-ar-estimativa" style="font-size:var(--fs-10); color:var(--accent); padding:var(--sp-2) 0;"></div>
                         <div id="adj-ar-aviso-ia" style="display:none; font-size:var(--fs-10); color:#facc15; padding:var(--sp-2) 0;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
                         <div style="display:flex; gap:var(--sp-12); align-items:center; padding:var(--sp-4) 0;">
@@ -9266,7 +9314,7 @@ export class CapiauTimelineInteraction {
                             <button id="adj-ar-aplicar" title="Entra numa fila de render e grava um WAV tratado; o original nunca é tocado" style="background:none; border:none; color:var(--color-emerald); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-gears"></i> Aplicar</button>
                         </div>
                         <div id="adj-ar-previa-out"></div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); padding-top:var(--sp-2);">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
+                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding-top:var(--sp-2);">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
                     </div>
                 </div>
             `;
@@ -9905,7 +9953,63 @@ export class CapiauTimelineInteraction {
      *  de lá, e a preocupação real do dono é a cota, então aponta para ela.
      *  Preset de IA usa a velocidade medida do denoise_ia: prometer a conta do
      *  ffmpeg aqui mentiria ~50x (30 s anunciados para um trabalho de ~11 min). */
-    _estimativaRenderTexto(duracaoS, engine, preset) {
+    _lerMostrarExplicacoesAudioRender() {
+        try {
+            if (typeof localStorage === "undefined") return true;
+            const raw = localStorage.getItem("capiau.audioRenderShowHelp");
+            if (raw === "0" || raw === "false") return false;
+        } catch (_e) {}
+        return true;
+    }
+
+    _salvarMostrarExplicacoesAudioRender(ativo) {
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.setItem("capiau.audioRenderShowHelp", ativo ? "1" : "0");
+            }
+        } catch (_e) {}
+    }
+
+    _descreverForcaIa(db, semLimite) {
+        if (semLimite === true) {
+            return "Modo extremo: leva o fundo quase a silêncio digital entre falas (pode remover ambiência).";
+        }
+        const n = Number(db);
+        if (!isFinite(n) || n <= 8) {
+            return "Leve — remove chiado suave preservando a ambiência natural da cena.";
+        }
+        if (n <= 14) {
+            return "Equilibrado — reduz ruído de fundo mantendo naturalidade na voz.";
+        }
+        return "Forte — máximo seguro contra ar-condicionado e ruído pesado sem artificializar.";
+    }
+
+    _descreverMixIa(mixPct) {
+        const m = Math.max(0, Math.min(100, Math.round(Number(mixPct) || 0)));
+        if (m >= 100) {
+            return "100% IA — saída totalmente limpa. Reduza para devolver um pouco da sala original.";
+        }
+        if (m >= 60) {
+            return `Natural (${m}% IA / ${100 - m}% original) — reduz ruído preservando textura da sala.`;
+        }
+        if (m > 0) {
+            return `Sutil (${m}% IA / ${100 - m}% original) — alivia o fundo mantendo quase todo o áudio original.`;
+        }
+        return "0% IA (bypass) — mantém o áudio original sem aplicar limpeza por IA.";
+    }
+
+    _descreverLoudnessAlvo(lufs) {
+        const n = Number(lufs);
+        if (isFinite(n) && n <= -21) {
+            return "Padrão TV / broadcast (-23 LUFS): mais espaço dinâmico.";
+        }
+        if (!isFinite(n) || n <= -15.5) {
+            return "Padrão web e documentário (-16 LUFS): volume firme e equilibrado.";
+        }
+        return "Padrão YouTube / redes (-14 LUFS): presença mais alta.";
+    }
+
+    _estimativaRenderTexto(duracaoS, engine, preset, usaIaCustom = false) {
         const duracao = Math.max(0, Number(duracaoS) || 0);
         const curta = (s) => {
             if (s < 60) return `${Number(s.toFixed(1)).toLocaleString("pt-BR")} s`;
@@ -9916,7 +10020,7 @@ export class CapiauTimelineInteraction {
         if (String(engine || "local") === "auphonic") {
             return `Estimativa (Auphonic): ${Number(duracao.toFixed(1)).toLocaleString("pt-BR")} s sobem para a nuvem; o tempo depende da fila lá. Confira a cota antes de aplicar.`;
         }
-        if (this._presetEhDeIa(preset)) {
+        if (this._presetEhDeIa(preset) || usaIaCustom === true) {
             const velIa = this._velocidadesRender().ia;
             const estimado = duracao / velIa;
             return `Estimativa (IA): ${Number(duracao.toFixed(1)).toLocaleString("pt-BR")} s ÷ ${velIa} ≈ ${curta(estimado)} de render — o passo de IA é dezenas de vezes mais lento que o ffmpeg.`;
@@ -9942,8 +10046,8 @@ export class CapiauTimelineInteraction {
             so_entrega:           { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true },
             ambiencia_preservada: { reparo: false, fala: true,  loudnorm: true, lufs: -16, teto: -1.5, limitador: false },
             previa_rapida:        { reparo: false, fala: false, loudnorm: true, lufs: -14, teto: -1,   limitador: false },
-            resgate_ia:           { reparo: true,  fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true,  ia: true, denoise_ia_db: 18 },
-            voz_limpa_ia:         { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: false, ia: true, denoise_ia_db: 6 },
+            resgate_ia:           { reparo: true,  fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: true,  ia: true, denoise_ia_db: 18, denoise_ia_sem_limite: false, denoise_ia_mix: 100 },
+            voz_limpa_ia:         { reparo: false, fala: false, loudnorm: true, lufs: -16, teto: -1.5, limitador: false, ia: true, denoise_ia_db: 6,  denoise_ia_sem_limite: false, denoise_ia_mix: 100 },
         };
     }
 
@@ -9954,7 +10058,13 @@ export class CapiauTimelineInteraction {
         const num = (v, def) => { const n = Number(v); return isFinite(n) ? n : def; };
         const cadeia = [];
         if (o.reparo === true) cadeia.push("adeclip", "adeclick");
-        if (o.ia === true) cadeia.push(`denoise_ia:${num(o.denoise_ia_db, 12)}`);
+        if (o.ia === true) {
+            const baseIa = o.denoise_ia_sem_limite === true ? "sem_limite" : String(num(o.denoise_ia_db, 12));
+            const mixPct = o.denoise_ia_mix !== undefined
+                ? Math.max(0, Math.min(100, Math.round(num(o.denoise_ia_mix, 100))))
+                : 100;
+            cadeia.push(mixPct < 100 ? `denoise_ia:${baseIa}:${mixPct}` : `denoise_ia:${baseIa}`);
+        }
         if (o.fala === true) cadeia.push("speechnorm");
         if (o.loudnorm === true) cadeia.push(`loudnorm:${num(o.lufs, -16)}:${num(o.teto, -1.5)}`);
         if (o.limitador === true) cadeia.push(`alimiter:${num(o.teto, -1.5)}`);
@@ -9967,6 +10077,19 @@ export class CapiauTimelineInteraction {
         }
         for (const k of ["lufs", "teto"]) {
             if (Number(a ? a[k] : NaN) !== Number(b ? b[k] : NaN)) return false;
+        }
+        if (a && a.ia) {
+            const semA = Boolean(a.denoise_ia_sem_limite);
+            const semB = Boolean(b && b.denoise_ia_sem_limite);
+            if (semA !== semB) return false;
+            const mixA = Math.round(Number(a.denoise_ia_mix !== undefined ? a.denoise_ia_mix : 100));
+            const mixB = Math.round(Number(b && b.denoise_ia_mix !== undefined ? b.denoise_ia_mix : 100));
+            if (mixA !== mixB) return false;
+            if (!semA) {
+                const dbA = Number(a.denoise_ia_db !== undefined ? a.denoise_ia_db : 12);
+                const dbB = Number(b && b.denoise_ia_db !== undefined ? b.denoise_ia_db : 12);
+                if (dbA !== dbB) return false;
+            }
         }
         return true;
     }
@@ -9990,6 +10113,10 @@ export class CapiauTimelineInteraction {
         };
         const selPreset = container.querySelector("#adj-ar-preset");
         const defPreset = selPreset ? this._presetsAudioRender()[selPreset.value] : null;
+        const elIa = container.querySelector("#adj-ar-ia");
+        const ia = elIa ? !!elIa.checked : !!(defPreset && defPreset.ia === true);
+        const semLimiteIa = ia && marcado("adj-ar-ia-sem-limite");
+        const dbDef = (defPreset && defPreset.ia === true && defPreset.denoise_ia_db !== undefined) ? defPreset.denoise_ia_db : 12;
         return {
             reparo: marcado("adj-ar-reparo"),
             fala: marcado("adj-ar-fala"),
@@ -9997,25 +10124,32 @@ export class CapiauTimelineInteraction {
             lufs: numero("adj-ar-lufs", -16),
             teto: numero("adj-ar-teto", -1.5),
             limitador: marcado("adj-ar-limitador"),
-            // A IA não tem checkbox próprio: ela é o que diferencia resgate_ia de
-            // resgate_estourado (e voz_limpa_ia do custom), então vem do seletor.
-            ia: !!(defPreset && defPreset.ia === true),
-            denoise_ia_db: defPreset && defPreset.ia === true ? defPreset.denoise_ia_db : undefined,
+            ia,
+            denoise_ia_db: ia ? numero("adj-ar-ia-db", dbDef) : undefined,
+            denoise_ia_sem_limite: semLimiteIa,
+            denoise_ia_mix: ia ? Math.max(0, Math.min(100, Math.round(numero("adj-ar-ia-mix", 100)))) : 100,
         };
     }
 
     /** Reconstrói opções a partir da cadeia gravada no efeito (F3), para reabrir o painel coerente. */
     _opcoesDeEfeitoAudioRender(efeito) {
-        const opcoes = { reparo: false, fala: false, loudnorm: false, lufs: -16, teto: -1.5, limitador: false, ia: false };
+        const opcoes = { reparo: false, fala: false, loudnorm: false, lufs: -16, teto: -1.5, limitador: false, ia: false, denoise_ia_sem_limite: false, denoise_ia_mix: 100 };
         const cadeia = efeito && Array.isArray(efeito.chain) ? efeito.chain : [];
         for (const passo of cadeia) {
             const partes = String(passo).split(":");
             if (partes[0] === "adeclip" || partes[0] === "adeclick") opcoes.reparo = true;
             else if (partes[0] === "denoise_ia") {
-                // Render de preset *_ia grava o passo caro na chain; a presença
-                // dele reabre o seletor no preset de IA certo.
                 opcoes.ia = true;
-                if (partes[1] !== undefined && partes[1] !== "" && isFinite(Number(partes[1]))) opcoes.denoise_ia_db = Number(partes[1]);
+                if (partes[1] !== undefined && partes[1] !== "") {
+                    if (partes[1].trim().toLowerCase() === "sem_limite") {
+                        opcoes.denoise_ia_sem_limite = true;
+                    } else if (isFinite(Number(partes[1]))) {
+                        opcoes.denoise_ia_db = Number(partes[1]);
+                    }
+                }
+                if (partes[2] !== undefined && partes[2] !== "" && isFinite(Number(partes[2]))) {
+                    opcoes.denoise_ia_mix = Math.max(0, Math.min(100, Math.round(Number(partes[2]))));
+                }
             }
             else if (partes[0] === "speechnorm") opcoes.fala = true;
             else if (partes[0] === "loudnorm") {
@@ -10105,6 +10239,60 @@ export class CapiauTimelineInteraction {
 
     _erroRenderDe(alvoClipId) {
         return (this._errosRenderAudio && this._errosRenderAudio[String(alvoClipId)]) || null;
+    }
+
+    /** Extrai detail/erro JSON de respostas HTTP !ok sem quebrar se o corpo não for JSON. */
+    async _extrairErroHttpAudio(resp, fallback404) {
+        if (!resp) return fallback404 || "Resposta inválida do servidor.";
+        let corpo = null;
+        try {
+            if (typeof resp.json === "function") corpo = await resp.json();
+        } catch (err) {
+            corpo = null;
+        }
+        if (corpo && typeof corpo === "object") {
+            const bruto = corpo.detail !== undefined ? corpo.detail : corpo.erro;
+            if (typeof bruto === "string" && bruto.trim()) return bruto.trim();
+            if (Array.isArray(bruto) && bruto.length > 0) {
+                const msgs = bruto
+                    .map((item) => (item && typeof item === "object" && item.msg) ? String(item.msg) : String(item))
+                    .filter(Boolean);
+                if (msgs.length > 0) return msgs.join("; ");
+            }
+        }
+        if (resp.status === 404 && fallback404) return fallback404;
+        return `O servidor respondeu HTTP ${resp.status}.`;
+    }
+
+    /** Consulta leve da disponibilidade do motor local de denoise por IA (TTL 60 s). */
+    async _consultarStatusMotorIa() {
+        const agora = Date.now();
+        if (this._statusIaCacheDados && (agora - (this._statusIaCacheQuando || 0)) < 60000) {
+            return this._statusIaCacheDados;
+        }
+        if (this._statusIaEmVoo) return this._statusIaEmVoo;
+        this._statusIaEmVoo = (async () => {
+            const buscar = this._fetchStatusIaDuble || this._fetchRenderDuble || (typeof fetch === "function" ? fetch : null);
+            let dados = null;
+            if (buscar) {
+                try {
+                    const resp = await buscar("/api/audio/denoise/status");
+                    if (resp && resp.ok && typeof resp.json === "function") {
+                        const j = await resp.json();
+                        if (j && typeof j === "object") dados = j;
+                    }
+                } catch (err) {
+                    dados = null;
+                }
+            }
+            if (dados) {
+                this._statusIaCacheDados = dados;
+                this._statusIaCacheQuando = Date.now();
+            }
+            this._statusIaEmVoo = null;
+            return dados;
+        })();
+        return this._statusIaEmVoo;
     }
 
     /** ProgramPlayer cru (sem exigir WebAudio, diferente de _playerAudioAoVivo). */
@@ -10336,7 +10524,7 @@ export class CapiauTimelineInteraction {
                 body: JSON.stringify(corpo),
             });
             if (resp.ok) data = await resp.json();
-            else falha = resp.status === 404 ? "Rota de render não encontrada no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+            else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de render.";
         }
@@ -10507,7 +10695,7 @@ export class CapiauTimelineInteraction {
                 body: JSON.stringify(corpo),
             });
             if (resp.ok) data = await resp.json();
-            else falha = resp.status === 404 ? "Rota de render não encontrada no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+            else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de render.";
         }
@@ -10526,6 +10714,7 @@ export class CapiauTimelineInteraction {
 
         let status = data.status || "pending";
         let path = data.path || null;
+        let erroPoll = null;
         let tentativas = 0;
         while (status !== "ready" && status !== "failed" && tentativas < 60) {
             await esperar(1000);
@@ -10533,7 +10722,11 @@ export class CapiauTimelineInteraction {
                 const r = await buscar(`/api/video/${videoId}/audio/render/${data.chain_hash}`);
                 if (r.ok) {
                     const d = await r.json();
-                    if (d && d.ok === true) { status = d.status; path = d.path || path; }
+                    if (d && d.ok === true) {
+                        status = d.status;
+                        path = d.path || path;
+                        if (d.erro || d.detail) erroPoll = String(d.erro || d.detail);
+                    }
                 }
             } catch (err) {
                 console.error("[timeline] falha acompanhando a prévia:", err);
@@ -10548,7 +10741,7 @@ export class CapiauTimelineInteraction {
                 <audio controls preload="none" src="${url}" style="width:100%; height:26px; margin-top:var(--sp-2);"></audio>
             `;
         } else if (status === "failed") {
-            saidaViva.innerHTML = erroBox((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "A prévia falhou no servidor.");
+            saidaViva.innerHTML = erroBox(erroPoll || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "A prévia falhou no servidor."));
         } else {
             saidaViva.innerHTML = erroBox("A prévia não ficou pronta a tempo. Tente novamente.");
         }
@@ -10594,7 +10787,8 @@ export class CapiauTimelineInteraction {
                     const j = await resp.json();
                     if (j && typeof j === "object") dados = j;
                 } else {
-                    dados = { ok: false, erro: `O servidor respondeu HTTP ${resp.status} na rota de cota.` };
+                    const erroCota = await this._extrairErroHttpAudio(resp);
+                    dados = { ok: false, erro: erroCota || `O servidor respondeu HTTP ${resp.status} na rota de cota.` };
                 }
             } catch (err) {
                 console.error("[timeline] falha ao consultar a cota da nuvem:", err);
@@ -11019,29 +11213,109 @@ export class CapiauTimelineInteraction {
         const presetSel = container.querySelector("#adj-ar-preset");
         const estimativaEl = container.querySelector("#adj-ar-estimativa");
 
+        const textoAvisoIaPadrao = "Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.";
+        const iaSlidersWrap = container.querySelector("#adj-ar-ia-sliders");
+        const loudnormSlidersWrap = container.querySelector("#adj-ar-loudnorm-sliders");
+        const iaCheck = container.querySelector("#adj-ar-ia");
+        const iaDbRange = container.querySelector("#adj-ar-ia-db");
+        const iaSemLimCheck = container.querySelector("#adj-ar-ia-sem-limite");
+        const iaMixRange = container.querySelector("#adj-ar-ia-mix");
+        const loudnormCheck = container.querySelector("#adj-ar-loudnorm");
+        const lufsRange = container.querySelector("#adj-ar-lufs");
+        const tetoRange = container.querySelector("#adj-ar-teto");
+
+        const syncSlidersVisuais = () => {
+            const iaLigada = !!(iaCheck && iaCheck.checked);
+            if (iaSlidersWrap) iaSlidersWrap.style.display = iaLigada ? "" : "none";
+            const semLim = !!(iaSemLimCheck && iaSemLimCheck.checked);
+            const dbVal = iaDbRange ? parseFloat(iaDbRange.value) : 12;
+            if (iaDbRange) iaDbRange.disabled = semLim;
+            const dbValEl = container.querySelector("#adj-ar-ia-db-val");
+            if (dbValEl) dbValEl.textContent = semLim ? "Máx." : `${Math.round(isFinite(dbVal) ? dbVal : 12)} dB`;
+            const dbDescEl = container.querySelector("#adj-ar-ia-db-desc");
+            if (dbDescEl) dbDescEl.textContent = this._descreverForcaIa(dbVal, semLim);
+
+            const mixVal = iaMixRange ? Math.max(0, Math.min(100, Math.round(parseFloat(iaMixRange.value)))) : 100;
+            const mixValEl = container.querySelector("#adj-ar-ia-mix-val");
+            if (mixValEl) mixValEl.textContent = `${isFinite(mixVal) ? mixVal : 100}%`;
+            const mixDescEl = container.querySelector("#adj-ar-ia-mix-desc");
+            if (mixDescEl) mixDescEl.textContent = this._descreverMixIa(isFinite(mixVal) ? mixVal : 100);
+
+            if (loudnormSlidersWrap) loudnormSlidersWrap.style.display = (loudnormCheck && loudnormCheck.checked) ? "" : "none";
+            const lufsVal = lufsRange && isFinite(parseFloat(lufsRange.value)) ? parseFloat(lufsRange.value) : -16;
+            const lufsValEl = container.querySelector("#adj-ar-lufs-val");
+            if (lufsValEl) lufsValEl.textContent = `${lufsVal.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} LUFS`;
+            const lufsDescEl = container.querySelector("#adj-ar-lufs-desc");
+            if (lufsDescEl) lufsDescEl.textContent = this._descreverLoudnessAlvo(lufsVal);
+            container.querySelectorAll("[data-ar-lufs-preset]").forEach((btn) => {
+                const alvo = parseFloat(btn.dataset.arLufsPreset);
+                btn.classList.toggle("active", isFinite(alvo) && Math.abs(lufsVal - alvo) < 0.1);
+            });
+
+            const tetoVal = tetoRange && isFinite(parseFloat(tetoRange.value)) ? parseFloat(tetoRange.value) : -1.5;
+            const tetoValEl = container.querySelector("#adj-ar-teto-val");
+            if (tetoValEl) tetoValEl.textContent = `${tetoVal.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dBTP`;
+        };
+
         const recalcEstimativa = () => {
             if (!estimativaEl) return;
             const alvo = STATE.activeTimelineCuts.find(c => c.id === this._alvoAudioRenderId(clip));
             const duracao = alvo ? Math.max(0, Number(alvo.out) - Number(alvo.in)) : 0;
             const motorSel = container.querySelector('input[name="adj-ar-motor"]:checked');
             const presetAtual = presetSel ? String(presetSel.value || "") : "";
-            estimativaEl.textContent = this._estimativaRenderTexto(duracao, motorSel ? motorSel.value : "local", presetAtual);
-            // Aviso NÃO bloqueante: com preset de IA o custo muda de ordem de
-            // grandeza, então ele fica VISÍVEL enquanto o preset estiver escolhido.
+            const usaIa = !!(iaCheck && iaCheck.checked);
+            estimativaEl.textContent = this._estimativaRenderTexto(duracao, motorSel ? motorSel.value : "local", presetAtual, usaIa);
+            // Aviso NÃO bloqueante: com preset ou slider de IA o custo muda de ordem
+            // de grandeza, então ele fica VISÍVEL enquanto a IA estiver ligada.
             const avisoIaEl = container.querySelector("#adj-ar-aviso-ia");
-            if (avisoIaEl) avisoIaEl.style.display = this._presetEhDeIa(presetAtual) ? "" : "none";
+            if (avisoIaEl) {
+                const ehIa = this._presetEhDeIa(presetAtual) || usaIa;
+                avisoIaEl.style.display = ehIa ? "" : "none";
+                if (ehIa) {
+                    const stIa = this._statusIaCacheDados;
+                    if (stIa && stIa.ok === false) {
+                        const motivo = String(stIa.motivo || "dependências ou modelo ausentes").trim();
+                        avisoIaEl.style.color = "var(--color-rose)";
+                        avisoIaEl.textContent = `Motor de IA indisponível nesta máquina: ${motivo}. Use um preset clássico (FFmpeg) ou instale o modelo/dependências.`;
+                    } else {
+                        avisoIaEl.style.color = "#facc15";
+                        avisoIaEl.textContent = textoAvisoIaPadrao;
+                    }
+                }
+            }
         };
+        syncSlidersVisuais();
         recalcEstimativa();
+        this._consultarStatusMotorIa().then(() => {
+            if (container && container.isConnected !== false) recalcEstimativa();
+        }).catch(() => {});
 
-        const marcarCustom = () => { if (presetSel) presetSel.value = "custom"; recalcEstimativa(); };
+        const marcarCustomOuPreset = () => {
+            if (presetSel) {
+                const matched = this._presetDeOpcoesAudioRender(this._lerOpcoesAudioRender(container));
+                presetSel.value = matched || "custom";
+            }
+            syncSlidersVisuais();
+            recalcEstimativa();
+        };
 
-        ["adj-ar-reparo", "adj-ar-fala", "adj-ar-loudnorm", "adj-ar-limitador"].forEach((id) => {
+        ["adj-ar-reparo", "adj-ar-ia", "adj-ar-ia-sem-limite", "adj-ar-fala", "adj-ar-loudnorm", "adj-ar-limitador"].forEach((id) => {
             const el = container.querySelector(`#${id}`);
-            if (el) el.onchange = marcarCustom;
+            if (el) el.onchange = marcarCustomOuPreset;
         });
-        ["adj-ar-lufs", "adj-ar-teto"].forEach((id) => {
+        ["adj-ar-ia-db", "adj-ar-ia-mix", "adj-ar-lufs", "adj-ar-teto"].forEach((id) => {
             const el = container.querySelector(`#${id}`);
-            if (el) el.onchange = () => { marcarCustom(); recalcEstimativa(); };
+            if (el) {
+                el.oninput = marcarCustomOuPreset;
+                el.onchange = marcarCustomOuPreset;
+            }
+        });
+        container.querySelectorAll("[data-ar-lufs-preset]").forEach((btn) => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                if (lufsRange) lufsRange.value = String(btn.dataset.arLufsPreset);
+                marcarCustomOuPreset();
+            };
         });
         container.querySelectorAll('input[name="adj-ar-motor"]').forEach((radio) => {
             radio.onchange = () => { recalcEstimativa(); this._pintarCotaAuphonic(); this._pintarAjustesNuvem(); };
@@ -11090,13 +11364,22 @@ export class CapiauTimelineInteraction {
             presetSel.onchange = () => {
                 const def = this._presetsAudioRender()[presetSel.value];
                 if (!def) return;
-                const marcar = (id, valor) => { const el = container.querySelector(`#${id}`); if (el) el.checked = valor; };
+                const marcar = (id, valor) => { const el = container.querySelector(`#${id}`); if (el) el.checked = !!valor; };
                 marcar("adj-ar-reparo", def.reparo);
+                marcar("adj-ar-ia", def.ia === true);
+                marcar("adj-ar-ia-sem-limite", def.denoise_ia_sem_limite === true);
                 marcar("adj-ar-fala", def.fala);
                 marcar("adj-ar-loudnorm", def.loudnorm);
                 marcar("adj-ar-limitador", def.limitador);
-                const lufs = container.querySelector("#adj-ar-lufs"); if (lufs) lufs.value = String(def.lufs);
-                const teto = container.querySelector("#adj-ar-teto"); if (teto) teto.value = String(def.teto);
+                if (iaDbRange && def.ia === true && def.denoise_ia_db !== undefined) {
+                    iaDbRange.value = String(def.denoise_ia_db);
+                }
+                if (iaMixRange) {
+                    iaMixRange.value = String(def.denoise_ia_mix !== undefined ? def.denoise_ia_mix : 100);
+                }
+                if (lufsRange) lufsRange.value = String(def.lufs);
+                if (tetoRange) tetoRange.value = String(def.teto);
+                syncSlidersVisuais();
                 recalcEstimativa();
             };
         }
@@ -11105,6 +11388,20 @@ export class CapiauTimelineInteraction {
         if (btnPrevia) btnPrevia.onclick = async (e) => { e.stopPropagation(); await this._tocarPreviaAudioRender(container, clip.id); };
         const btnAplicar = container.querySelector("#adj-ar-aplicar");
         if (btnAplicar) btnAplicar.onclick = async (e) => { e.stopPropagation(); await this.aplicarRenderAudio(container, clip.id); };
+
+        const btnToggleHelp = container.querySelector("#btn-adj-ar-toggle-help");
+        const arSectionEl = container.querySelector('[data-section-id="audio_render"]');
+        if (btnToggleHelp && arSectionEl) {
+            btnToggleHelp.onclick = (e) => {
+                e.stopPropagation();
+                const proximo = !this._lerMostrarExplicacoesAudioRender();
+                this._salvarMostrarExplicacoesAudioRender(proximo);
+                arSectionEl.classList.toggle("adj-ar-hide-help", !proximo);
+                btnToggleHelp.classList.toggle("active", proximo);
+                btnToggleHelp.setAttribute("aria-pressed", proximo ? "true" : "false");
+                btnToggleHelp.title = proximo ? "Ocultar textos explicativos" : "Mostrar textos explicativos";
+            };
+        }
 
         // RESULTADO é repintado por fora (poll/descarte): cabos por delegação no corpo.
         const resultadoBody = container.querySelector("#adj-ar-resultado-body");
@@ -11442,7 +11739,7 @@ export class CapiauTimelineInteraction {
             if (resp.ok) {
                 data = await resp.json();
             } else {
-                falha = resp.status === 404 ? "Vídeo não encontrado no servidor (HTTP 404)." : `O servidor respondeu HTTP ${resp.status}.`;
+                falha = await this._extrairErroHttpAudio(resp, "Vídeo não encontrado no servidor (HTTP 404).");
             }
         } catch (err) {
             falha = "Falha de rede ao contatar o servidor de análise.";
