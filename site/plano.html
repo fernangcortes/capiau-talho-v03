@@ -98,13 +98,13 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · main @ ce6c0c2 · feat/2b-audio-completo @ d8cbf75 (2B sem revisão T4)</span>
-                            <span class="pl-board__ref">E0–E1 ✅ · E2 3/5 (2B ⚠️ sem rev.) · E3 1/4 · E4 (4A G0–G1b 🟡)</span>
+                            <span class="pl-board__eyebrow">Status da obra · main @ 4d0f65e (2B + Recuperação IA Local ✅)</span>
+                            <span class="pl-board__ref">E0–E1 ✅ · E2 3/5 (2B na main · sem rev. T4) · E3 1/4 · E4 (4A G0–G1b 🟡)</span>
                         </div>
                         <div class="pl-stats">
                             <div class="pl-stat pl-stat--done">
                                 <span class="pl-stat__val" data-count-to="10">10</span>
-                                <span class="pl-stat__lbl">frentes implementadas (0A–2C, 3A + Gate H3 · 2B ⚠️ sem revisão T4)</span>
+                                <span class="pl-stat__lbl">frentes concluídas na main (0A–2C, 3A + Gate H3 · destaque IA local DPDFNet)</span>
                             </div>
                             <div class="pl-stat pl-stat--wip">
                                 <span class="pl-stat__val" data-count-to="1">1</span>
@@ -123,12 +123,12 @@
                         <div class="pl-stagebar">
                             <div class="pl-stagebar__label">
                                 <span>Progresso por estágio (0 → 7)</span>
-                                <span>E0 ✅ · E1 ✅ · E2 3/5 (2B ⚠️ sem rev.) · E3 1/4 · E4 🟡</span>
+                                <span>E0 ✅ · E1 ✅ · E2 3/5 (2A, 2B + IA Local, 2C ✅) · E3 1/4 · E4 🟡</span>
                             </div>
                             <div class="pl-stagebar__segments" aria-label="Linha de progresso dos 8 estágios">
                                 <div class="pl-seg pl-seg--done" title="Estágio 0 (0A, 0B, 0C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E0</span></div>
                                 <div class="pl-seg pl-seg--done" title="Estágio 1 (1A, 1B, 1C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E1</span></div>
-                                <div class="pl-seg pl-seg--wip" style="--seg-p: 60%" title="Estágio 2 (3/5): 2A ✅, 2B ✅ (na branch, sem revisão T4), 2C ✅; próximos: 2D, 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
+                                <div class="pl-seg pl-seg--wip" style="--seg-p: 60%" title="Estágio 2 (3/5): 2A ✅, 2B + IA Local DPDFNet ✅ (na main, sem revisão T4), 2C ✅; próximos: 2D, 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 25%" title="Estágio 3 (1/4): 3A + 3A-web MCP/WebMCP ✅; próximos: 3B–3D"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E3</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 10%" title="Estágio 4 (4A G0–G1b ✅): fechamento 4A G2, 4B e 4C no Trem 2; 4E Central de Exportação e 4F Roteiro de Papel com Fase 0"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E4</span></div>
                                 <div class="pl-seg pl-seg--plan" title="Estágio 5: Busca, OCR, Capítulos, Visualizações, Campos de Catálogo (5F) e Catálogo CSV + PBCore (5G)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E5</span></div>
@@ -187,8 +187,8 @@
                     <article class="card pl-pillar" data-reveal data-glow>
                         <p class="pl-pillar__tag text-cyan">Estágios 2 &amp; 3 · Edição &amp; MCP</p>
                         <h3 class="card__title">Suíte NLE + 6 IAs sem lock</h3>
-                        <p class="card__text">Entrega Índice de Sequência, VU Meter, Borracha de Volume, Auto-Ducking, 3+ pistas e Abas — e já conecta 6 IAs externas via <code class="inline">/mcp</code> + WebMCP (<code class="inline">3A ✅</code>) sem travar o Qdrant.</p>
-                        <p class="pl-pillar__meta">Status: 2A ✅ · 2B ✅ (⚠️ sem revisão T4) · 2C ✅ · 3A ✅ · próximos: 2D–2E, 3B–3D</p>
+                        <p class="card__text">Entrega Índice de Sequência, VU Meter, Borracha de Volume, Auto-Ducking, <strong>Recuperação de Áudio com IA Local (DPDFNet 48 kHz + sliders e explicações liga/desliga)</strong>, 3+ pistas e Abas — e já conecta 6 IAs externas via <code class="inline">/mcp</code> + WebMCP (<code class="inline">3A ✅</code>) sem travar o Qdrant.</p>
+                        <p class="pl-pillar__meta">Status: 2A ✅ · 2B + IA Local ✅ (na main · sem rev. T4) · 2C ✅ · 3A ✅ · próximos: 2D–2E, 3B–3D</p>
                     </article>
 
                     <article class="card pl-pillar" data-reveal data-glow>
@@ -454,7 +454,7 @@
                                 <span class="pl-wave-card__stage">Hotspots H1–H6</span>
                             </div>
                             <h4 class="pl-wave-card__title">Worktrees Simultâneas sem Colisão</h4>
-                            <p class="pl-wave-card__text">As frentes foram organizadas em <strong>6 trens paralelos</strong> (<code class="inline">Trem 1</code> + Gate <code class="inline">H3</code> já fechados na <code class="inline">main</code> ✅). No <strong>Trem 2</strong>, <code class="inline">2B</code> já foi implementado em <code class="inline">wt-2b-audio</code> (<strong>⚠️ sem revisão cruzada <code class="inline">T4</code></strong>), seguindo <code class="inline">2D</code>, <code class="inline">4B</code>, <code class="inline">4C</code> e <code class="inline">4A G2</code> rumo ao <strong>Trem 3</strong> (<code class="inline">3B</code> + <code class="inline">2B-idx</code>).</p>
+                            <p class="pl-wave-card__text">As frentes foram organizadas em <strong>6 trens paralelos</strong> (<code class="inline">Trem 1</code> + Gate <code class="inline">H3</code> já fechados na <code class="inline">main</code> ✅). No <strong>Trem 2</strong>, <code class="inline">2B</code> (Áudio Completo + <strong>Recuperação com IA Local DPDFNet 48 kHz</strong>) já entrou na <code class="inline">main</code> (<code class="inline">4d0f65e</code>, sem revisão <code class="inline">T4</code>), liberando <code class="inline">2D</code>, <code class="inline">4B</code>, <code class="inline">4C</code> e <code class="inline">4A G2</code> rumo ao <strong>Trem 3</strong> (<code class="inline">3B</code> + <code class="inline">2B-idx</code>).</p>
                             <p class="pl-wave-card__foot">1 arquivo = 1 dono · status_worktrees.py</p>
                         </article>
 

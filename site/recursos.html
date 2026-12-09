@@ -693,12 +693,12 @@
                         <p class="lead" data-reveal>Editor de vídeo não precisa ser técnico de som. Um passe de FFmpeg de uns 3 segundos por clipe mede o áudio, e dos números saem selos de severidade e um preset sugerido — nada de chute.</p>
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
                             <li data-reveal><strong>Mede tudo:</strong> loudness (LUFS), pico real (dBTP), clipping, piso de ruído, LRA e correlação. Uma faixa mostra onde estourou, com momentos clicáveis.</li>
-                            <li data-reveal><strong>Ao vivo × renderizado:</strong> EQ, gate, compressor e ganho rodam no navegador, sem gerar arquivo. Reparo de clipping, denoise, loudness e limitador gravam um WAV derivado de 48 kHz e 24 bits — o original fica intocado.</li>
-                            <li data-reveal><strong>Velocidade medida na máquina do projeto:</strong> a cadeia clássica corre a 31×–44× o tempo real (22 min de entrevista em ~43 s); o denoise por IA local (DPDFNet) tem RTF 0,71, cerca de 15 min. “Prever 15 s” testa antes.</li>
-                            <li data-reveal><strong>Alvo de -16 LUFS</strong> e pico abaixo de -1,5 dBTP nos dois caminhos, com 39 verbetes de glossário (ícone ⓘ) explicando cada métrica na prática.</li>
+                            <li data-reveal><strong>Recuperação de áudio com IA local (DPDFNet 48 kHz):</strong> limpa gravações estouradas ou ruidosas <strong>100% offline</strong> via <code class="inline">sherpa-onnx</code> (<code class="inline">resgate_ia</code> e <code class="inline">voz_limpa_ia</code>), com sliders de <strong>Força (6–18 dB / Remover limite)</strong>, <strong>Mistura Original ↔ IA (0–100%)</strong> e prévia de 15 s antes de aplicar no trecho inteiro.</li>
+                            <li data-reveal><strong>Ao vivo × renderizado em paridade:</strong> EQ, gate, compressor, ganho em borracha NLE e auto-ducking rodam ao vivo e no WAV tratado (48 kHz, 24 bits) — com alvo configurável (-24 a -12 LUFS com atalhos TV/Web/YT) e teto (-3 a -0,5 dBTP) sem tocar no original.</li>
+                            <li data-reveal><strong>Explicações sob controle:</strong> botão <em>Explicações</em> no painel liga ou desliga na hora todas as descrições dos sliders (e 40 verbetes ⓘ no glossário explicam cada métrica na prática).</li>
                         </ul>
                         <div class="cluster rc-where" data-reveal>
-                            <span class="chip chip--emerald"><span class="chip__dot"></span>Local: medição e tratamento</span>
+                            <span class="chip chip--emerald"><span class="chip__dot"></span>100% Local: medição, FFmpeg e IA DPDFNet 48 kHz</span>
                             <span class="chip chip--violet">Nuvem opcional: Auphonic (plano grátis de 2 h/mês)</span>
                         </div>
                     </div>
