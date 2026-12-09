@@ -186,6 +186,7 @@ def gerar_ducking(
     palavras_tl: List[Dict[str, Any]] = []
     intervalos_silencio_tl: List[Tuple[float, float]] = []
     fontes: List[str] = []
+    fontes_sem_midia: List[int] = []
     aproximado = False
 
     for clipe in payload.vozes:
@@ -200,10 +201,10 @@ def gerar_ducking(
         if out_s is not None and out_s <= in_s:
             continue
 
-        fontes.append(str(clipe.id if clipe.id is not None else clipe.video_id))
         palavras = _buscar_palavras_video(conn, clipe.video_id)
 
         if palavras:
+            fontes.append(str(clipe.id if clipe.id is not None else clipe.video_id))
             for w in palavras:
                 ws = float(w["start"])
                 we = float(w["end"])
@@ -226,13 +227,9 @@ def gerar_ducking(
         else:
             src_path = _resolver_caminho_midia(video, clipe.video_id)
             if src_path is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=(
-                        f"Video {clipe.video_id} sem transcricao e sem arquivo de midia "
-                        "acessivel para fallback por deteccao de silencio."
-                    ),
-                )
+                fontes_sem_midia.append(int(clipe.video_id))
+                continue
+            fontes.append(str(clipe.id if clipe.id is not None else clipe.video_id))
             aproximado = True
             ivs_rel = detectar_silencio(src_path, in_s=in_s, out_s=out_s)
             for s_rel, e_rel in ivs_rel:
@@ -240,6 +237,16 @@ def gerar_ducking(
                 tl_e = clipe.timeline_start + e_rel / clipe.speed
                 if tl_e > tl_s:
                     intervalos_silencio_tl.append((tl_s, tl_e))
+
+    if not fontes and fontes_sem_midia:
+        ids_txt = ", ".join(str(v) for v in fontes_sem_midia)
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"Nenhum clipe de voz com transcricao ou midia acessivel "
+                f"(videos indisponiveis: {ids_txt})."
+            ),
+        )
 
     intervalos_tl: List[Tuple[float, float]] = []
     if palavras_tl:

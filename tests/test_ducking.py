@@ -269,6 +269,53 @@ class TestDuckingRotaAPI(unittest.TestCase):
         self.assertAlmostEqual(automacao.amostrar(data["points"], 1.0), duck_lin, places=3)
         self.assertAlmostEqual(automacao.amostrar(data["points"], 8.5), duck_lin, places=3)
 
+    def test_ducking_ignora_clipe_sem_midia_quando_ha_voz_valida(self):
+        resp_misto = self.client.post(
+            "/api/audio/ducking",
+            json={
+                "alvo_inicio_s": 0.0,
+                "alvo_duracao_s": 12.0,
+                "vozes": [
+                    {
+                        "id": "v1",
+                        "video_id": 101,
+                        "in": 1.0,
+                        "out": 11.0,
+                        "timeline_start": 0.0,
+                    },
+                    {
+                        "id": "v_inexistente",
+                        "video_id": 999999,
+                        "in": 0.0,
+                        "out": 10.0,
+                        "timeline_start": 0.0,
+                    },
+                ],
+            },
+        )
+        self.assertEqual(resp_misto.status_code, 200, resp_misto.text)
+        data = resp_misto.json()
+        self.assertEqual(data["keyframes_meta"]["fontes"], ["v1"])
+        self.assertEqual(data["fala_count"], 2)
+
+        resp_so_inexistente = self.client.post(
+            "/api/audio/ducking",
+            json={
+                "alvo_inicio_s": 0.0,
+                "alvo_duracao_s": 12.0,
+                "vozes": [
+                    {
+                        "id": "v_inexistente",
+                        "video_id": 999999,
+                        "in": 0.0,
+                        "out": 10.0,
+                        "timeline_start": 0.0,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(resp_so_inexistente.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
