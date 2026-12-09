@@ -2815,6 +2815,24 @@ def servir_audio_tratado(video_id: int, chain_hash: str,
     return FileResponse(wav, media_type="audio/wav")
 
 
+@router.get("/api/audio/denoise/status")
+def status_audio_denoise_ia():
+    """Disponibilidade do motor local de denoise por IA (sherpa-onnx + modelo ONNX).
+
+    Consulta leve, síncrona e somente local: permite a UI avisar antes do clique
+    quando o preset de IA não pode rodar nesta máquina.
+    """
+    disp = _motor_ia_do_worker()
+    return {
+        "ok": bool(disp.get("ok")),
+        "motor": MOTOR_IA_PADRAO_WORKER,
+        "sherpa_onnx": bool(disp.get("sherpa_onnx")),
+        "modelo": bool(disp.get("modelo")),
+        "motivo": disp.get("motivo"),
+        "caminho_modelo": disp.get("caminho_modelo"),
+    }
+
+
 @router.get("/api/audio/nuvem/cota")
 def cota_audio_nuvem(project_id: int = Query(1)):
     """Retrato da cota gratuita mensal do Auphonic (contratos H4 e H6).
