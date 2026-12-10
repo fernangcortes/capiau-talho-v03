@@ -143,6 +143,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
 | `F` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 #### 4. Marcadores
 
@@ -176,6 +179,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface |
@@ -325,6 +333,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
 | `Shift + E` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 #### 4. Marcadores
 
@@ -358,6 +369,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface |
@@ -507,6 +523,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D)<br>**Atalho compartilhado, depende do contexto:** Ativar / Desativar Clipe (Mute / Bypass) (D). |
 | `D` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado<br>**Atalho compartilhado, depende do contexto:** Selecionar Clipe sob a Agulha (D). |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 #### 4. Marcadores
 
@@ -540,6 +559,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente<br>**Atalho compartilhado, depende do contexto:** Selecionar Faixa para Trás (Ctrl + Y). |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface |
@@ -689,6 +713,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Alt + .` | Trim Ponto OUT: Avançar 1 Frame | Avança a ponta final do clipe selecionado em 1 frame |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
 | `V` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 #### 4. Marcadores
 
@@ -722,6 +749,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface<br>**Atalho compartilhado, depende do contexto:** Desvincular Par Áudio/Vídeo (Ctrl + Shift + S). |
@@ -871,6 +903,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
 | `F` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 #### 4. Marcadores
 
@@ -904,6 +939,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface |

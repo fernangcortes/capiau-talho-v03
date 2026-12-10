@@ -25,6 +25,9 @@ from src.api.security import (
 from src.config import CONFIG
 from src.api.schemas import (
     TimelineCreate,
+    TimelineUpdate,
+    TimelineDuplicatePayload,
+    TimelineTabsStatePayload,
     TimelineAISuggestPayload,
     SplitTranscriptPayload,
     ChatPayload,
@@ -425,47 +428,97 @@ def backfill_palette(project_id: int):
 _CAMPOS_DERIVADOS_CLIPE = {"in", "out", "inFrame", "outFrame", "timelineStartFrame"}
 
 
+def _serialize_cut_items(cuts: List[Any]) -> List[dict]:
+    """Serializa CutItem -> dict limpo para sequence_json (sem campos derivados de frame)."""
+    return [
+        {
+            # Campos extras do editor primeiro (disabled, speed, is_freeze,
+            # texto do titulo...); os fixos abaixo vencem em caso de nome
+            # repetido. Frames sao derivados de segundos na carga e ficam fora.
+            **{k: v for k, v in (c.model_extra or {}).items()
+               if k not in _CAMPOS_DERIVADOS_CLIPE},
+            "id": c.id,
+            "type": c.type or "video",
+            "video_id": c.video_id,
+            "photo_id": c.photo_id,
+            "in": c.in_time,
+            "out": c.out_time,
+            "track": c.track,
+            "timeline_start": c.timeline_start,
+            "link_id": c.link_id,
+            "effects": c.effects or [],
+            "alternatives": c.alternatives or [],
+            "origin": c.origin or "user",
+            "colorLabel": c.colorLabel,
+        }
+        for c in cuts
+    ]
+
+
 @router.post("/api/timeline")
 def save_timeline(timeline: TimelineCreate, conn: sqlite3.Connection = Depends(get_db_conn)):
-    """Salva um novo rascunho de timeline (formato v2 multipista)."""
+    """Salva uma nova timeline/sequência (formato v2 multipista + metadados de aba/clone)."""
     try:
-        cuts_dict = [
-            {
-                # Campos extras do editor primeiro (disabled, speed, is_freeze,
-                # texto do titulo...); os fixos abaixo vencem em caso de nome
-                # repetido. Frames sao derivados de segundos na carga e ficam fora.
-                **{k: v for k, v in (c.model_extra or {}).items()
-                   if k not in _CAMPOS_DERIVADOS_CLIPE},
-                "id": c.id,
-                "type": c.type or "video",
-                "video_id": c.video_id,
-                "photo_id": c.photo_id,
-                "in": c.in_time,
-                "out": c.out_time,
-                "track": c.track,
-                "timeline_start": c.timeline_start,
-                "link_id": c.link_id,
-                "effects": c.effects or [],
-                "alternatives": c.alternatives or [],
-                "origin": c.origin or "user"
-            }
-            for c in timeline.cuts
-        ]
+        cuts_dict = _serialize_cut_items(timeline.cuts)
         tracks_dict = [t.model_dump() for t in timeline.tracks] if timeline.tracks else None
         timeline_id = ProjectRepository.save_timeline(
-            conn, timeline.project_id, timeline.name, timeline.description,
-            cuts_dict, tracks=tracks_dict, fps=timeline.fps,
-            width=timeline.width, height=timeline.height
+            conn,
+            timeline.project_id,
+            timeline.name,
+            timeline.description,
+            cuts_dict,
+            tracks=tracks_dict,
+            fps=timeline.fps,
+            width=timeline.width,
+            height=timeline.height,
+            kind=timeline.kind,
+            parent_timeline_id=timeline.parent_timeline_id,
+            is_open=timeline.is_open,
+            tab_order=timeline.tab_order,
+            is_active=timeline.is_active,
+            ui_state_json=timeline.ui_state_json,
         )
         conn.commit()
-        return {"status": "success", "timeline_id": timeline_id}
+        detail = ProjectRepository.get_timeline(conn, timeline_id)
+        return {"status": "success", "timeline_id": timeline_id, "timeline": detail}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/api/timeline")
-def list_timelines(project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):
-    """Retorna todas as timelines cadastradas do projeto."""
-    return ProjectRepository.list_timelines(conn, project_id)
+def list_timelines(
+    project_id: int = Query(1),
+    open_only: bool = Query(False),
+    include_sequence: bool = Query(False),
+    conn: sqlite3.Connection = Depends(get_db_conn),
+):
+    """Retorna timelines cadastradas do projeto (todas ou apenas abas abertas)."""
+    return ProjectRepository.list_timelines(
+        conn,
+        project_id,
+        open_only=open_only,
+        include_sequence=include_sequence,
+    )
+
+
+@router.put("/api/timeline/tabs/state")
+def sync_timeline_tabs_state(
+    payload: TimelineTabsStatePayload,
+    conn: sqlite3.Connection = Depends(get_db_conn),
+):
+    """Sincroniza abas abertas, ordem (`tab_order`) e aba ativa do projeto em uma transação."""
+    try:
+        open_tabs = ProjectRepository.sync_open_tabs_state(
+            conn,
+            payload.project_id,
+            payload.open_timeline_ids,
+            active_timeline_id=payload.active_timeline_id,
+        )
+        conn.commit()
+        return {"status": "success", "open_tabs": open_tabs}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @router.get("/api/timeline/{timeline_id}")
 def get_timeline_detail(timeline_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
@@ -474,6 +527,87 @@ def get_timeline_detail(timeline_id: int, conn: sqlite3.Connection = Depends(get
     if not result:
         raise HTTPException(status_code=404, detail="Timeline não encontrada.")
     return result
+
+
+@router.patch("/api/timeline/{timeline_id}")
+def update_timeline_detail(
+    timeline_id: int,
+    payload: TimelineUpdate,
+    conn: sqlite3.Connection = Depends(get_db_conn),
+):
+    """Atualiza seletivamente metadados, estado de aba e/ou sequence_json de uma timeline existente."""
+    fields = payload.model_fields_set
+    kwargs: dict = {}
+    if "name" in fields and payload.name is not None:
+        kwargs["name"] = payload.name.strip() or "Sequência sem nome"
+    if "description" in fields and payload.description is not None:
+        kwargs["description"] = payload.description
+    if "cuts" in fields and payload.cuts is not None:
+        kwargs["cuts"] = _serialize_cut_items(payload.cuts)
+    if "tracks" in fields and payload.tracks is not None:
+        kwargs["tracks"] = [t.model_dump() for t in payload.tracks]
+    if "fps" in fields and payload.fps is not None:
+        kwargs["fps"] = payload.fps
+    if "width" in fields:
+        kwargs["width"] = payload.width
+    if "height" in fields:
+        kwargs["height"] = payload.height
+    if "kind" in fields and payload.kind is not None:
+        kwargs["kind"] = payload.kind
+    if "parent_timeline_id" in fields:
+        kwargs["parent_timeline_id"] = payload.parent_timeline_id
+    if "is_open" in fields and payload.is_open is not None:
+        kwargs["is_open"] = payload.is_open
+    if "tab_order" in fields and payload.tab_order is not None:
+        kwargs["tab_order"] = payload.tab_order
+    if "is_active" in fields and payload.is_active is not None:
+        kwargs["is_active"] = payload.is_active
+    if "ui_state_json" in fields:
+        kwargs["ui_state_json"] = payload.ui_state_json
+
+    updated = ProjectRepository.update_timeline(conn, timeline_id, **kwargs)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Timeline não encontrada.")
+    conn.commit()
+    detail = ProjectRepository.get_timeline(conn, timeline_id)
+    return {"status": "success", "timeline_id": timeline_id, "timeline": detail}
+
+
+@router.post("/api/timeline/{timeline_id}/duplicate")
+def duplicate_timeline(
+    timeline_id: int,
+    payload: Optional[TimelineDuplicatePayload] = None,
+    conn: sqlite3.Connection = Depends(get_db_conn),
+):
+    """Duplica uma timeline existente como nova sequência ou clone isolado (`ai_clone`)."""
+    body = payload or TimelineDuplicatePayload()
+    fields = body.model_fields_set
+    dup_kwargs: dict = {
+        "name": body.name,
+        "kind": body.kind,
+        "is_open": body.is_open,
+        "tab_order": body.tab_order,
+        "is_active": body.is_active,
+    }
+    if "parent_timeline_id" in fields:
+        dup_kwargs["parent_timeline_id"] = body.parent_timeline_id
+
+    new_id = ProjectRepository.duplicate_timeline(conn, timeline_id, **dup_kwargs)
+    if new_id is None:
+        raise HTTPException(status_code=404, detail="Timeline de origem não encontrada.")
+    conn.commit()
+    detail = ProjectRepository.get_timeline(conn, new_id)
+    return {"status": "success", "timeline_id": new_id, "timeline": detail}
+
+
+@router.delete("/api/timeline/{timeline_id}")
+def delete_timeline(timeline_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Remove definitivamente uma timeline do banco de dados."""
+    deleted = ProjectRepository.delete_timeline(conn, timeline_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Timeline não encontrada.")
+    conn.commit()
+    return {"status": "success", "deleted_id": timeline_id}
 
 @router.post("/api/timeline/ai-suggest", dependencies=[Depends(require_local_auth)])
 def timeline_ai_suggest(payload: TimelineAISuggestPayload):

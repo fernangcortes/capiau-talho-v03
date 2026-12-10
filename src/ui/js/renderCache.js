@@ -5,20 +5,30 @@
 // e composições multipista) para garantir playback a 60fps sem engasgos ou perda de quadros.
 
 import { STATE } from "./state.js";
-import { TIMELINE_STATE, TIMELINE_HISTORY, registerRenderCacheProvider } from "./timelineState.js";
+import { TIMELINE_STATE, TIMELINE_HISTORY, SEQUENCE_MANAGER, registerRenderCacheProvider } from "./timelineState.js";
+
+function _createEmptyBucket() {
+    return {
+        frames: new Map(),     // frame -> ImageBitmap | HTMLCanvasElement | Object
+        snapshots: new Map(),  // token -> Map<frame, ImageBitmap>
+        currentToken: null,
+        dirty: false,
+    };
+}
 
 export class RenderCacheManager {
     constructor() {
-        this._frames = new Map(); // frame -> ImageBitmap | HTMLCanvasElement | Object
-        this._snapshots = new Map(); // token -> Map<frame, ImageBitmap>
-        this._currentToken = null;
+        this._buckets = new Map(); // sequenceId -> { frames, snapshots, currentToken, dirty }
+        this._activeSequenceId = (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && typeof SEQUENCE_MANAGER.getActiveSequenceId === "function")
+            ? (SEQUENCE_MANAGER.getActiveSequenceId() || "seq_default")
+            : "seq_default";
         this._tokenSeq = 0;
-        this._dirty = false;
         this._isRendering = false;
         this._cancelRequested = false;
         this._renderProgress = null;
         this._listenersAttached = false;
         this._canvas = null; // Canvas offscreen reutilizável
+        this._getBucket(this._activeSequenceId);
 
         if (typeof registerRenderCacheProvider === "function") {
             registerRenderCacheProvider(this);
@@ -30,6 +40,133 @@ export class RenderCacheManager {
         this.initAutoInvalidation();
     }
 
+    _resolveSequenceId(sequenceId = null) {
+        if (sequenceId !== undefined && sequenceId !== null && String(sequenceId) !== "") {
+            return String(sequenceId);
+        }
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && typeof SEQUENCE_MANAGER.getActiveSequenceId === "function") {
+            const liveId = SEQUENCE_MANAGER.getActiveSequenceId();
+            if (liveId) {
+                this._activeSequenceId = String(liveId);
+                return this._activeSequenceId;
+            }
+        }
+        return this._activeSequenceId || "seq_default";
+    }
+
+    _getBucket(sequenceId = null) {
+        const sid = this._resolveSequenceId(sequenceId);
+        let bucket = this._buckets.get(sid);
+        if (!bucket) {
+            bucket = _createEmptyBucket();
+            this._buckets.set(sid, bucket);
+        }
+        return bucket;
+    }
+
+    get _frames() {
+        return this._getBucket().frames;
+    }
+    set _frames(val) {
+        this._getBucket().frames = val instanceof Map ? val : new Map();
+    }
+
+    get _snapshots() {
+        return this._getBucket().snapshots;
+    }
+    set _snapshots(val) {
+        this._getBucket().snapshots = val instanceof Map ? val : new Map();
+    }
+
+    get _currentToken() {
+        return this._getBucket().currentToken;
+    }
+    set _currentToken(val) {
+        this._getBucket().currentToken = val;
+    }
+
+    get _dirty() {
+        return this._getBucket().dirty;
+    }
+    set _dirty(val) {
+        this._getBucket().dirty = Boolean(val);
+    }
+
+    getActiveSequenceId() {
+        return this._resolveSequenceId();
+    }
+
+    getBucketCount() {
+        return this._buckets.size;
+    }
+
+    setActiveSequence(sequenceId) {
+        const nextId = this._resolveSequenceId(sequenceId);
+        if (this._isRendering && nextId !== this._activeSequenceId) {
+            this._cancelRequested = true;
+            this._isRendering = false;
+        }
+        this._activeSequenceId = nextId;
+        this._getBucket(nextId);
+        this._notifyChanged();
+    }
+
+    _collectLiveBitmapsExcluding(excludedSequenceId = null) {
+        const inUse = new Set();
+        for (const [sid, bucket] of this._buckets.entries()) {
+            if (excludedSequenceId !== null && sid === excludedSequenceId) continue;
+            for (const item of bucket.frames.values()) {
+                if (item) inUse.add(item);
+            }
+            for (const snapMap of bucket.snapshots.values()) {
+                for (const item of snapMap.values()) {
+                    if (item) inUse.add(item);
+                }
+            }
+        }
+        return inUse;
+    }
+
+    _closeUniqueBitmaps(candidates, stillInUse = new Set()) {
+        const closed = new Set();
+        for (const item of candidates) {
+            if (!item || closed.has(item) || stillInUse.has(item)) continue;
+            if (typeof item.close === "function") {
+                try { item.close(); } catch (_) {}
+                closed.add(item);
+            }
+        }
+    }
+
+    /**
+     * Libera atomicamente (via bitmap.close()) todas as texturas VRAM e snapshots de uma sequência fechada/removida.
+     */
+    disposeSequence(sequenceId) {
+        if (!sequenceId) return;
+        const sid = String(sequenceId);
+        const bucket = this._buckets.get(sid);
+        if (!bucket) return;
+
+        if (this._isRendering && sid === this._activeSequenceId) {
+            this._cancelRequested = true;
+            this._isRendering = false;
+        }
+
+        const stillInUse = this._collectLiveBitmapsExcluding(sid);
+        const candidates = [];
+        for (const item of bucket.frames.values()) candidates.push(item);
+        for (const snapMap of bucket.snapshots.values()) {
+            for (const item of snapMap.values()) candidates.push(item);
+        }
+        this._closeUniqueBitmaps(candidates, stillInUse);
+        bucket.frames.clear();
+        bucket.snapshots.clear();
+        bucket.currentToken = null;
+        bucket.dirty = false;
+        this._buckets.delete(sid);
+        this._notifyChanged();
+    }
+
     initAutoInvalidation() {
         if (this._listenersAttached) return;
         this._listenersAttached = true;
@@ -38,18 +175,48 @@ export class RenderCacheManager {
             STATE.on("timelineCutsChanged", () => this._onTimelineChanged());
             STATE.on("timelineTransitionsChanged", () => this._onTimelineChanged());
             STATE.on("timelineTracksChanged", () => this._onTimelineChanged());
+            STATE.on("activeSequenceChanged", (info) => {
+                if (info && info.sequenceId) {
+                    this.setActiveSequence(info.sequenceId);
+                }
+            });
+            STATE.on("sequenceRemoved", (info) => {
+                if (info && info.sequenceId) {
+                    this.disposeSequence(info.sequenceId);
+                }
+            });
+            STATE.on("sequencesReset", (info) => {
+                const removed = Array.isArray(info?.removedIds) ? info.removedIds : [];
+                for (const sid of removed) {
+                    this.disposeSequence(sid);
+                }
+            });
+            STATE.on("projectChanged", () => {
+                this.invalidateAll({ allSequences: true });
+            });
         }
     }
 
     _onTimelineChanged() {
-        // Se estiver executando Undo ou Redo, a restauração do cache é gerida explicitamente pelo snapshot histórico
+        // Durante troca de aba ou Undo/Redo, o cache de cada sequência é preservado ou restaurado via snapshot
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && SEQUENCE_MANAGER.isSwitchingSequence) {
+            return;
+        }
         if (typeof TIMELINE_HISTORY !== "undefined" && TIMELINE_HISTORY && TIMELINE_HISTORY.isRestoring) {
             return;
         }
-        // Invalida a visualização atual do cache mantendo snapshots no histórico para possível Undo
-        this._frames.clear();
-        this._currentToken = null;
-        this._dirty = false;
+        const bucket = this._getBucket();
+        // Fecha frames descartados que não estejam protegidos em nenhum snapshot
+        const referencedInSnapshots = new Set();
+        for (const snapMap of bucket.snapshots.values()) {
+            for (const item of snapMap.values()) {
+                if (item) referencedInSnapshots.add(item);
+            }
+        }
+        this._closeUniqueBitmaps(bucket.frames.values(), referencedInSnapshots);
+        bucket.frames.clear();
+        bucket.currentToken = null;
+        bucket.dirty = false;
         this._notifyChanged();
     }
 
@@ -392,31 +559,52 @@ export class RenderCacheManager {
         }
     }
 
-    invalidateAll() {
-        for (const item of this._frames.values()) {
-            if (item && typeof item.close === "function") {
-                try { item.close(); } catch (_) {}
-            }
-        }
-        for (const snapMap of this._snapshots.values()) {
-            for (const item of snapMap.values()) {
-                if (item && typeof item.close === "function") {
-                    try { item.close(); } catch (_) {}
+    invalidateAll(options = {}) {
+        const allSequences = Boolean(options && options.allSequences);
+        if (allSequences) {
+            const allItems = [];
+            for (const bucket of this._buckets.values()) {
+                for (const item of bucket.frames.values()) allItems.push(item);
+                for (const snapMap of bucket.snapshots.values()) {
+                    for (const item of snapMap.values()) allItems.push(item);
                 }
+                bucket.frames.clear();
+                bucket.snapshots.clear();
+                bucket.currentToken = null;
+                bucket.dirty = false;
             }
+            this._closeUniqueBitmaps(allItems);
+            this._buckets.clear();
+            this._getBucket(this._activeSequenceId);
+            this._notifyChanged();
+            return;
         }
-        this._frames.clear();
-        this._snapshots.clear();
-        this._currentToken = null;
-        this._dirty = false;
+
+        const sid = this._resolveSequenceId(options && options.sequenceId);
+        const bucket = this._getBucket(sid);
+        const stillInUse = this._collectLiveBitmapsExcluding(sid);
+        const candidates = [];
+        for (const item of bucket.frames.values()) candidates.push(item);
+        for (const snapMap of bucket.snapshots.values()) {
+            for (const item of snapMap.values()) candidates.push(item);
+        }
+        this._closeUniqueBitmaps(candidates, stillInUse);
+        bucket.frames.clear();
+        bucket.snapshots.clear();
+        bucket.currentToken = null;
+        bucket.dirty = false;
         this._notifyChanged();
     }
 
     _notifyChanged() {
+        const bucket = this._getBucket();
         if (typeof STATE !== "undefined" && typeof STATE.emit === "function") {
-            STATE.emit("timelineRenderCacheChanged", { count: this._frames.size });
+            STATE.emit("timelineRenderCacheChanged", {
+                sequenceId: this._resolveSequenceId(),
+                count: bucket.frames.size
+            });
         }
-        if (window.TIMELINE_RENDERER && typeof window.TIMELINE_RENDERER.requestRedraw === "function") {
+        if (typeof window !== "undefined" && window.TIMELINE_RENDERER && typeof window.TIMELINE_RENDERER.requestRedraw === "function") {
             window.TIMELINE_RENDERER.requestRedraw();
         }
     }
@@ -700,13 +888,22 @@ export class RenderCacheManager {
 
         let renderedCount = 0;
         const chunkSize = options.chunkSize || 5;
+        const targetSequenceId = this._resolveSequenceId();
 
         for (let f = sF; f <= eF; f++) {
-            if (this._cancelRequested) {
+            if (this._cancelRequested || this._resolveSequenceId() !== targetSequenceId) {
+                this._cancelRequested = true;
                 break;
             }
 
             const frameData = await this.compositeFrame(f, this._canvas);
+            if (this._cancelRequested || this._resolveSequenceId() !== targetSequenceId) {
+                if (frameData && typeof frameData.close === "function") {
+                    try { frameData.close(); } catch (_) {}
+                }
+                this._cancelRequested = true;
+                break;
+            }
             this.setFrame(f, frameData);
             renderedCount++;
 

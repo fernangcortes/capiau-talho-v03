@@ -465,6 +465,8 @@ function _runGetVramCacheStats(args = {}) {
 
     const payload = {
         available: true,
+        activeSequenceId: typeof rcm.getActiveSequenceId === "function" ? rcm.getActiveSequenceId() : null,
+        bucketsCount: typeof rcm.getBucketCount === "function" ? rcm.getBucketCount() : 1,
         cachedFramesCount: frames && typeof frames.size === "number" ? frames.size : 0,
         snapshotsCount: snapshots && typeof snapshots.size === "number" ? snapshots.size : 0,
         currentToken: rcm._currentToken ?? null,
@@ -545,14 +547,18 @@ function _runListSequenceTabs(args = {}) {
         : null;
 
     const rawList = typeof seqMgr?.listSequences === "function" ? seqMgr.listSequences() : [];
-    const filtered = includeGhosts ? rawList : rawList.filter(seq => seq?.kind !== "ghost");
+    const filtered = includeGhosts ? rawList : rawList.filter(seq => seq?.kind !== "ghost" && seq?.kind !== "ai_clone");
 
     const sequences = filtered.map(seq => ({
         id: seq.id,
+        dbId: seq.dbId ?? null,
         name: seq.name,
         kind: seq.kind ?? "edit",
         isActive: seq.id === activeSequenceId,
+        isDirty: Boolean(seq.isDirty),
+        tabOrder: seq.tabOrder ?? 0,
         baseSequenceId: seq.baseSequenceId ?? null,
+        parentTimelineDbId: seq.parentTimelineDbId ?? null,
         clipsCount: Array.isArray(seq.cuts) ? seq.cuts.length : 0,
         tracksCount: Array.isArray(seq.tracks) ? seq.tracks.length : 0,
         fps: seq.fps ?? null,

@@ -655,16 +655,21 @@ async function _carregarTimelines() {
             _el.timelineSelect.disabled = true;
         } else {
             _el.timelineSelect.disabled = false;
-            // A listagem da API vem em id DESC (ProjectRepository.list_timelines):
-            // a primeira é a versão mais recente, então é ela a seleção padrão.
-            _estado.timelines.forEach((tl, idx) => {
+            // Prioriza a sequência da aba ativa (Task 25 / 2D) caso já salva no banco;
+            // senão seleciona a versão mais recente (id DESC).
+            const activeDbId = (TIMELINE_STATE && TIMELINE_STATE.dbId) ? Number(TIMELINE_STATE.dbId) : null;
+            const preferredTl = activeDbId
+                ? _estado.timelines.find(tl => Number(tl.id) === activeDbId)
+                : null;
+            const defaultId = preferredTl ? Number(preferredTl.id) : (Number(_estado.timelines[0].id) || null);
+            _estado.timelines.forEach((tl) => {
                 const opt = document.createElement("option");
                 opt.value = String(tl.id);
                 opt.textContent = `${tl.name || "(sem nome)"} · ${Number(tl.clip_count || 0)} clipes`;
-                if (idx === 0) opt.selected = true;
+                if (Number(tl.id) === defaultId) opt.selected = true;
                 _el.timelineSelect.appendChild(opt);
             });
-            _estado.timelineId = Number(_estado.timelines[0].id) || null;
+            _estado.timelineId = defaultId;
         }
     }
 

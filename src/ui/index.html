@@ -17,7 +17,7 @@
     <!-- FontAwesome para ícones premium -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Estilos Customizados -->
-    <link rel="stylesheet" href="styles.css?v=96">
+    <link rel="stylesheet" href="styles.css?v=97">
     <link rel="stylesheet" href="theme.css?v=5">
     <script src="js/themeBoot.js?v=2"></script>
 </head>
@@ -1250,6 +1250,19 @@
                 
                 <!-- Bottom Timeline & Storyboard sequence panel -->
                 <section class="timeline-panel glassmorphism" id="timeline-panel">
+                    <!-- Barra de Abas de Sequências (Task 25 / Estágio 2D — Múltiplas Timelines & Clones IA) -->
+                    <div class="sequence-tabs-bar" id="sequence-tabs-bar" role="tablist" aria-label="Sequências abertas">
+                        <div class="sequence-tabs-list" id="sequence-tabs-list"></div>
+                        <div class="sequence-tabs-actions">
+                            <button type="button" id="btn-seq-tab-new" class="btn-seq-tab-action" data-tooltip="Nova Sequência Vazia (Ctrl+Alt+N · Botão direito: opções)" aria-label="Nova Sequência Vazia">
+                                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="3" x2="8" y2="13"></line><line x1="3" y1="8" x2="13" y2="8"></line></svg>
+                            </button>
+                            <button type="button" id="btn-seq-tab-menu" class="btn-seq-tab-action" data-tooltip="Abrir / Duplicar / Clonar Sequências do Projeto" aria-label="Menu de Sequências">
+                                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 6 8 10.5 12.5 6"></polyline></svg>
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Zona 1: Cabeçalho Superior da Timeline (Gestão de Projeto, Arquivo, Exibição & Controles) -->
                     <div class="timeline-header-bar" id="timeline-header-bar">
                         <!-- Esquerda: Sequência & Configurações -->
@@ -4046,7 +4059,7 @@
     </div>
 
     <!-- Lógica da Aplicação -->
-    <script type="module" src="js/main.js?v=81"></script>
+    <script type="module" src="js/main.js?v=82"></script>
 </body>
 </html>
 

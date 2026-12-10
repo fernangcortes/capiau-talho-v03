@@ -85,6 +85,13 @@ export class PanelsManager {
             this.renderTimeline(cuts);
             this.syncTimelineVideoThumbnails(cuts);
         });
+        STATE.on("activeSequenceChanged", () => {
+            if (typeof this.renderTrackHeaders === "function") {
+                this.renderTrackHeaders();
+            }
+            this.renderTimeline(STATE.activeTimelineCuts);
+            this.syncTimelineVideoThumbnails(STATE.activeTimelineCuts);
+        });
         STATE.on("scissorsModeChanged", (active) => this.toggleScissorsUI(active));
         STATE.on("projectChanged", () => {
             this.allThemes = null;
@@ -2462,6 +2469,20 @@ export class PanelsManager {
 
     async saveActiveTimeline(anchorEl = null) {
         const target = anchorEl || getActiveElement("btn-save-timeline") || null;
+        if (window.sequenceTabsManager && typeof window.sequenceTabsManager.saveSequenceToDb === "function") {
+            const activeSeq = window.SEQUENCE_MANAGER?.getActiveSequence?.();
+            if (!activeSeq?.dbId && STATE.activeTimelineCuts.length === 0) {
+                if (typeof window.showToast === "function") {
+                    window.showToast("A timeline está vazia.", "warning", target);
+                } else {
+                    alert("A timeline está vazia.");
+                }
+                return;
+            }
+            const promptName = !activeSeq?.dbId;
+            await window.sequenceTabsManager.saveSequenceToDb(null, { promptName, forceNew: false, anchorEl: target });
+            return;
+        }
         if (STATE.activeTimelineCuts.length === 0) {
             if (typeof window.showToast === "function") {
                 window.showToast("A timeline está vazia.", "warning", target);
@@ -2540,6 +2561,11 @@ export class PanelsManager {
         }
 
         this.exportListEl.innerHTML = "";
+        const activeDbId = (TIMELINE_STATE && TIMELINE_STATE.dbId) ? Number(TIMELINE_STATE.dbId) : null;
+        const preferredIdx = activeDbId
+            ? this.exportTimelines.findIndex(t => Number(t.id) === activeDbId)
+            : -1;
+        const defaultCheckedIdx = preferredIdx >= 0 ? preferredIdx : 0;
         this.exportTimelines.forEach((tl, idx) => {
             const clipes = Number(tl.clip_count || 0);
             const data = (tl.created_at || "").slice(0, 16).replace("T", " ");
@@ -2555,7 +2581,7 @@ export class PanelsManager {
             radio.type = "radio";
             radio.name = "export-timeline-pick";
             radio.value = String(tl.id);
-            radio.checked = idx === 0;
+            radio.checked = idx === defaultCheckedIdx;
             radio.style.cssText = "accent-color: var(--accent); cursor: pointer;";
             radio.addEventListener("change", () => this.updateExportHint());
 
@@ -4100,11 +4126,15 @@ export class PanelsManager {
             const timelineId = parseInt(answer.trim(), 10);
             if (isNaN(timelineId)) return;
 
-            const detail = await CapIAuAPI.fetchTimelineDetail(timelineId);
-            this.applyTimelineDetailToScreen(detail);
+            if (window.sequenceTabsManager && typeof window.sequenceTabsManager.openSavedTimeline === "function") {
+                await window.sequenceTabsManager.openSavedTimeline(timelineId);
+            } else {
+                const detail = await CapIAuAPI.fetchTimelineDetail(timelineId);
+                this.applyTimelineDetailToScreen(detail);
+            }
 
             if (typeof window.showToast === "function") {
-                window.showToast(`Timeline ${timelineId} carregada com sucesso!`, "success", target);
+                window.showToast(`Timeline ${timelineId} aberta em aba com sucesso!`, "success", target);
             }
         } catch (e) {
             console.error("Erro ao carregar timeline:", e);
@@ -4136,9 +4166,20 @@ export class PanelsManager {
             STATE.activeTimelineCuts = TIMELINE_STATE.migrateCutsToAV(cuts);
         });
 
+        const newName = detail.name || `Timeline ${detail.id || ""}`;
+        const activeSeq = window.SEQUENCE_MANAGER?.getActiveSequence?.();
+        if (activeSeq) {
+            activeSeq.name = newName;
+            if (detail.id !== undefined && detail.id !== null) {
+                activeSeq.markSaved(detail.id, { silent: true });
+            }
+            if (window.sequenceTabsManager) {
+                window.sequenceTabsManager.renderTabs();
+            }
+        }
+
         const nameInput = getActiveElement("timeline-name-input");
         if (nameInput) {
-            const newName = detail.name || `Timeline ${detail.id || ""}`;
             nameInput.value = newName;
             const nameDisplay = getActiveElement("timeline-name-display");
             if (nameDisplay) {
@@ -4265,8 +4306,12 @@ export class PanelsManager {
             }
 
             if (this.importLoadAfter && this.importLoadAfter.checked && summary.timeline_id) {
-                const detail = await CapIAuAPI.fetchTimelineDetail(summary.timeline_id);
-                this.applyTimelineDetailToScreen(detail);
+                if (window.sequenceTabsManager && typeof window.sequenceTabsManager.openSavedTimeline === "function") {
+                    await window.sequenceTabsManager.openSavedTimeline(summary.timeline_id);
+                } else {
+                    const detail = await CapIAuAPI.fetchTimelineDetail(summary.timeline_id);
+                    this.applyTimelineDetailToScreen(detail);
+                }
             }
 
             if (!temFaltantes) this.closeImportModal();

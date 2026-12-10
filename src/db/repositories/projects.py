@@ -166,7 +166,14 @@ class ProjectRepository:
             "tracks": tracks if tracks else ProjectRepository.DEFAULT_TRACKS,
             "clips": cuts
         }
+        active_flag = int(bool(is_active))
+        open_flag = 1 if active_flag else int(bool(is_open))
         cursor = conn.cursor()
+        if active_flag:
+            cursor.execute(
+                "UPDATE timeline SET is_active = 0 WHERE project_id = ? AND is_active = 1",
+                (project_id,),
+            )
         cursor.execute("""
             INSERT INTO timeline (
                 project_id, name, description, sequence_json,
@@ -180,37 +187,67 @@ class ProjectRepository:
             json.dumps(payload),
             kind,
             parent_timeline_id,
-            int(bool(is_open)),
+            open_flag,
             int(tab_order),
-            int(bool(is_active)),
+            active_flag,
             ui_state_json,
         ))
         return cursor.lastrowid
 
     @staticmethod
-    def list_timelines(conn: sqlite3.Connection, project_id: int) -> List[Dict[str, Any]]:
-        """Retorna todas as timelines cadastradas em um projeto.
+    def list_timelines(
+        conn: sqlite3.Connection,
+        project_id: int,
+        *,
+        open_only: bool = False,
+        include_sequence: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Retorna timelines cadastradas em um projeto (todas ou apenas abas abertas).
 
         Inclui `clip_count` para o diálogo de exportação poder mostrar o que sai em
-        cada arquivo — sem isso o usuário não tem como saber, antes de abrir no NLE,
-        se escolheu a timeline certa (a de 18/08: exportou uma antiga achando que era
-        a da tela, e só descobriu ao ver a linha do tempo vazia no Kdenlive).
+        cada arquivo. Quando `open_only=True`, ordena por `tab_order ASC, id ASC`.
+        Quando `include_sequence=True`, inclui o dict `sequence` normalizado v2.
         """
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT id, name, description, kind, parent_timeline_id,
-                   is_open, tab_order, is_active, ui_state_json,
-                   created_at, updated_at, sequence_json
-            FROM timeline
-            WHERE project_id = ?
-            ORDER BY id DESC
-        """, (project_id,))
+        if open_only:
+            cursor.execute("""
+                SELECT id, project_id, name, description, kind, parent_timeline_id,
+                       is_open, tab_order, is_active, ui_state_json,
+                       created_at, updated_at, sequence_json
+                FROM timeline
+                WHERE project_id = ? AND is_open = 1
+                ORDER BY tab_order ASC, id ASC
+            """, (project_id,))
+        else:
+            cursor.execute("""
+                SELECT id, project_id, name, description, kind, parent_timeline_id,
+                       is_open, tab_order, is_active, ui_state_json,
+                       created_at, updated_at, sequence_json
+                FROM timeline
+                WHERE project_id = ?
+                ORDER BY id DESC
+            """, (project_id,))
 
         timelines = []
         for row in cursor.fetchall():
             item = dict(row)
             raw = item.pop("sequence_json", None)
             item["clip_count"] = ProjectRepository._count_clips(raw)
+            if include_sequence:
+                try:
+                    item["sequence"] = ProjectRepository.parse_sequence(raw) if raw else {
+                        "version": 2,
+                        "fps": 24.0,
+                        "tracks": ProjectRepository.DEFAULT_TRACKS,
+                        "clips": [],
+                    }
+                except Exception:
+                    item["sequence"] = {
+                        "version": 2,
+                        "fps": 24.0,
+                        "tracks": ProjectRepository.DEFAULT_TRACKS,
+                        "clips": [],
+                    }
             timelines.append(item)
         return timelines
 
@@ -368,14 +405,31 @@ class ProjectRepository:
             sets.append("parent_timeline_id = ?")
             params.append(parent_timeline_id)
         if is_open is not _UNSET:
+            open_bool = bool(is_open)
             sets.append("is_open = ?")
-            params.append(int(bool(is_open)))
+            params.append(int(open_bool))
+            if not open_bool and is_active is _UNSET:
+                sets.append("is_active = ?")
+                params.append(0)
         if tab_order is not _UNSET:
             sets.append("tab_order = ?")
             params.append(int(tab_order))
         if is_active is not _UNSET:
+            active_bool = bool(is_active)
+            if active_bool:
+                cursor.execute("SELECT project_id FROM timeline WHERE id = ?", (timeline_id,))
+                owner = cursor.fetchone()
+                if not owner:
+                    return False
+                cursor.execute(
+                    "UPDATE timeline SET is_active = 0 WHERE project_id = ? AND id != ? AND is_active = 1",
+                    (owner["project_id"], timeline_id),
+                )
+                if is_open is _UNSET:
+                    sets.append("is_open = ?")
+                    params.append(1)
             sets.append("is_active = ?")
-            params.append(int(bool(is_active)))
+            params.append(int(active_bool))
         if ui_state_json is not _UNSET:
             sets.append("ui_state_json = ?")
             params.append(ui_state_json)
@@ -388,6 +442,121 @@ class ProjectRepository:
         params.append(timeline_id)
         cursor.execute(f"UPDATE timeline SET {', '.join(sets)} WHERE id = ?", params)
         return cursor.rowcount > 0
+
+    @staticmethod
+    def duplicate_timeline(
+        conn: sqlite3.Connection,
+        timeline_id: int,
+        *,
+        name: Optional[str] = None,
+        kind: Optional[str] = None,
+        parent_timeline_id: Any = _UNSET,
+        is_open: bool = True,
+        tab_order: Optional[int] = None,
+        is_active: bool = True,
+    ) -> Optional[int]:
+        """Duplica uma timeline existente (sequência ou clone isolado) preservando sequence_json e ui_state_json."""
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT project_id, name, description, sequence_json, kind, parent_timeline_id,
+                   tab_order, ui_state_json
+            FROM timeline
+            WHERE id = ?
+        """, (timeline_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+
+        project_id = row["project_id"]
+        target_kind = kind if kind in ("sequence", "ai_clone") else (row["kind"] or "sequence")
+        if name and name.strip():
+            target_name = name.strip()
+        elif target_kind == "ai_clone":
+            target_name = f"{row['name']} (Clone)"
+        else:
+            target_name = f"{row['name']} (Cópia)"
+
+        if parent_timeline_id is _UNSET:
+            target_parent = timeline_id if target_kind == "ai_clone" else row["parent_timeline_id"]
+        else:
+            target_parent = parent_timeline_id
+
+        if tab_order is None:
+            max_row = cursor.execute(
+                "SELECT COALESCE(MAX(tab_order), -1) AS mx FROM timeline WHERE project_id = ? AND is_open = 1",
+                (project_id,),
+            ).fetchone()
+            target_order = int(max_row["mx"]) + 1 if max_row else 0
+        else:
+            target_order = int(tab_order)
+
+        active_flag = int(bool(is_active))
+        open_flag = 1 if active_flag else int(bool(is_open))
+        if active_flag:
+            cursor.execute(
+                "UPDATE timeline SET is_active = 0 WHERE project_id = ? AND is_active = 1",
+                (project_id,),
+            )
+
+        cursor.execute("""
+            INSERT INTO timeline (
+                project_id, name, description, sequence_json,
+                kind, parent_timeline_id, is_open, tab_order, is_active, ui_state_json, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (
+            project_id,
+            target_name,
+            row["description"] or "",
+            row["sequence_json"],
+            target_kind,
+            target_parent,
+            open_flag,
+            target_order,
+            active_flag,
+            row["ui_state_json"],
+        ))
+        return cursor.lastrowid
+
+    @staticmethod
+    def sync_open_tabs_state(
+        conn: sqlite3.Connection,
+        project_id: int,
+        open_timeline_ids: List[int],
+        active_timeline_id: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """Sincroniza atomicamente quais abas estão abertas, a ordem (`tab_order`) e qual está ativa no projeto."""
+        cursor = conn.cursor()
+        seen: List[int] = []
+        seen_set = set()
+        for raw_id in open_timeline_ids or []:
+            tid = int(raw_id)
+            if tid not in seen_set:
+                seen_set.add(tid)
+                seen.append(tid)
+
+        if active_timeline_id is not None:
+            active_int = int(active_timeline_id)
+            if active_int not in seen_set:
+                seen_set.add(active_int)
+                seen.append(active_int)
+        else:
+            active_int = seen[0] if seen else None
+
+        cursor.execute(
+            "UPDATE timeline SET is_open = 0, is_active = 0 WHERE project_id = ?",
+            (project_id,),
+        )
+        for idx, tid in enumerate(seen):
+            cursor.execute(
+                """
+                UPDATE timeline
+                SET is_open = 1, tab_order = ?, is_active = ?
+                WHERE id = ? AND project_id = ?
+                """,
+                (idx, 1 if (active_int is not None and tid == active_int) else 0, tid, project_id),
+            )
+        return ProjectRepository.list_timelines(conn, project_id, open_only=True)
 
     @staticmethod
     def delete_timeline(conn: sqlite3.Connection, timeline_id: int) -> bool:

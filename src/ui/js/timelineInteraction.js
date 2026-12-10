@@ -1,6 +1,6 @@
 // Controlador de Interatividade, Cliques e Atalhos da Timeline (CapIAu-Talho)
 import { STATE } from "./state.js";
-import { TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames, framesToSeconds, framesToTimecode, formatRulerTimecode, evaluateFadeCurve, FADE_CURVE_PRESETS, getClipSyncStatus, CLIP_COLOR_LABELS, resolveClipColorLabel } from "./timelineState.js";
+import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames, framesToSeconds, framesToTimecode, formatRulerTimecode, evaluateFadeCurve, FADE_CURVE_PRESETS, getClipSyncStatus, CLIP_COLOR_LABELS, resolveClipColorLabel } from "./timelineState.js";
 import { setTabVisibility } from "./tabsCustomization.js";
 
 function escapeHtml(str) {
@@ -13180,6 +13180,119 @@ export class CapiauTimelineInteraction {
                 window.player.programPlayer.activateTimecodeInput("timeline");
             }
             return;
+        }
+
+        // ── TASK 25 (ESTÁGIO 2D): MÚLTIPLAS ABAS DE SEQUÊNCIA & CLIPBOARD ENTRE ABAS ──
+        // Salvar Sequência Ativa (Ctrl+S)
+        if (KEYMAP_SERVICE.matches(e, "timeline.save_sequence")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (window.sequenceTabsManager && typeof window.sequenceTabsManager.saveSequenceToDb === "function") {
+                window.sequenceTabsManager.saveSequenceToDb(null, { promptName: false, forceNew: false });
+            } else if (window.panelsManager && typeof window.panelsManager.saveActiveTimeline === "function") {
+                window.panelsManager.saveActiveTimeline();
+            }
+            return;
+        }
+
+        // Nova Aba de Sequência (Ctrl+Alt+N)
+        if (KEYMAP_SERVICE.matches(e, "timeline.new_sequence")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (window.sequenceTabsManager && typeof window.sequenceTabsManager.createNewSequence === "function") {
+                window.sequenceTabsManager.createNewSequence({ activate: true, persist: true });
+            } else if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+                SEQUENCE_MANAGER.createSequence({ activate: true });
+            }
+            return;
+        }
+
+        // Fechar Aba de Sequência Ativa (Ctrl+Alt+W)
+        if (KEYMAP_SERVICE.matches(e, "timeline.close_sequence_tab")) {
+            e.preventDefault();
+            e.stopPropagation();
+            const activeId = SEQUENCE_MANAGER?.getActiveSequenceId?.();
+            if (activeId && window.sequenceTabsManager && typeof window.sequenceTabsManager.closeTab === "function") {
+                window.sequenceTabsManager.closeTab(activeId);
+            }
+            return;
+        }
+
+        // Aba de Sequência Anterior / Próxima (Ctrl+Alt+[ / ] ou Alt+PageUp / PageDown)
+        if (KEYMAP_SERVICE.matches(e, "timeline.prev_sequence_tab")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+                SEQUENCE_MANAGER.prevSequence();
+            }
+            return;
+        }
+        if (KEYMAP_SERVICE.matches(e, "timeline.next_sequence_tab")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+                SEQUENCE_MANAGER.nextSequence();
+            }
+            return;
+        }
+
+        // Copiar / Recortar / Colar Clipes entre Abas (Ctrl+C / Ctrl+X / Ctrl+V)
+        // Preserva seleção nativa de texto fora da timeline (ex.: chat, transcrição, logs).
+        const hasNativeTextSelection = () => {
+            try {
+                const win = (this.canvas && this.canvas.ownerDocument && this.canvas.ownerDocument.defaultView) || window;
+                const sel = win?.getSelection?.();
+                return Boolean(sel && String(sel.toString() || "").trim().length > 0);
+            } catch (_) {
+                return false;
+            }
+        };
+
+        if (KEYMAP_SERVICE.matches(e, "edit.copy_clips")) {
+            const hasClipSel = Boolean(TIMELINE_STATE.selectedClipId || (TIMELINE_STATE.selectedClipIds && TIMELINE_STATE.selectedClipIds.size > 0));
+            if (hasClipSel && !hasNativeTextSelection()) {
+                e.preventDefault();
+                e.stopPropagation();
+                const res = SEQUENCE_MANAGER.copyClips();
+                if (res && res.count > 0 && typeof window !== "undefined" && typeof window.showToast === "function") {
+                    window.showToast(`${res.count} clipe${res.count === 1 ? "" : "s"} copiado${res.count === 1 ? "" : "s"} (pronto para colar em qualquer aba).`, "info");
+                }
+                return;
+            }
+        }
+
+        if (KEYMAP_SERVICE.matches(e, "edit.cut_clips")) {
+            const hasClipSel = Boolean(TIMELINE_STATE.selectedClipId || (TIMELINE_STATE.selectedClipIds && TIMELINE_STATE.selectedClipIds.size > 0));
+            if (hasClipSel && !hasNativeTextSelection()) {
+                e.preventDefault();
+                e.stopPropagation();
+                const res = SEQUENCE_MANAGER.cutClips();
+                if (res && res.count > 0) {
+                    this.refreshClipInspector();
+                    if (this.renderer) this.renderer.requestRedraw();
+                    if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                        window.showToast(`${res.count} clipe${res.count === 1 ? "" : "s"} recortado${res.count === 1 ? "" : "s"}.`, "info");
+                    }
+                }
+                return;
+            }
+        }
+
+        if (KEYMAP_SERVICE.matches(e, "edit.paste_clips")) {
+            const hasClipboard = Boolean(SEQUENCE_MANAGER?.clipboard?.items?.length > 0);
+            if (hasClipboard && !hasNativeTextSelection()) {
+                e.preventDefault();
+                e.stopPropagation();
+                const pasted = SEQUENCE_MANAGER.pasteClips();
+                if (pasted && pasted.length > 0) {
+                    this.refreshClipInspector();
+                    if (this.renderer) this.renderer.requestRedraw();
+                    if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                        window.showToast(`${pasted.length} clipe${pasted.length === 1 ? "" : "s"} colado${pasted.length === 1 ? "" : "s"} na agulha.`, "success");
+                    }
+                }
+                return;
+            }
         }
 
         // Fechar popup de alternativas ou desmarcar seleções com a tecla 'Escape'

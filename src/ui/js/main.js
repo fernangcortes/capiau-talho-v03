@@ -15,6 +15,7 @@ import { TabPanels, tabFromButtonValue } from "./tabPanels.js";
 import { SettingsPanelManager } from "./settingsPanel.js";
 import { ThemeManager } from "./themeManager.js";
 import { initAutosave, triggerAutosave } from "./timelineAutosave.js";
+import { initSequenceTabs } from "./sequenceTabs.js";
 import { initExportVideoPanel } from "./exportVideo.js";
 import { LOG_MANAGER } from "./logManager.js";
 import { initTabsCustomization, setTabVisibility } from "./tabsCustomization.js";
@@ -1935,8 +1936,9 @@ window.addEventListener("DOMContentLoaded", () => {
     window.appearanceWindow = appearanceWindow;
     document.getElementById("btn-open-appearance")?.addEventListener("click", () => appearanceWindow.toggle());
     
-    // Inicializa o sistema de auto-salvamento local
+    // Inicializa o sistema de auto-salvamento local e a barra de abas de sequências (Task 25 / 2D)
     initAutosave();
+    const sequenceTabs = initSequenceTabs();
 
     // Painel de Exportação de Vídeo: auto-ligado ao #btn-export-video (js/exportVideo.js)
     initExportVideoPanel();
@@ -2271,6 +2273,9 @@ window.addEventListener("DOMContentLoaded", () => {
         });
         if (newName !== null && newName.trim() !== "") {
             const clean = newName.trim();
+            if (window.sequenceTabsManager && typeof window.sequenceTabsManager.renameSequence === "function") {
+                await window.sequenceTabsManager.renameSequence(null, clean);
+            }
             if (timelineNameInput) {
                 timelineNameInput.value = clean;
                 timelineNameInput.dispatchEvent(new Event("change"));
@@ -3204,6 +3209,9 @@ window.addEventListener("DOMContentLoaded", () => {
     // Carregar projetos iniciais e exibir Welcome Hub se nenhum projeto estiver ativo ou sob requisição
     projects.loadProjectsList().then(() => {
         console.log("Projetos iniciais carregados e configurados.");
+        if (STATE.currentProjectId && sequenceTabs && typeof sequenceTabs.hydrateProjectTabs === "function") {
+            sequenceTabs.hydrateProjectTabs(STATE.currentProjectId);
+        }
         const activeProj = localStorage.getItem("activeProjectId");
         const urlParams = new URLSearchParams(window.location.search);
         const forceWelcome = urlParams.get("welcome") === "1" || urlParams.get("hub") === "true";

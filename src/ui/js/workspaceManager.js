@@ -3248,14 +3248,18 @@ export class WorkspaceManager {
             else timelinePanel.classList.remove("collapsed");
         }
 
-        // 1. Altura do cabeçalho da timeline
+        // 1. Altura da barra de abas de sequências + cabeçalho da timeline
+        const seqTabsBar = timelinePanel.querySelector("#sequence-tabs-bar");
         const headerBar = timelinePanel.querySelector("#timeline-header-bar");
         const reopenHeader = timelinePanel.querySelector("#reopen-timeline-header");
         let headerH = 0;
+        if (seqTabsBar && seqTabsBar.style.display !== "none") {
+            headerH += seqTabsBar.getBoundingClientRect().height || seqTabsBar.offsetHeight || 26;
+        }
         if (headerBar && !headerBar.classList.contains("collapsed")) {
-            headerH = headerBar.getBoundingClientRect().height || headerBar.offsetHeight || 32;
+            headerH += headerBar.getBoundingClientRect().height || headerBar.offsetHeight || 32;
         } else if (reopenHeader && reopenHeader.style.display !== "none") {
-            headerH = reopenHeader.getBoundingClientRect().height || reopenHeader.offsetHeight || 4;
+            headerH += reopenHeader.getBoundingClientRect().height || reopenHeader.offsetHeight || 4;
         }
 
         // 2. Altura da régua (ruler)
