@@ -25,6 +25,10 @@ export class RenderCacheManager {
         this._tokenSeq = 0;
         this._isRendering = false;
         this._cancelRequested = false;
+        this._renderGen = 0;          // geração do render em curso; qualquer cancelamento incrementa
+        this._renderPromise = null;   // promise do loop mais recente (canvas compartilhado: nunca dois loops juntos)
+        this._renderTargetId = null;  // sequência alvo do render em curso
+        this._lastProjectId = (typeof STATE !== "undefined" && STATE) ? STATE.currentProjectId : null;
         this._renderProgress = null;
         this._listenersAttached = false;
         this._canvas = null; // Canvas offscreen reutilizável
@@ -103,12 +107,21 @@ export class RenderCacheManager {
     setActiveSequence(sequenceId) {
         const nextId = this._resolveSequenceId(sequenceId);
         if (this._isRendering && nextId !== this._activeSequenceId) {
-            this._cancelRequested = true;
-            this._isRendering = false;
+            this._abortRender();
         }
         this._activeSequenceId = nextId;
         this._getBucket(nextId);
         this._notifyChanged();
+    }
+
+    /**
+     * Cancela o render em curso. O loop antigo percebe a mudança de geração, descarta (close) o
+     * quadro em voo e sai sem tocar nas flags do render seguinte.
+     */
+    _abortRender() {
+        this._renderGen += 1;
+        this._cancelRequested = true;
+        this._isRendering = false;
     }
 
     _collectLiveBitmapsExcluding(excludedSequenceId = null) {
@@ -147,9 +160,8 @@ export class RenderCacheManager {
         const bucket = this._buckets.get(sid);
         if (!bucket) return;
 
-        if (this._isRendering && sid === this._activeSequenceId) {
-            this._cancelRequested = true;
-            this._isRendering = false;
+        if (this._isRendering && (sid === this._activeSequenceId || sid === this._renderTargetId)) {
+            this._abortRender();
         }
 
         const stillInUse = this._collectLiveBitmapsExcluding(sid);
@@ -191,7 +203,13 @@ export class RenderCacheManager {
                     this.disposeSequence(sid);
                 }
             });
-            STATE.on("projectChanged", () => {
+            STATE.on("projectChanged", (projectId) => {
+                // Várias telas emitem "projectChanged" sem id (cancelar conversão, apagar proxy/documento,
+                // import). Só uma troca real de projeto (id válido e diferente) invalida as abas todas.
+                if (projectId === undefined || projectId === null || Number.isNaN(Number(projectId))) return;
+                const pid = Number(projectId);
+                if (pid === this._lastProjectId) return;
+                this._lastProjectId = pid;
                 this.invalidateAll({ allSequences: true });
             });
         }
@@ -529,11 +547,14 @@ export class RenderCacheManager {
     }
 
     setFrame(frame, data) {
-        const existing = this._frames.get(frame);
-        if (existing && existing !== data && typeof existing.close === "function") {
-            try { existing.close(); } catch (_) {}
+        const bucket = this._getBucket();
+        const existing = bucket.frames.get(frame);
+        if (existing && existing !== data) {
+            // Retira do mapa antes de checar referências; só fecha se nenhum snapshot/aba ainda usa
+            bucket.frames.delete(frame);
+            this._closeUniqueBitmaps([existing], this._collectLiveBitmapsExcluding());
         }
-        this._frames.set(frame, data);
+        bucket.frames.set(frame, data);
         this._dirty = true;
     }
 
@@ -543,16 +564,18 @@ export class RenderCacheManager {
         const sF = Math.floor(s);
         const eF = Math.ceil(e);
         let removed = false;
+        const bucket = this._getBucket();
+        const dropped = [];
         for (let f = sF; f <= eF; f++) {
-            const item = this._frames.get(f);
+            const item = bucket.frames.get(f);
             if (item) {
-                if (typeof item.close === "function") {
-                    try { item.close(); } catch (_) {}
-                }
-                this._frames.delete(f);
+                dropped.push(item);
+                bucket.frames.delete(f);
                 removed = true;
             }
         }
+        // Só fecha o que nenhum snapshot (nem outra aba) ainda referencia; senão o undo devolveria bitmap fechado
+        if (dropped.length) this._closeUniqueBitmaps(dropped, this._collectLiveBitmapsExcluding());
         if (removed) {
             this._dirty = true;
             this._notifyChanged();
@@ -610,8 +633,7 @@ export class RenderCacheManager {
     }
 
     cancelRender() {
-        this._cancelRequested = true;
-        this._isRendering = false;
+        this._abortRender();
         if (typeof window.showToast === "function") {
             window.showToast("Renderização de cache cancelada.", "info");
         }
@@ -855,18 +877,53 @@ export class RenderCacheManager {
         if (this._isRendering) return { rendered: 0, cancelled: true };
         this._isRendering = true;
         this._cancelRequested = false;
+        // Cada execução tem a sua geração: qualquer cancelamento (troca de aba, dispose, cancelRender)
+        // incrementa _renderGen e o loop correspondente sai sem mexer no estado do render seguinte.
+        const myGen = ++this._renderGen;
+        const targetSequenceId = this._resolveSequenceId();
+        this._renderTargetId = targetSequenceId;
+        const previous = this._renderPromise;
 
+        const run = (async () => {
+            // O canvas offscreen é compartilhado: espera o loop anterior terminar de verdade
+            if (previous) {
+                try { await previous; } catch (_) {}
+            }
+            return this._renderRangeLoop(startFrame, endFrame, options, myGen, targetSequenceId);
+        })();
+        this._renderPromise = run;
+        try {
+            return await run;
+        } finally {
+            if (this._renderPromise === run) this._renderPromise = null;
+        }
+    }
+
+    async _renderRangeLoop(startFrame, endFrame, options, myGen, targetSequenceId) {
+        const isCurrent = () => myGen === this._renderGen;
         const sF = Math.max(0, Math.floor(startFrame));
         const eF = Math.max(sF, Math.ceil(endFrame));
         const total = Math.max(1, eF - sF + 1);
+
+        if (!isCurrent()) {
+            return { rendered: 0, startFrame: sF, endFrame: eF, cancelled: true };
+        }
+
+        // Histórico da sequência alvo (TIMELINE_HISTORY é proxy da aba ativa e pode mudar durante o loop)
+        let history = null;
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && typeof SEQUENCE_MANAGER.getSequence === "function") {
+            const seq = SEQUENCE_MANAGER.getSequence(targetSequenceId);
+            history = (seq && seq.history) || null;
+        }
+        if (!history && typeof TIMELINE_HISTORY !== "undefined") history = TIMELINE_HISTORY;
 
         // Registra o início no histórico de Undo/Redo para que a renderização possa ser desfeita e refeita
         let historyBegun = false;
         if (typeof registerRenderCacheProvider === "function") {
             registerRenderCacheProvider(this);
         }
-        if (typeof TIMELINE_HISTORY !== "undefined" && TIMELINE_HISTORY && typeof TIMELINE_HISTORY.begin === "function") {
-            TIMELINE_HISTORY.begin();
+        if (history && typeof history.begin === "function") {
+            history.begin();
             historyBegun = true;
         }
 
@@ -887,21 +944,22 @@ export class RenderCacheManager {
         }
 
         let renderedCount = 0;
+        let aborted = false;
         const chunkSize = options.chunkSize || 5;
-        const targetSequenceId = this._resolveSequenceId();
+        const shouldStop = () => !isCurrent() || this._cancelRequested || this._resolveSequenceId() !== targetSequenceId;
 
         for (let f = sF; f <= eF; f++) {
-            if (this._cancelRequested || this._resolveSequenceId() !== targetSequenceId) {
-                this._cancelRequested = true;
+            if (shouldStop()) {
+                aborted = true;
                 break;
             }
 
             const frameData = await this.compositeFrame(f, this._canvas);
-            if (this._cancelRequested || this._resolveSequenceId() !== targetSequenceId) {
+            if (shouldStop()) {
                 if (frameData && typeof frameData.close === "function") {
                     try { frameData.close(); } catch (_) {}
                 }
-                this._cancelRequested = true;
+                aborted = true;
                 break;
             }
             this.setFrame(f, frameData);
@@ -924,9 +982,14 @@ export class RenderCacheManager {
             }
         }
 
-        const wasCancelled = this._cancelRequested;
-        this._isRendering = false;
-        this._cancelRequested = false;
+        const wasCancelled = aborted || !isCurrent() || this._cancelRequested;
+        const stillOwner = isCurrent();
+        if (stillOwner) {
+            // Só o dono da geração atual mexe nas flags; um loop supersedido encerra sem tocar nelas
+            this._isRendering = false;
+            this._cancelRequested = false;
+            this._renderTargetId = null;
+        }
 
         if (renderedCount > 0 && !wasCancelled) {
             this._saveSnapshot();
@@ -934,13 +997,13 @@ export class RenderCacheManager {
 
         if (historyBegun) {
             if (renderedCount > 0 && !wasCancelled) {
-                TIMELINE_HISTORY.commit();
+                history.commit();
             } else {
-                TIMELINE_HISTORY.pending = null;
+                history.pending = null;
             }
         }
 
-        this._notifyChanged();
+        if (stillOwner) this._notifyChanged();
 
         if (!wasCancelled && typeof window.showToast === "function") {
             window.showToast(`Pré-renderização concluída! ${renderedCount} quadros em cache.`, "success");
