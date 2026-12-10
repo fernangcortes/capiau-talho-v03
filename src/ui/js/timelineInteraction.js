@@ -13059,12 +13059,17 @@ export class CapiauTimelineInteraction {
 
     onKeyDown(e) {
         // Ignora atalhos se o usuário estiver digitando em campos de formulário de texto
-        const activeEl = document.activeElement;
+        // Usa o documento do evento (janela popout tem document próprio) e checa também o próprio alvo.
+        const evDoc = e?.target?.ownerDocument || document;
+        const activeEl = evDoc.activeElement;
         const activeTag = activeEl?.tagName;
-        const isTextInput = (activeTag === "INPUT" && activeEl.type !== "range") ||
-                            activeTag === "TEXTAREA" ||
-                            activeTag === "SELECT" ||
-                            activeEl?.isContentEditable;
+        const isTextField = (el) => !!el && (
+            (el.tagName === "INPUT" && el.type !== "range") ||
+            el.tagName === "TEXTAREA" ||
+            el.tagName === "SELECT" ||
+            el.isContentEditable
+        );
+        const isTextInput = isTextField(activeEl) || isTextField(e?.target);
         if (isTextInput) {
             return;
         }
