@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api.server import app
+from tests.auth_helpers import auth_headers
 from src.config import CONFIG
 from src.db.connection import get_db
 from src.db.repositories.projects import ProjectRepository
@@ -25,7 +26,7 @@ def api_env(tmp_path, monkeypatch):
         proj_id = ProjectRepository.create(conn, "Projeto 2D Abas", "Teste rotas 2D")
         conn.commit()
 
-    client = TestClient(app)
+    client = TestClient(app, headers=auth_headers())
     yield client, proj_id, db_path
 
 
