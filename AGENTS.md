@@ -44,6 +44,7 @@ python scripts/status_worktrees.py
   - No **Antigravity**, use **apenas modelos Gemini 4** (`Carbon`, `Neon`, `Hydrogen`) — **nunca** gaste cota de modelos Claude lá.
   - Use **Claude (`Opus 5.5` / `Sonnet 5.5` / `Haiku 5.5`) exclusivamente no Claude Code**.
   - **Troca cruzada na revisão (`T4`):** diff feito no **Antigravity** → revisar no **Claude Code** (`cross-reviewer`) ou `dsh`; diff feito no **Claude Code** → revisar no **Antigravity** (`Gemini 4 Carbon High`) ou `dsh`; diff feito no **`dsh`** → revisar no **Antigravity** ou **Claude Code**.
+  - **Dispensa:** PR que só altera documentação (`docs/`, `site/`, arquivos `.md`) **não precisa de revisão cruzada**; basta `python scripts/verificar_docs.py` sem novos problemas.
 - Em docs: siga `.agents/skills/github-docs-and-wiki-standard/SKILL.md` (GFM pipe tables, SVGs em vez de Mermaid complexo, sem blocos `env` não declarados em `.env.example`).
 
 ## 5. Teste Integrado de Baixa Inferência, Relatório de Evidências & Freio Pré-Commit
