@@ -121,7 +121,7 @@
   * **`KyaniteLabs/Kinocut` (Apache-2.0):** 196 tools FFmpeg com preflight, falha fechada e **"Video Receipts"** com hashes de proveniência.
   * **`OpenReel Video` (MIT) & `FilmCraft` (MIT/Apache-2.0):** registro único de comandos tipados compartilhado entre **UI, CLI, JSON e MCP**, com undo de turno inteiro da IA e preservação de pitch na velocidade.
   * **`k2-fsa/sherpa-onnx` (out–nov/2026, Apache-2.0):** **`fa-models`** (forced alignment local em C++/WASM), **`VoxLock`** (isolamento da voz-alvo), confiança por segmento na diarização e scripts ONNX para **Parakeet Ultra/Redux**.
-  * **`jinqiu193/trace` (MIT, 05/11):** EmbeddingGemma 2 **int8 via ONNX** local indexando keyframes e segmentos de áudio com timestamp.
+  * **`jinqiu193/trace` (MIT, 05/11):** EmbeddingGemma 2 **int8 via ONNX** local indexando keyframes e segmentos de áudio com timestamp. *(11/12/2026: repositório não encontrado no Hugging Face nem na web; substituído por `onnx-community/embeddinggemma-2-ONNX` no bloco `5I` — ver [`PLANO_EMBEDDINGGEMMA2.md`](./PLANO_EMBEDDINGGEMMA2.md).)*
   * **`6v17/VideoSeek` (AGPL-3.0, 15/11):** remoção automática de **barras pretas estáticas** em vídeos verticais/letterbox antes de extrair embeddings.
   * **`FireRed-OpenStoryline` & `metiutek/editorvideo-ai` (MIT):** **Style Skills** reutilizáveis + separação de memória (`série × filme × skills`).
   * **`kajisho5/ffmpeg-skill` (v3.2.3, MIT):** fluxo `probe → editar → checar → verificar` e **smart cut frame-exato com reencode só nas bordas**.
