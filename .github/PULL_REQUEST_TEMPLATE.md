@@ -11,5 +11,5 @@
 - [ ] Testes automatizados integrados executados (`pytest` / `tests/render_regressao/` / `node tests/autoteste_*.mjs`)
 - [ ] `python scripts/verificar_docs.py` sem novos problemas
 - [ ] Guardrails NLE respeitados (`bitmap.close()`, `tpad=clone`, teste multipista em cascata quando aplicável)
-- [ ] Revisão cruzada entre harnesses realizada (Antigravity ↔ Claude Code / `dsh`)
+- [ ] Revisão cruzada entre harnesses realizada (Antigravity ↔ Claude Code / `dsh`) — dispensada em PR só de documentação (`docs/`, `site/`, `.md`)
 - [ ] **Relatório Conciso de Evidências entregue (vídeo/prints/métricas conforme o caso) e aprovado pelo usuário (via evidências ou teste manual no editor)**
