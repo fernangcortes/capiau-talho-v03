@@ -2,6 +2,11 @@
 
 > Cole tudo abaixo da linha num chat novo, com a pasta `C:\Users\FGC\dev\capiau\talho` aberta.
 > Sessão de origem: 07/10/2026. Objetivo da próxima: **tirar o máximo do que foi feito aqui**.
+> **Atualização 11/12/2026:** virou o bloco **`5H`** do Grande Plano. O teste tem mais de dois meses:
+> antes de implementar qualquer coisa, **pesquisar de novo** as soluções, testar de forma mais automática
+> (contra o gabarito) e com revisão humana, e **rever e discutir amplamente cada ideia** das seções 3–5 com o
+> Fernando. Nenhuma está decidida. A retomada será no HP com 64 GB de RAM e RTX A4000 (16 GB): incluir
+> modelos de visão locais e maiores nos testes (o teste de 10/2026 rodou sem GPU NVIDIA, só com API).
 
 ---
 
@@ -10,7 +15,7 @@ visão com tempo marcado) em planos-sequência do Making of Monstro. O resultado
 **tudo o que foi feito é para virar parte do Talho**: o formato do relatório, o detector de
 candidatos a plano-sequência e a análise por trechos. Confira no código antes de afirmar.
 
-## 1. O que existe (scripts, nada commitado ainda)
+## 1. O que existe (scripts na `main`, commit `3b59678`)
 
 | Arquivo | O que faz |
 |---|---|
