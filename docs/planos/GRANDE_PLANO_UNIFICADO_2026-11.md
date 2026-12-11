@@ -74,6 +74,7 @@
    * **Ainda abertos:** HD sem `bt709` e conversão RGBA sem `in_color_matrix=bt709`/`gbrp` (`4A`); compressor `knee=8` vs `"2,1 dB"` (`2B`); curva `"bezier"` não registrada (`decisão adiada`); `SRT/VTT` preso no JS morto (`4B`).
 3. **NLE / UI & Segurança (`SEC`):**
    * **Já resolvidos no Estágio 0A/0C/2C:** arraste das alças em modo manual (`player.js:6820-6823`), `#btn-seq-settings-program` (`main.js:3308`) e trava par-a-par de Crop `<= 90%` (`ae252e0`); sanitização XSS `SEC-03` em `timelineInteraction.js` e `chat.js` (`1c4848a`); `#adj-volume-slider` alinhado a `0–100%` (`1aa393e`, até o `2B` habilitar ganho via `audioCadeia.js`).
+   * **A investigar (anotado em 11/12/2026):** token local no Docker. `GET /api/auth/local-token` (`server.py:167`) só entrega o token a cliente loopback (`security.py:is_loopback_client`). Com a porta publicada pelo Docker (`127.0.0.1:8000:8000`), o container pode ver o IP da ponte (ex.: `172.17.0.1`) e responder `403`; aí a interface fica sem token e as rotas com `require_local_auth` (importar pasta, relink, configurações, chat, MCP) dariam `401` só no Docker. Testar subindo o compose e importando uma pasta; se confirmado, decidir entre aceitar a ponte do Docker ou ler o token de `data/.local_token`. A cobertura do token também é parcial (41 de ~200 rotas) — decidir o alcance.
    * **Resolvido na branch `feat/2b-audio-completo` (aguardando validação manual do usuário):** em **Tratamento (gera arquivo)** → preset **`Resgate estourado com IA (lento)`** (motor Local), erros HTTP (`400`/`404`) agora exibem o `detail` real do servidor em vez de `O servidor respondeu HTTP 400.`, adicionada rota `GET /api/audio/denoise/status` para aviso proativo não-bloqueante quando `sherpa-onnx`/modelo não estão instalados, e corrigido o alinhamento/quebra de `Nivelar fala (speechnorm)` / `Loudness alvo` (`-16 LUFS` / `teto -1,5 dBTP`).
 4. **Banco, Sync, Busca & Ambiente (`DATA` / `P0-P3`):**
    * **Já resolvidos no Estágio 0C/1B:** coluna `face.embedding` no `CREATE TABLE face` (`8cc01fa`); `--reload` fora do padrão nos scripts `.ps1`/Dockerfile/compose (`44077f0`); `sync.py` (30 tabelas, v2 de `sequence_json`, `proxy_photo_{id}.webp`, sem mutação `_imp_` e outbox Qdrant em `d4957d1`); `eval()` em `ffmpeg.py:62` e caminhos `F:/` hardcoded (`98656c7`).
@@ -473,3 +474,27 @@ Para evitar inspeções lentas e caras via HTML/DOM e permitir que você pule te
 > **Regra de ouro:** `src/ui/js/webmcp.js` (`3A-web`) roda sob `if ('modelContext' in navigator)` com degradação graciosa zero-erro e **nunca** auto-aprova um commit; apenas o usuário decide, diante do **Relatório Conciso de Evidências**, se aprova direto ou se executa o roteiro curto no editor.
 >
 > **Diretriz permanente de timeline de teste manual (`Making of Monstro`):** toda entrega que envolva recursos testáveis no editor (timeline, player, áudio, vídeo, cor, legendas, efeitos, IA/clones, exportação) deve criar uma timeline pronta de teste manual no projeto **`Making of Monstro` (`project_id = 2`)** usando arquivos reais do projeto e informar seu nome/ID no Relatório de Evidências.
+
+---
+
+### 6.5 Fase Final Obrigatória de Todo Bloco: Documentação Depois do Merge na `main` (acréscimo de 11/12/2026)
+
+Todo bloco (`2D`, `3B`, `4A`…) só é considerado **concluído** depois desta fase. Ela roda **depois** que a implementação foi aprovada pelo usuário e mergeada na `main`, numa sessão curta própria (`T3`, `D1`: `Haiku` / `Hydrogen` / `flash`; `T2` só se a página exigir reescrita grande), e é separada do registro no Plano Vivo (`site/`), que continua sob confirmação do usuário.
+
+1. **Levantar o que mudou:** `git log` / `git diff --stat` do merge do bloco; listar recursos, atalhos, rotas, configurações, variáveis de ambiente e mensagens de erro novos ou alterados.
+2. **Atualizar só onde for necessário**, conferindo cada afirmação no código:
+
+| Se o bloco mexeu em… | Atualizar |
+| :--- | :--- |
+| Recurso visível ao usuário | Página temática da `wiki/` (mapa abaixo), `USER_MANUAL.md` (seção do tema + "Novidades") e a tabela **Recursos e status** do `README.md` |
+| Atalhos (`keymapService.js`) | `node scripts/gerar_atalhos.mjs` (gera `docs/usuario/shortcuts.md` e afins) e conferir `wiki/14` |
+| Rotas HTTP | `python scripts/gerar_docs_api.py` (`docs/dev/api_endpoints.md` e `wiki/15`) |
+| Configurações do painel (`settings_registry.py`) | `python scripts/gerar_docs_configuracoes.py` (`docs/usuario/ai_settings_pro_guide.md`, seção 9) |
+| Variável de ambiente nova | `.env.example` (comentada) e `wiki/02` |
+| MCP / ferramentas (`src/tools/`) | `docs/dev/mcp_e_webmcp.md` e `wiki/22` |
+| Instalação, dependências, Docker | `wiki/02`, `wiki/16`, `requirements.txt` (comentários) e scripts `.ps1` |
+| Bug conhecido resolvido | Notas "resolvido em `<hash>`" em propostas/planos que o citavam como aberto |
+
+   **Mapa da wiki:** ingestão `04`; timeline `05`; visão `06`; transcrição `07`; busca `08`; rostos `09`; áudio `10`; cor `11`; títulos/legendas `12`; exportação `13`; atalhos `14`; arquitetura/API `15`; problemas `16`; roadmap `17`; glossário `18`; tutorial `19`; triagem `20`; Índice de Sequência `21`; agente/MCP `22`. Página nova → entra também em `wiki/Home.md` e `wiki/_Sidebar.md`.
+3. **Validar:** `python scripts/verificar_docs.py` com 0 problemas (links, env, modelos, caminhos e geradores; o mesmo roda no CI).
+4. **Entregar e publicar sob aprovação:** commit `docs(<bloco>): atualizar documentação pós-merge`; a wiki só vai ao ar com `python scripts/deploy_wiki.py` depois do "ok" do usuário (é repositório remoto).

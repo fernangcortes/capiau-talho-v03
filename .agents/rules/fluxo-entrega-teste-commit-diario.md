@@ -28,7 +28,14 @@ Siga este fluxo em toda implementação ou correção concluída neste repositó
    - Em seguida, **pergunte ao usuário**:
      > *"Deseja que eu registre esta entrega na ferramenta de acompanhamento didático (`site/plano.html` e `site/GUIA_DIDATICO_GRANDE_PLANO.md`)?"*
 
-3. **Registro sob confirmação e Blindagem de Tokens:**
+3. **Fase final obrigatória — documentação depois do merge na `main`:**
+   - Assim que a implementação aprovada estiver mergeada na `main`, abra uma sessão curta (`T3`, `D1`) para atualizar a documentação **onde for necessário**, conferindo cada afirmação no código: página temática da `wiki/`, tabela **Recursos e status** do `README.md`, `USER_MANUAL.md` (seção do tema + "Novidades"), `docs/usuario/`, `docs/dev/`, `.env.example` (variáveis novas) e notas de "resolvido em `<hash>`" em propostas que citavam o bug como aberto.
+   - Rode os geradores que se aplicarem: `node scripts/gerar_atalhos.mjs` (atalhos), `python scripts/gerar_docs_api.py` (rotas) e `python scripts/gerar_docs_configuracoes.py` (configurações do painel).
+   - Valide com `python scripts/verificar_docs.py` (0 problemas) e faça o commit `docs(<bloco>): atualizar documentação pós-merge`.
+   - A wiki só vai ao ar com `python scripts/deploy_wiki.py` depois do "ok" do usuário. Tabela completa do que atualizar e mapa da wiki: Seção 6.5 do `docs/planos/GRANDE_PLANO_UNIFICADO_2026-11.md`.
+   - O bloco só é considerado **concluído** depois desta fase.
+
+4. **Registro sob confirmação e Blindagem de Tokens:**
    - **Somente se o usuário responder positivamente**, atualize:
      1. `site/assets/js/plano.js` (e `site/plano.html` caso contadores/status no HTML estático precisem refletir a mudança);
      2. `site/GUIA_DIDATICO_GRANDE_PLANO.md`;
