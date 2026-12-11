@@ -110,7 +110,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
               (5C) Capítulos + scene_media ──► (5D) 5 Visualizações + Grafo
                                                             │
                                                             ▼
-              (5E) Gemma 2 int8 + ArcFace ──► (6A) talho-bench + Decisões ──► (6D) Banco Casa
+              (5E) ArcFace + VoxLock ──────► (6A) talho-bench + Decisões ──► (6D) Banco Casa
                                                                                     │
                                                                                     ▼
                                                                              (7B/7C/7D) DNA/GPU
@@ -453,9 +453,9 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** Cinco painéis visuais para enxergar o filme de helicóptero: **Swimlane** (linha do tempo de tudo), **Treemap** (proporção por categoria e confiança), **Mapa 2D CLIP** (agrupando planos visualmente parecidos), **Matriz Cena × Material** e **Storyline** (arco narrativo dos personagens).
 - ⚙️ **Debaixo do Capô:** Sub-onda 1 (Swimlane, Treemap, PCA+t-SNE sobre `/api/media/similar-batch` já existente em `media.py:503`); Sub-onda 2 (Matriz e Storyline após `scene_media` do `5C`). Inclui migração da tabela `relation` (`schema.py:363-373`) removendo `CHECK` restritivo para destravar o *Evidence/Knowledge Graph*.
 
-### 5E — Embeddings Int8, ArcFace Real & Separação de Falantes (`⏳ Quando priorizar`)
-- 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes, melhorar a busca de texto com `EmbeddingGemma 2 int8` e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
-- ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real, testar `jinqiu193/trace` (`EmbeddingGemma 2 int8 ONNX`) e corrigir a documentação enganosa anterior.
+### 5E — ArcFace Real & Separação de Falantes (`⏳ Quando priorizar`)
+- 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
+- ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real e corrigir a documentação enganosa anterior. *(Em 11/12/2026 o teste do EmbeddingGemma 2 saiu daqui e virou o `5I`.)*
 - 🔎 **Gancho no Índice (Onda V / `5E-idx`):** libera sub-visão **Pessoas no Corte & Tempo de Tela**, badge **`ROSTO SEM NOME`** e preset **`Planilha de Elenco e Direitos de Imagem (.csv)`**.
 
 ### 5F — Campos de Catálogo Personalizados, estilo CatDV (`⏳ Fase 0: pesquisa + perguntas`)
@@ -467,6 +467,11 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** **Metáfora:** Imprimir a ficha do acervo num formulário oficial que qualquer cinemateca ou arquivo sabe ler, sem precisar do Talho instalado. Entregar o acervo decupado a um cliente, ao CriaLab/UEG ou a uma instituição em planilha ou em PBCore, direto da aba Exportar (`4E`).
 - ⚙️ **Debaixo do Capô:** PBCore é o padrão de catalogação audiovisual criado pela TV pública dos EUA, em camadas: projeto → *Collection*; título, descrição, assuntos e direitos → *Asset*; dados técnicos do arquivo → *Instantiation*; temas e trechos → *Part*. É **formato de troca, não de armazenamento**: um mapeador de saída em `src/export/`, validado contra o XSD oficial, **sem tabelas `pbcore_*` no banco**. Mesmo mapeamento serve ao CSV.
 - ⚠️ **Fase 0 obrigatória:** conferir o XSD oficial e o que instituições brasileiras pedem (se ninguém pedir PBCore, o CSV vem primeiro), e perguntar para quem é a primeira entrega real — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §5.
+
+### 5I — Bancada e Motores de Embedding (`⏳ Fase 0: bancada`) *(novo em 11/12/2026)*
+- 🎬 **Na Sala de Corte:** **Metáfora:** Uma prova cega entre bibliotecários: todos recebem as mesmas perguntas sobre o acervo e só fica quem achar o trecho certo mais vezes. Na prática, buscar uma fala, um plano ou até um **som** ("aplausos", "chuva") com uma frase só, comparando o motor de busca atual com os novos lado a lado e votando no melhor resultado (modo **Comparar A/B**). O motor atual continua sendo o padrão até os testes provarem o contrário.
+- ⚙️ **Debaixo do Capô:** Fase 0 é uma bancada só-leitura (`scripts/embeddings_comparar.py`) que mede Recall@5/10, MRR@10, latência, vazão, RAM e VRAM, na CPU e na **A4000 (16 GB)**, com 64 GB de RAM. Candidatos: **EmbeddingGemma 2** (PyTorch e `onnx-community/embeddinggemma-2-ONNX` int8/q4, que substitui o `jinqiu193/trace`, não encontrado), **WeMM-Embedding-Omni-0.9B** (lê o vídeo junto com a trilha de som), **Jina v5 Omni Small** (só teste: licença não comercial), **Qwen3-VL-Embedding-2B** (sem áudio) e **Granite 97M R2** (só texto, mesma dimensão do MiniLM) contra o MiniLM + CLIP de hoje; o ranking **MTEB-BR** (português do Brasil) ajuda a pré-selecionar. Só depois de aprovado um motor vêm as coleções `__<motor>` ao lado das atuais, o seletor e o modo Comparar — a Fase 1 entra depois do `5A`, que mexe na mesma pasta `src/search/`.
+- ⚠️ **Decisões:** máquina respondida (64 GB + A4000); motor global × por projeto e indexação durante a análise × noturna ficaram para depois — ver [`PLANO_EMBEDDINGGEMMA2.md`](../docs/planos/PLANO_EMBEDDINGGEMMA2.md).
 
 ---
 
