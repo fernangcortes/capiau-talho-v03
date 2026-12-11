@@ -25,8 +25,10 @@ soundfile>=0.12.1
 pytest>=8.0.0
 syrupy>=4.6.0
 # Titulos no render (src/export/video_render/titulos.py): o mesmo CSS do preview
-# fotografado num navegador headless. Usa o Edge/Chrome ja instalado (nao precisa de
-# `playwright install`). Sem ele o render sai sem titulos, com aviso no preflight.
+# fotografado num navegador headless (src/navegador/lancador.py). Ordem em "auto": Edge,
+# Chrome, Chrome Headless Shell e, por ultimo, o Chromium do Playwright. Com Edge ou Chrome
+# instalados nao e preciso `playwright install`; sem nenhum navegador o render sai sem
+# titulos, com aviso no preflight. A imagem Docker instala o Chromium (Dockerfile).
 playwright>=1.45.0
 # Exportacao OTIO/XML/EDL. Sem wheel para cp314 (v0.18.1, verificado em 21/08/2026):
 # no Python 3.14 a exportacao roda no venv 3.12 de data/venv312 via subprocesso.

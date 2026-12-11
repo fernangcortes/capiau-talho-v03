@@ -1,4 +1,6 @@
-# Script para iniciar o CapIAu-Talho no Docker com hot-reload ativo
+# Script para iniciar o CapIAu-Talho no Docker.
+# O código em src/ é montado no container (docker-compose.yml), mas o servidor roda sem
+# --reload: depois de editar código Python, reinicie com `docker compose restart talho`.
 $ErrorActionPreference = "Stop"
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

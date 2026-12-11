@@ -389,6 +389,8 @@ Três restrições do código, conferidas em 18/10/2026:
   Um cliente que só fale stdio usa uma ponte fina para a API do backend.
 - **Token e CORS antes.** Hoje a API não tem autenticação e aceita qualquer origem
   (`src/api/server.py:66-72`). Abrir uma porta para agentes exige token local e CORS restrito.
+  > **Resolvido (17/11/2026):** CORS restrito à origem local em `44077f0` e token local `Bearer`
+  > em `4678990` (`src/api/security.py`); o `/mcp` exige o token.
 - **Canal para o navegador.** O backend não guarda a timeline viva nem fala com a interface por
   conta própria. Para uma fantasma escrita por um agente externo aparecer na tela, é preciso um
   canal (SSE ou WebSocket) ou a interface consultar o banco.

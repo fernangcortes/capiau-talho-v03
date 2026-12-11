@@ -51,7 +51,7 @@ O caminho completo, do material bruto ao arquivo final:
 | 3. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | 4. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
 | 5. Buscar | Busca por significado e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
-| 6. Montar | Arraste para a timeline, use 3 e 4 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
+| 6. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
 | 7. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
 | 8. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
 | 9. Salvar | Dê nome à sequência e clique em **Salvar** | [8.2](#82-salvamento-permanente-e-exportação) |
@@ -360,12 +360,12 @@ As miniaturas mantêm a proporção real (16:9, 9:16 ou 1:1) sem cortes. O menu 
 - **Todas as pistas:** `Shift` + roda sobre a área dos clipes ou a régua, ou `Numpad +` e `Numpad -`.
 - Também é possível arrastar a borda inferior do cabeçalho de uma pista.
 
-### 5.17 Montagem de 3 e 4 pontos e canais de destino
+### 5.17 Montagem de 3 pontos e canais de destino
 
 Leve trechos do Source Player (marcados com In/Out) direto para a agulha da timeline:
 
 - **Insert (`,`):** divide os clipes sob a agulha e insere o trecho, empurrando os seguintes nas pistas com Sync Lock. A agulha avança até o fim do trecho inserido, pronta para o próximo.
-- **Overwrite (`.`):** substitui o trecho da timeline, a partir da agulha, pela duração do In–Out do Source, sem alterar a duração total.
+- **Overwrite (`.`):** substitui o trecho da timeline, a partir da agulha, pela duração do In–Out do Source, sem alterar a duração total. A agulha também avança até o fim do trecho.
 - **Canais de destino (`Ctrl+Alt+A`):** alterna entre `AV` (vídeo e áudio vinculados), `V` (só vídeo, ideal para B-rolls) e `A` (só áudio, ideal para narração e depoimentos em off; fotos são protegidas no modo áudio). Há também um botão no Source Player.
 - **Desfazer e refazer** (`Ctrl+Z`, `Ctrl+Y`) restauram os clipes e a posição exata da agulha.
 
@@ -1180,7 +1180,7 @@ Em resumo:
 - **Atalho no Windows:** dê duplo clique em `criar-atalho.bat` para criar o ícone **CapIAu** na Área de Trabalho (depois, botão direito › **Fixar na barra de tarefas**). Ao abrir o atalho, ele usa o servidor já ativo, ou sobe o Docker, ou inicia o servidor local, e abre o navegador em `http://localhost:8000`.
 - **Servidor que não fecha com o terminal (Windows):** `python scripts/launch_detached.py` inicia o servidor desvinculado do terminal; ele continua rodando mesmo que a janela seja fechada.
 
-> **Atenção:** nesta versão o servidor não exige login e aceita conexões de qualquer origem na porta 8000. Use apenas em uma máquina ou rede de confiança e não exponha a porta à internet. Um plano de autenticação e restrição de rede está previsto, mas ainda não foi implementado.
+> **Atenção:** o Talho foi feito para um usuário, na própria máquina. O servidor só aceita a origem local (`127.0.0.1` ou `localhost`), o Docker publica a porta apenas em `127.0.0.1`, e as ações mais sensíveis (importar pastas do disco, relink, configurações e chaves, chat, MCP) pedem um token local que a interface obtém sozinha. Não há contas nem login: não exponha o Talho à internet nem a redes compartilhadas. Se aparecer "Autenticação local obrigatória ou token inválido", recarregue a página; veja a [Solução de Problemas](https://github.com/fernangcortes/capiau-talho-v03/wiki/16.-Solucao-de-Problemas-e-FAQ).
 
 ---
 

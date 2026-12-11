@@ -20,6 +20,12 @@ Abaixo estão as diretrizes fundamentais de segurança e economia recomendadas p
 - **Rotação de Credenciais:** É uma boa prática rotacionar suas chaves de API a cada 6 meses ou imediatamente caso suspeite de vazamento de logs.
 - **A Chave do Auphonic Tem Casa Própria (*secret*):** A chave da nuvem de áudio não vive no `.env`: ela pode ser cadastrada em **Configurações > Modelos & Chaves** (chave `api.auphonic_key`, tipo *secret*) ou na variável `AUPHONIC_API_KEY` do `.env`; o valor do painel tem prioridade. Sendo *secret*, aparece sempre mascarada no painel e o valor real nunca volta ao cliente.
 
+### 🔒 Rede e Acesso Local (desde 17/11/2026)
+- **Só a sua máquina.** O servidor aceita apenas a origem local (`http://127.0.0.1:<porta>` e `http://localhost:<porta>`) e o `docker-compose.yml` publica a porta como `127.0.0.1:8000:8000`. Não troque o bind para `0.0.0.0` nem exponha a porta na rede.
+- **Token local.** As rotas mais sensíveis (importar pastas do disco, relink, configurações e chaves, download de modelos, backup, chat e MCP) exigem `Authorization: Bearer <token>`. O token é gerado a cada execução e gravado em `data/.local_token` (ou fixado em `CAPIAU_LOCAL_TOKEN`); a interface o obtém sozinha. Para clientes MCP externos, veja a wiki [Agente IA, MCP e WebMCP](https://github.com/fernangcortes/capiau-talho-v03/wiki/22.-Agente-IA-MCP-e-WebMCP).
+- **Sem contas.** Não há login nem usuários: qualquer programa rodando na sua máquina consegue usar a interface. O Talho é para uso individual em máquina confiável.
+- **Uploads limitados.** Tamanhos máximos de upload e de ZIP importado, e proteção contra caminhos com `..` e zip-bomb, ajustáveis pelas variáveis `CAPIAU_MAX_*` do [`.env.example`](../../.env.example).
+
 ---
 
 ## 2. Estratégias de Economia e Custo-Benefício
