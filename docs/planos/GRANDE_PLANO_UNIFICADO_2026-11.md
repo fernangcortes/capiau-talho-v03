@@ -268,6 +268,10 @@
    * Composições animadas WAAPI (sem GSAP), detecção de batidas numpy + rampa `rate`, comparação Program DOM × Export (`B` Nível 2), Window Management API + FLIP + teclado/a11y (`HANDOFF_JANELAS_DRAG_DOCK` F6).
 4. **Estágio 6D — Execução Pós-`E1.T9` (quando tiver Banco de Casa + APIs):**
    * Conciliar banco local vs casa (`E1.T9`), concluir triagem ~506 vídeos + `E1.T10`, calibrar PANNs e `visao_calibrar`, testes pagos `DINO-X`/`Jev`, gravar no banco principal os trechos do `5H` (só depois da Fase 0 dele) e preencher `06_gabaritos_avaliacao.md`.
+   * **Antes da rodada dos ~506 vídeos** ([`REVISAO_CATEGORIAS.md`](./REVISAO_CATEGORIAS.md) §14):
+     1. Revisar à mão os 20 clipes do piloto em `data/cache/triagem_rodada/2026-10-07_1450_jev.html` e exportar o JSON; ele decide se "verificador do Jev contradiz" vira a regra da fila de revisão (no piloto, os 3 clipes que mudaram de categoria entre rodadas estavam entre os 5 contraditos).
+     2. Trocar `api.typesafe_key` nas Configurações pela chave que funciona (a salva dava HTTP 401; só a do `.env` respondia).
+     3. Conferir a versão do Jev em `system1_decisao.modelo_resposta`: pelo TypeSafe ele usa sempre `jev-latest` (era `jev-1.13.0` em 10/2026); versão nova pede recalibrar.
 
 ---
 
