@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="100%" height="100%" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <title>Cadeia de áudio do CapIAu-Talho</title>
+  <defs>
+    <linearGradient id="fundo10" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d0d12"/>
+      <stop offset="1" stop-color="#14141f"/>
+    </linearGradient>
+    <marker id="seta10" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="876" height="596" rx="16" fill="url(#fundo10)" stroke="#27273a" stroke-width="1.5"/>
+
+  <text x="30" y="34" font-size="18" font-weight="700" fill="#e2e8f0">Cadeia de áudio do CapIAu-Talho</text>
+  <text x="30" y="54" font-size="12" fill="#94a3b8">O original da câmera nunca é alterado. O clipe guarda só a referência ao que foi tratado.</text>
+
+  <!-- Linha de entrada: origem, diagnostico e decisao -->
+  <rect x="30" y="72" width="200" height="52" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="130" y="93" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Mídia de origem</text>
+  <text x="130" y="111" text-anchor="middle" font-size="10" fill="#94a3b8">original, nunca alterado</text>
+
+  <rect x="270" y="72" width="250" height="52" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="395" y="93" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Diagnóstico de Áudio</text>
+  <text x="395" y="111" text-anchor="middle" font-size="10" fill="#94a3b8">EBU R128, clipping, ruído, LRA, estéreo</text>
+
+  <rect x="560" y="72" width="290" height="52" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="705" y="93" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Preset ou ajuste manual</text>
+  <text x="705" y="111" text-anchor="middle" font-size="10" fill="#94a3b8">o diagnóstico sugere, você decide</text>
+
+  <line x1="230" y1="98" x2="269" y2="98" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="520" y1="98" x2="559" y2="98" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+
+  <!-- Caminho 1: ao vivo (navegador) -->
+  <text x="30" y="160" font-size="12" font-weight="700" fill="#06b6d4">AO VIVO: navegador, em tempo real, sem gerar arquivo</text>
+
+  <rect x="30" y="168" width="96" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="78" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Clipe</text>
+  <text x="78" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">áudio do trecho</text>
+
+  <rect x="140" y="168" width="96" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="188" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">HPF</text>
+  <text x="188" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">corte 80 Hz</text>
+
+  <rect x="250" y="168" width="110" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="305" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Equalizador</text>
+  <text x="305" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">3 bandas, ±12 dB</text>
+
+  <rect x="374" y="168" width="96" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="422" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Portão</text>
+  <text x="422" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">-45 dB padrão</text>
+
+  <rect x="484" y="168" width="110" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="539" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Compressor</text>
+  <text x="539" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">2:1, -18 dB</text>
+
+  <rect x="608" y="168" width="80" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="648" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Ganho</text>
+  <text x="648" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">±12 dB</text>
+
+  <rect x="702" y="168" width="148" height="60" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="776" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Medidor</text>
+  <text x="776" y="209" text-anchor="middle" font-size="10" fill="#94a3b8">VU e pico, -60 a 0 dBFS</text>
+
+  <line x1="126" y1="198" x2="139" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="236" y1="198" x2="249" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="360" y1="198" x2="373" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="470" y1="198" x2="483" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="594" y1="198" x2="607" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="688" y1="198" x2="701" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+
+  <text x="30" y="246" font-size="10" fill="#94a3b8">Portão e compressor entram na cadeia só quando a dinâmica está ligada.</text>
+
+  <!-- Caminho 2: renderizado (WAV derivado) -->
+  <text x="30" y="272" font-size="12" font-weight="700" fill="#10b981">RENDERIZADO: WAV derivado em data/audio_tratado/, pela fila de render</text>
+
+  <rect x="30" y="282" width="130" height="62" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#10b981" stroke-width="1.5"/>
+  <text x="95" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Clipping</text>
+  <text x="95" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">adeclip + adeclick</text>
+
+  <rect x="174" y="282" width="130" height="62" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#10b981" stroke-width="1.5"/>
+  <text x="239" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Ruído clássico</text>
+  <text x="239" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">afftdn (FFmpeg)</text>
+
+  <rect x="318" y="282" width="150" height="62" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="393" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Ruído por IA</text>
+  <text x="393" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">DPDFNet 48 kHz, worker</text>
+
+  <rect x="482" y="282" width="130" height="62" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#10b981" stroke-width="1.5"/>
+  <text x="547" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Loudness</text>
+  <text x="547" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">loudnorm, 2 passes</text>
+
+  <rect x="626" y="282" width="100" height="62" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#10b981" stroke-width="1.5"/>
+  <text x="676" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Teto</text>
+  <text x="676" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">alimiter</text>
+
+  <rect x="740" y="282" width="110" height="62" rx="10" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-width="1.5"/>
+  <text x="795" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">WAV</text>
+  <text x="795" y="324" text-anchor="middle" font-size="10" fill="#94a3b8">48 kHz, 24 bits</text>
+
+  <line x1="160" y1="313" x2="173" y2="313" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="304" y1="313" x2="317" y2="313" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="468" y1="313" x2="481" y2="313" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="612" y1="313" x2="625" y2="313" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="726" y1="313" x2="739" y2="313" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+
+  <text x="30" y="362" font-size="10" fill="#94a3b8">Ordem fixa: reparo, ruído, nivelamento, loudness e teto. Presets com IA vão para o worker de áudio.</text>
+
+  <!-- Caminho 3: nuvem (opcional) -->
+  <text x="30" y="386" font-size="12" font-weight="700" fill="#f59e0b">NUVEM (opcional): Auphonic, cota mensal de 2 h por padrão. O trecho sai da máquina.</text>
+
+  <rect x="30" y="396" width="170" height="58" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="115" y="418" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Corte do trecho</text>
+  <text x="115" y="436" text-anchor="middle" font-size="10" fill="#94a3b8">WAV da janela do clipe</text>
+
+  <rect x="214" y="396" width="150" height="58" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="289" y="418" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Envio</text>
+  <text x="289" y="436" text-anchor="middle" font-size="10" fill="#94a3b8">consulta a cada 10 s</text>
+
+  <rect x="378" y="396" width="150" height="58" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="453" y="418" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Retorno</text>
+  <text x="453" y="436" text-anchor="middle" font-size="10" fill="#94a3b8">áudio tratado</text>
+
+  <rect x="542" y="396" width="150" height="58" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="617" y="418" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Cache local</text>
+  <text x="617" y="436" text-anchor="middle" font-size="10" fill="#94a3b8">data/audio_tratado/</text>
+
+  <rect x="706" y="396" width="144" height="58" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="778" y="418" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Cota local</text>
+  <text x="778" y="436" text-anchor="middle" font-size="10" fill="#94a3b8">registro mensal em JSON</text>
+
+  <line x1="200" y1="425" x2="213" y2="425" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="364" y1="425" x2="377" y2="425" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="528" y1="425" x2="541" y2="425" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+  <line x1="692" y1="425" x2="705" y2="425" stroke="#64748b" stroke-width="1.5" marker-end="url(#seta10)"/>
+
+  <!-- Automacao e saida -->
+  <text x="30" y="486" font-size="12" font-weight="700" fill="#e2e8f0">AUTOMAÇÃO E SAÍDA</text>
+
+  <rect x="30" y="496" width="200" height="56" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="130" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Volume (keyframes)</text>
+  <text x="130" y="536" text-anchor="middle" font-size="10" fill="#94a3b8">ganho de 0 a 1, linear ou hold</text>
+
+  <rect x="244" y="496" width="200" height="56" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="344" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Abaixar sob a voz</text>
+  <text x="344" y="536" text-anchor="middle" font-size="10" fill="#94a3b8">-12 dB, ataque 0,15 s</text>
+
+  <rect x="458" y="496" width="190" height="56" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="553" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Nivelar falas</text>
+  <text x="553" y="536" text-anchor="middle" font-size="10" fill="#94a3b8">RMS em 200 ms, não é LUFS</text>
+
+  <rect x="662" y="496" width="188" height="56" rx="10" fill="#ffffff" fill-opacity="0.03" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="756" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">Exportação</text>
+  <text x="756" y="536" text-anchor="middle" font-size="10" fill="#94a3b8">relatório .txt de efeitos</text>
+
+  <!-- Legenda -->
+  <rect x="30" y="572" width="12" height="12" rx="3" fill="none" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="48" y="582" font-size="11" fill="#94a3b8">entrada e automação</text>
+  <rect x="230" y="572" width="12" height="12" rx="3" fill="none" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="248" y="582" font-size="11" fill="#94a3b8">IA local (worker)</text>
+  <rect x="430" y="572" width="12" height="12" rx="3" fill="none" stroke="#10b981" stroke-width="1.5"/>
+  <text x="448" y="582" font-size="11" fill="#94a3b8">arquivo derivado</text>
+  <rect x="630" y="572" width="12" height="12" rx="3" fill="none" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="648" y="582" font-size="11" fill="#94a3b8">nuvem (opcional)</text>
+</svg>
