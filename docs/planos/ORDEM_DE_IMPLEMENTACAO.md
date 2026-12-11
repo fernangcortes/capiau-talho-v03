@@ -94,7 +94,7 @@ contas na nuvem, de hardware ou de teste com mouse real ficaram como "não verif
 | `docs/agentes/PROMPT_PROXIMO_CHAT_CATEGORIAS_AUDIO.md` | 10 | 2 | 3 | 4 | 1 | 0 | Camadas de áudio 1 e 2 feitas; o resto depende do banco de casa. |
 | `docs/planos/PLANO_EMBEDDINGGEMMA2.md` | 32 | 1 | 0 | 27 | 4 | 0 | Nada implementado; a bancada de teste não precisa dos arquivos do usuário. |
 | `docs/propostas/PROPOSTA_BUSCA_OBJETOS.md` | 33 | 0 | 2 | 30 | 0 | 1 | Nada implementado; a categoria `obra` virou `cena` e os filtros do plano não acham nada. |
-| `docs/planos/PLANO_NUVEM.md` | 64 | 1 | 1 | 53 | 8 | 1 | Só NUV.1 feito; o resto depende de decisões e contas. |
+| `docs/planos/PLANO_NUVEM.md` | 64 | 1 | 1 | 53 | 8 | 1 | Só NUV.1 feito; o resto depende de decisões e contas. Rascunho: repesquisar e perguntar antes (§8 do plano). |
 | `docs/Pesquisas/PESQUISA_VIDEO_AUDIO_MCP.md` | 13 | 0 | 2 | 2 | 5 | 4 | Superada pela decisão de um MCP próprio do Talho, com Claude Code. |
 | `docs/dev/AUPHONIC_AUDIO_RESTORATION_GUIDE.md` | 18 | 3 | 8 | 0 | 3 | 4 | A trilha Auphonic do código está à frente do guia. |
 | `docs/usuario/costs_and_security.md` | 11 | 4 | 0 | 1 | 5 | 1 | Defasado (cita ChromaDB e modelos antigos); o resto é cuidado de conta do usuário. |
@@ -383,7 +383,7 @@ projeto real, com a lista do que falta filmar.
 | Item | Gatilho para começar |
 | :--- | :--- |
 | Farm de ilhas (E4.D2, E4.D3) | Duas ou mais máquinas, Qdrant como servidor, volumes portáteis, token |
-| Nuvem completa: banco remoto (NUV.45 → NUV.46 ou NUV.47), trava de projeto (NUV.48), proxies na nuvem (NUV.11, NUV.12, NUV.33 a NUV.36, NUV.42, NUV.62, NUV.63), Qdrant Cloud (NUV.23, NUV.26 a NUV.29) | Decisão D-08 e contas criadas (NUV.59, NUV.60) |
+| Nuvem completa: banco remoto (NUV.45 → NUV.46 ou NUV.47), trava de projeto (NUV.48), proxies na nuvem (NUV.11, NUV.12, NUV.33 a NUV.36, NUV.42, NUV.62, NUV.63), Qdrant Cloud (NUV.23, NUV.26 a NUV.29) | Nova pesquisa e rodada de perguntas (§8 do `PLANO_NUVEM.md`), decisão D-08 e contas criadas (NUV.59, NUV.60) |
 | Sincronização com o outro computador: roteiro e créditos (R14.5) | A segunda máquina entregar o material (D-08) |
 | Capability Manager completo (E3.E2 a E3.E6), bancada de VLMs locais | Máquina com GPU NVIDIA (T2, 16 GB) |
 | Sincronia multicâmera (RM.37) | Projeto com várias câmeras |

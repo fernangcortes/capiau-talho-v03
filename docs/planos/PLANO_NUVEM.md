@@ -1,5 +1,15 @@
 # Plano: CapIAu-Talho na nuvem (multi-máquina)
 
+> **⚠️ Status (11/12/2026): rascunho de referência, sem decisões tomadas.** Este documento é um
+> ponto de partida e **não** é uma especificação pronta para implementar. Na hora da
+> implementação (Estágio 7A do [Grande Plano](./GRANDE_PLANO_UNIFICADO_2026-11.md)), o agente deve:
+> **(1)** refazer a pesquisa de serviços, preços e limites; **(2)** reauditar o código, porque o
+> diagnóstico abaixo é de 06/10/2026 e o Estágio 1B já corrigiu parte dele; **(3)** fazer ao
+> usuário as perguntas da [seção 8](#8-antes-de-implementar-repesquisar-e-perguntar) antes de
+> escolher qualquer serviço; e **(4)** só então reescrever este plano. As "escolhas" e
+> "recomendações" abaixo, inclusive as marcadas como decisão no CSV de itens (`NUV.17`, `NUV.19`,
+> `NUV.21`), são hipóteses de trabalho e podem ser revistas.
+
 > Diagnóstico de 06/10/2026 e plano de migração. Objetivo: abrir o Talho em qualquer
 > computador com `git pull` + um `.env` de poucas linhas, sem copiar `data/` à mão, e
 > rodar "análises de teste" sem bagunçar o acervo de verdade.
@@ -247,9 +257,36 @@ O custo real continua nas chamadas de IA. A Fase 6 (cache) também ajuda nisso.
 3. Fase 4 → metadados na nuvem: fim do "copiar o `capiau.db`".
 4. Fases 5 e 6 → ambiente de um comando e testes sem bagunça.
 
-## 8. O que preciso de você para começar
+## 8. Antes de implementar: repesquisar e perguntar
 
-- Criar as contas: **Qdrant Cloud** (cluster free) e **Cloudflare R2** (bucket + token S3). Turso/Neon só na Fase 4.
-- Colocar as credenciais como segredos do repositório no GitHub (para o keep-alive) e no `.env` de cada máquina.
-  **Nunca** enviá-las no chat nem em commit.
-- Confirmar se o uso é "uma máquina por vez" (o caso mais simples) ou se pode haver duas abertas no mesmo projeto.
+**Nenhuma decisão foi tomada.** Antes de qualquer linha de código da nuvem:
+
+**Repesquisar**
+- [ ] Preços, limites e políticas atuais (inatividade, suspensão, deleção) de Qdrant Cloud, R2/B2,
+      Turso, Neon e das alternativas que tiverem surgido. Usar as páginas oficiais, não resumos.
+- [ ] Maturidade atual da réplica embarcada do Turso (escrita offline, threads) e opções novas de
+      SQLite sincronizado.
+- [ ] Reauditar o código: o que o Estágio 1B já resolveu (`user_version`, backup consistente,
+      `sync.py`) e o que mudou em `s3_service.py`, `semantic.py` e `config.py`.
+
+**Perguntar ao usuário** (uma rodada de perguntas antes de propor o plano final)
+1. Multi-máquina (D-08 / `NUV.61`): uma máquina por vez ou duas abertas no mesmo projeto?
+2. Quais máquinas e sistemas (Windows, Mac, Linux)? O HD externo passa de uma para a outra ou
+   cada máquina tem sua cópia?
+3. O app precisa funcionar offline (set, viagem)? Por quanto tempo?
+4. Privacidade: pode subir proxies, transcrições e rostos (dado biométrico) do filme para a nuvem de
+   terceiros? Há contrato, NDA ou LGPD que limite isso?
+5. Qual o teto de gasto mensal com infraestrutura?
+6. Tamanho atual e previsto do acervo: horas, GB de proxies, número de vetores?
+7. Velocidade de upload da internet nas máquinas?
+8. Haverá outras pessoas com acesso (equipe, assistente, cliente)?
+9. Os originais precisam de backup em nuvem ou ficam só nos HDs?
+10. É aceitável usar free tier que suspende ou apaga dados após inatividade?
+11. Onde guardar as chaves (gerenciador de senhas, keyring do sistema, serviço de segredos)?
+12. Como isolar "análises de teste": rodada marcada no mesmo banco, banco descartável ou outra forma?
+13. A troca do modelo de embedding (`PLANO_EMBEDDINGGEMMA2.md`) vem antes ou depois da migração
+    dos vetores?
+
+**Depois das respostas:** reescrever as seções 3 a 7, atualizar os itens `NUV.*` no
+`ORDEM_DE_IMPLEMENTACAO_itens.csv` e só então criar contas e credenciais (nunca enviá-las no chat
+nem em commit).
