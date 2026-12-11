@@ -138,6 +138,16 @@
             delivered: "Entregue na main (merge 4d0f65e): audioCadeia.js + VU Meter estéreo retrátil #program-audio-meter; render offline WebAudio com null-test 0.0; borracha NLE (Ctrl +, ajuste fino, Shift trava eixo, Alt contínuo, pílula na camada superior) + papel Voz/Música/SFX + Auto-Ducking por botão direito e nivelador RMS; trava CATEGORIAS_SEM_FALA; e Recuperação de Áudio com IA Local offline (DPDFNet 48 kHz via sherpa-onnx) em Tratamento (gera arquivo) com sliders de Força (6–18 dB / Remover limite), Mistura Original ↔ IA (0–100%), Loudness alvo (-24..-12 LUFS + atalhos -23 TV / -16 Web / -14 YT), Teto (-3..-0,5 dBTP), botão liga/desliga Explicações persistido no navegador, rota GET /api/audio/denoise/status e propagação de detail HTTP 400. Validado no app real com timeline de teste no Making of Monstro.",
             changed: "FFmpeg 8 exigiu soma em árvore balanceada (_somar_balanceado) e -/filter_complex; o bug inicial em 'Resgate estourado com IA' (HTTP 400 genérico + alinhamento de Loudness) foi corrigido junto com a instalação/validação do DPDFNet 48 kHz local e dos sliders explicados com toggle ligar/desligar. Por pedido expresso após testes manuais extensivos, o 2B foi marcado sem revisão cruzada T4, mergeado na main e teve a worktree wt-2b-audio encerrada; 2B-idx segue para o Trem 3.",
         },
+        {
+            id: "TRI",
+            title: "Áudio por camadas, Rodada de Triagem com relatório e Verificador do Jev (preparação do 6D)",
+            status: "done",
+            statusLabel: "✅ Concluído na main · rodada grande fica no 6D",
+            commits: "e12e23e · f86c6e4 · e1f8135 · ebf7df9 · a14214b · d97d4c4 · 306832a · 0c37baa",
+            planned: "Retomar a reorganização das análises: reconhecer material de áudio e tirá-lo da visão (camada 1), classificar o tipo de som localmente (camada 2), montar a rodada só de triagem com custo mostrado antes e calibrar a triagem com revisão humana.",
+            delivered: "Coluna video.natureza (sem imagem ou imagem parada = áudio, fora da visão); classificador local PANNs Cnn10 de 25 MB (trilha, depoimento, locução, efeito, ambiente, room tone) e só fala vai ao ASR; scripts/triagem_rodada.py (piloto espalhado pela duração, teto de gasto, gasto real pela OpenRouter); relatório HTML de revisão com vídeo, falas clicáveis, votos da Laya e do Jev e revisão exportável em JSON; triagem com probabilidade por categoria; nomes corrigidos pela grafia do cadastro; e scripts/jev_verificar.py com o Jev como verificador da categoria (confirma / contradiz / insuficiente), TypeSafe como padrão e OpenRouter como opção. Pilotos de 20 clipes a US$ 0,02 cada.",
+            changed: "A confiança declarada pela triagem não separou casos difíceis, nem com a distribuição; o melhor sinal foi o verificador do Jev, que contradisse 5 clipes, entre eles os 3 que mudaram de categoria entre as duas rodadas. A chave do TypeSafe salva nas Configurações é recusada (só a do .env funciona). A rodada dos ~506 vídeos, a revisão do piloto e a calibração do áudio com exemplos reais ficaram como pré-requisitos no 6D.",
+        },
     ];
 
     const STAGES = [
@@ -1008,7 +1018,7 @@
             whyOrder: "Exige o banco real de casa disponível e as ferramentas de decisão/face/sync já maduras antes de rodar lotes pagos ou conciliar 506 vídeos.",
             whatBreaks: "Misturar o banco local de testes com o banco de casa sem usar o fluxo decidido no comparador ponte-banco-local-casa.html causaria conflito de IDs.",
             metaphor: "Trazer todo o arquivo histórico do estúdio (~506 fitas) para o novo sistema catalogado e testar contra a régua real.",
-            practical: "Conciliação segura entre máquina local e banco de casa, triagem final dos ~506 vídeos, calibragem real de classificadores de áudio/visão e preenchimento dos gabaritos humanos.",
+            practical: "Conciliação segura entre máquina local e banco de casa, triagem final dos ~506 vídeos, calibragem real de classificadores de áudio/visão e preenchimento dos gabaritos humanos. As ferramentas já estão prontas (triagem_rodada.py, triagem_relatorio.py, jev_verificar.py, audio_calibrar.py); antes da rodada grande: revisar os 20 clipes do piloto, trocar a chave do TypeSafe nas Configurações e conferir a versão do Jev.",
             importance: "Valida o sistema em escala de longa-metragem documental real.",
             diagram: [
                 { t: "Banco Casa (E1.T9)", s: "~506 vídeos reais", c: "amber" },
@@ -1023,8 +1033,8 @@
                     "{{verify_no_id_collisions_before_merge(local_db, home_db)::Checa hashes de mídia e sequence_json v2 antes de consolidar o acervo de ~506 vídeos.}}",
                 ],
             },
-            files: ["src/api/sync.py", "docs/agentes/proximos_chats/06_gabaritos_avaliacao.md"],
-            journey: "Depende da disponibilidade do banco de casa e definição de orçamento de APIs pagas (DINO-X / Jev).",
+            files: ["src/api/sync.py", "docs/agentes/proximos_chats/06_gabaritos_avaliacao.md", "scripts/triagem_rodada.py", "scripts/jev_verificar.py", "docs/planos/REVISAO_CATEGORIAS.md"],
+            journey: "Depende da disponibilidade do banco de casa e definição de orçamento de APIs pagas (DINO-X / Jev). Em 10/2026 os pilotos de 20 clipes custaram US$ 0,02 cada e o verificador do Jev apontou os 3 clipes instáveis entre rodadas; a revisão humana do piloto decide se ele vira a regra da fila de revisão.",
         },
         {
             id: "7A", stage: 7, track: "a1", status: "plan", statusLabel: "⏳ Sob demanda",

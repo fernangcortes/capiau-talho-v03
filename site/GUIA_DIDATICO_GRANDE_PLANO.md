@@ -487,6 +487,8 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 ### 6D — Execução Pós-`E1.T9`: Banco de Casa & Calibração Real (`⏳ Bloqueado por Banco de Casa / APIs`)
 - 🎬 **Na Sala de Corte:** Trazer para dentro da versão nova todo o banco histórico de casa (~506 vídeos), conciliar sem perder anotações e calibrar detectores com material real de produção.
 - ⚙️ **Debaixo do Capô:** Reconciliar banco local × banco de casa (escolhendo via `ponte-banco-local-casa.html`), concluir triagem (~506 vídeos + `E1.T10`), calibrar PANNs/`visao_calibrar`, testes pagos `DINO-X`/`Jev`, integrar scripts `08_plano_sequencia` ao banco e preencher `06_gabaritos_avaliacao.md`.
+- ✅ **Já pronto (10/2026):** material de áudio sai da visão e ganha tipo de som local (PANNs); a rodada só de triagem tem piloto, teto de gasto e um relatório HTML para revisar com o vídeo na tela; o Jev confere a categoria da triagem (confirma / contradiz / insuficiente). Pilotos de 20 clipes custaram US$ 0,02 cada, e o verificador apontou justamente os clipes que mudaram de categoria entre rodadas.
+- 📋 **Antes da rodada grande:** revisar os 20 clipes do piloto (`2026-10-07_1450_jev.html`), trocar a chave do TypeSafe nas Configurações e conferir a versão do Jev. Detalhes em [`REVISAO_CATEGORIAS.md`](../docs/planos/REVISAO_CATEGORIAS.md) §14.
 
 ---
 
