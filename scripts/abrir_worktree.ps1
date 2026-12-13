@@ -54,27 +54,38 @@ if ([string]::IsNullOrWhiteSpace($WorktreePath)) {
         $WorktreePath = $cwd
     } else {
         $all = Get-GitWorktrees -RepoRoot $MainRoot
-        $extras = @($all | Where-Object { $_.Path.TrimEnd("\") -ine $MainRoot.TrimEnd("\") })
+        # Worktrees de trabalho primeiro; as de sessoes do Claude (.claude\worktrees) vao para o fim.
+        $extras = @($all | Where-Object { $_.Path.TrimEnd("\") -ine $MainRoot.TrimEnd("\") } |
+            Sort-Object @{ Expression = { $_.Path -like "*\.claude\worktrees\*" } }, Path)
         if ($extras.Count -eq 1) {
             $WorktreePath = $extras[0].Path
         } elseif ($extras.Count -gt 1) {
-            Write-Host "`n=== CapIAu-Talho: Escolha a Worktree para abrir ===" -ForegroundColor Cyan
-            for ($i = 0; $i -lt $all.Count; $i++) {
-                $tag = if ($all[$i].Path.TrimEnd("\") -ieq $MainRoot.TrimEnd("\")) { " [main]" } else { "" }
-                Write-Host ("  [{0}] {1}{2} -> {3}" -f ($i + 1), $all[$i].Branch, $tag, $all[$i].Path) -ForegroundColor White
+            Write-Host "`n=== CapIAu-Talho: escolha a worktree para abrir ===`n" -ForegroundColor Cyan
+            for ($i = 0; $i -lt $extras.Count; $i++) {
+                $w = $extras[$i]
+                $frente = (& git -C $w.Path rev-list --count "main..HEAD" 2>$null)
+                $sujos = @(& git -C $w.Path status --porcelain 2>$null).Count
+                $info = @()
+                if ([int]$frente -gt 0) { $info += "$frente commit(s) a frente da main" } else { $info += "sem commits proprios" }
+                if ($sujos -gt 0) { $info += "$sujos alteracao(oes) sem commit" }
+                if ($w.Path -like "*\.claude\worktrees\*") { $info += "sessao do Claude" }
+                $cor = if ([int]$frente -gt 0 -or $sujos -gt 0) { "White" } else { "DarkGray" }
+                Write-Host ("  [{0}] {1}" -f ($i + 1), $w.Branch) -ForegroundColor $cor -NoNewline
+                Write-Host ("  ({0})" -f ($info -join ", ")) -ForegroundColor DarkGray
             }
-            $sel = Read-Host "`nDigite o numero (Enter = 2)"
-            $idx = 1
-            if (-not [string]::IsNullOrWhiteSpace($sel)) {
-                $parsed = 0
-                if ([int]::TryParse($sel, [ref]$parsed) -and $parsed -ge 1 -and $parsed -le $all.Count) {
-                    $idx = $parsed - 1
-                }
-            }
-            if ($idx -ge $all.Count) { $idx = 0 }
-            $WorktreePath = $all[$idx].Path
-            if ($WorktreePath.TrimEnd("\") -ieq $MainRoot.TrimEnd("\") -and -not $PSBoundParameters.ContainsKey("Port")) {
-                $Port = 8000
+            Write-Host ("  [0] main (repositorio principal, porta 8000)") -ForegroundColor DarkGray
+            $sel = Read-Host "`nDigite o numero e Enter (Enter vazio = 1)"
+            $parsed = 1
+            if (-not [string]::IsNullOrWhiteSpace($sel) -and -not [int]::TryParse($sel, [ref]$parsed)) { $parsed = -1 }
+            if ($parsed -eq 0) {
+                $WorktreePath = $MainRoot
+                if (-not $PSBoundParameters.ContainsKey("Port")) { $Port = 8000 }
+            } elseif ($parsed -ge 1 -and $parsed -le $extras.Count) {
+                $WorktreePath = $extras[$parsed - 1].Path
+            } else {
+                Write-Host "Numero invalido." -ForegroundColor Red
+                Start-Sleep -Seconds 2
+                exit 1
             }
         } else {
             $WorktreePath = $MainRoot
@@ -92,11 +103,37 @@ if (-not (Test-Path (Join-Path $WorktreePath "src\api\server.py"))) {
 $BranchName = (& git -C $WorktreePath branch --show-current 2>$null)
 if ([string]::IsNullOrWhiteSpace($BranchName)) { $BranchName = Split-Path -Leaf $WorktreePath }
 
-# 2. Se a porta escolhida ja estiver respondendo, apenas abre no navegador
-if (Test-CapiauPort -TargetPort $Port -TimeoutMs 800) {
-    Write-Host "CapIAu ja esta rodando em http://127.0.0.1:$Port - abrindo navegador..." -ForegroundColor Green
-    Start-Process "http://127.0.0.1:$Port"
+# 2. Servidores CapIAu ja abertos: o uvicorn recebe --app-dir <pasta>, entao a linha de
+#    comando diz de qual worktree cada um e. Mesma worktree = so abre o navegador.
+function Get-CapiauServidores {
+    $procs = Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match "uvicorn" -and $_.CommandLine -match "src\.api\.server:app" }
+    foreach ($p in $procs) {
+        $porta = if ($p.CommandLine -match "--port\s+(\d+)") { [int]$Matches[1] } else { 8000 }
+        $pasta = if ($p.CommandLine -match "--app-dir\s+`"?([^`"]+?)`"?(\s+--|$)") { $Matches[1].TrimEnd("\") } else { "" }
+        [PSCustomObject]@{ Porta = $porta; Pasta = $pasta }
+    }
+}
+
+$servidores = @(Get-CapiauServidores)
+$jaAberto = $servidores | Where-Object { $_.Pasta -and ($_.Pasta -ieq $WorktreePath.TrimEnd("\")) } | Select-Object -First 1
+if ($jaAberto -and (Test-CapiauPort -TargetPort $jaAberto.Porta -TimeoutMs 800)) {
+    Write-Host "$BranchName ja esta rodando em http://127.0.0.1:$($jaAberto.Porta) - abrindo navegador..." -ForegroundColor Green
+    Start-Process "http://127.0.0.1:$($jaAberto.Porta)"
     exit 0
+}
+
+# Porta ocupada por outra coisa: procura a proxima livre
+while (Test-CapiauPort -TargetPort $Port -TimeoutMs 400) { $Port++ }
+
+# Banco/Qdrant sao compartilhados: dois CapIAu abertos ao mesmo tempo disputam o lock do Qdrant
+$outrasPortas = @($servidores | ForEach-Object { $_.Porta })
+if (Test-CapiauPort -TargetPort 8000 -TimeoutMs 400) { $outrasPortas += 8000 }
+$outrasPortas = @($outrasPortas | Sort-Object -Unique)
+if ($outrasPortas.Count -gt 0) {
+    Write-Host "`nATENCAO: ja ha outro CapIAu aberto (porta $($outrasPortas -join ', '))." -ForegroundColor Yellow
+    Write-Host "Os dois usam o mesmo Qdrant: as buscas podem dar erro 500. Feche o outro se for testar busca." -ForegroundColor Yellow
+    Start-Sleep -Seconds 4
 }
 
 # 3. Aponta banco, midias e cache para o repositorio principal (talho\data)
@@ -127,7 +164,7 @@ Set-Location '$WorktreePath'
 `$env:CAPIAU_QDRANT_DB = '$QdrantPath'
 Write-Host 'CapIAu-Talho | Branch: $BranchName | Porta: $Port' -ForegroundColor Cyan
 Write-Host 'Dados compartilhados: $MainRoot\data' -ForegroundColor DarkGray
-& '$PythonExe' -m uvicorn src.api.server:app --host 127.0.0.1 --port $Port$ReloadFlag
+& '$PythonExe' -m uvicorn src.api.server:app --app-dir '$WorktreePath' --host 127.0.0.1 --port $Port$ReloadFlag
 "@
 
 $EncodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($LaunchScript))

@@ -17,7 +17,9 @@ if (-not (Test-Path $LauncherScript)) {
     throw "Launcher nao encontrado em: $LauncherScript"
 }
 
-$argParts = @("-ExecutionPolicy", "Bypass", "-File", "`"$LauncherScript`"", "-Port", "$Port")
+$argParts = @("-ExecutionPolicy", "Bypass", "-File", "`"$LauncherScript`"")
+# Sem -Port explicito o lancador decide sozinho (8002 para worktrees, 8000 para a main).
+if ($PSBoundParameters.ContainsKey("Port")) { $argParts += @("-Port", "$Port") }
 if (-not [string]::IsNullOrWhiteSpace($WorktreePath)) {
     $resolvedWt = (Resolve-Path $WorktreePath).Path
     $argParts += @("-WorktreePath", "`"$resolvedWt`"")
