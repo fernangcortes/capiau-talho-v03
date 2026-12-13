@@ -21,6 +21,19 @@ export function normalizeAudioTrackRole(role) {
  * @param {number} fps - Taxa de quadros.
  * @returns {number} Segundos (float).
  */
+/** Clipe que não carrega áudio próprio: foto, fundo de cor, camada de ajuste ou texto. */
+export function isSyntheticGeneratorClip(clip) {
+    if (!clip) return false;
+    const id = String(clip.id || "");
+    return clip.type === "photo" ||
+        clip.kind === "color_matte" || clip.kind === "adjustment" ||
+        clip.type === "color_matte" || clip.type === "adjustment" ||
+        clip.type === "text" || clip.kind === "text" ||
+        Boolean(clip.color) ||
+        id.startsWith("cut_matte_") || id.startsWith("matte_") ||
+        id.startsWith("cut_adj_") || id.startsWith("adj_");
+}
+
 export function framesToSeconds(frames, fps = 24) {
     return frames / fps;
 }
@@ -4385,15 +4398,7 @@ export class CapiauTimelineState {
             };
             cuts.push(newClip);
 
-            const isSyntheticGenerator = clipData.type === "photo" ||
-                clipData.kind === "color_matte" || clipData.kind === "adjustment" ||
-                clipData.type === "color_matte" || clipData.type === "adjustment" ||
-                clipData.type === "text" || clipData.kind === "text" ||
-                Boolean(clipData.color) ||
-                String(clipData.id || "").startsWith("cut_matte_") ||
-                String(clipData.id || "").startsWith("matte_") ||
-                String(clipData.id || "").startsWith("cut_adj_") ||
-                String(clipData.id || "").startsWith("adj_");
+            const isSyntheticGenerator = isSyntheticGeneratorClip(clipData);
 
             if (audioTrackId && !isSyntheticGenerator) {
                 cuts.push({
@@ -6733,8 +6738,11 @@ export class CapiauTimelineState {
 
         const result = [...cuts];
         cuts.forEach((cut, idx) => {
-            // Fotos (stills) não têm áudio: nunca ganham par A/V
-            if (this.trackKindOf(cut.track) !== "video" || cut.link_id || cut.type === "photo") return;
+            // Fotos e geradores sintéticos (fundo de cor, ajuste, texto) não têm áudio.
+            // `link_id: null` explícito = clipe desvinculado de propósito (ex.: colado sem o par);
+            // timelines antigas sem áudio não têm a chave, e só essas são migradas.
+            if (this.trackKindOf(cut.track) !== "video" || cut.link_id || cut.link_id === null) return;
+            if (isSyntheticGeneratorClip(cut)) return;
             const audioTrackId = this.pairedAudioTrackId(cut.track);
             if (!audioTrackId) return;
             const linkId = `link_migr_${idx}_${Date.now()}`;
