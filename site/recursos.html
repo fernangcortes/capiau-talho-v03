@@ -364,6 +364,7 @@
                             <li data-reveal><strong>Precisão:</strong> zoom até 80 px por frame, snapping magnético, Sync Lock e cadeado por pista.</li>
                             <li data-reveal><strong>Áudio levado a sério:</strong> formas de onda reais, com picos mínimo e máximo a cada 10 ms, e crossfade de potência constante.</li>
                             <li data-reveal><strong>E mais:</strong> velocidade e reverso, freeze frame, subclipes, Replace Edit, Match Frame, marcadores com <kbd>M</kbd> e o <a class="inline-link" href="#indice-sequencia">Índice de Sequência</a> para revisar tudo em tabela.</li>
+                            <li data-reveal><strong>Várias sequências em abas:</strong> corte longo, versão curta e um <a class="inline-link" href="#sequencias-em-abas">clone isolado (IA)</a> para experimentar sem risco, no mesmo projeto.</li>
                         </ul>
                         <div class="cluster rc-where" data-reveal>
                             <span class="chip chip--emerald"><span class="chip__dot"></span>Local, no navegador (Canvas 2D)</span>
@@ -527,6 +528,83 @@
                                 </div>
                             </div>
                             <figcaption class="rc-cap">Ilustração do painel Índice de Sequência: os filtros isolam alertas técnicos e um clique em qualquer linha move a agulha direto para o corte.</figcaption>
+                        </figure>
+                    </div>
+                </div>
+
+                <!-- ─── Destaque: Sequências em abas e clone isolado (IA) ─── -->
+                <div class="rc-idx-spot" id="sequencias-em-abas" aria-labelledby="abas-titulo">
+                    <div class="split split--reverse rc-split rc-idx-grid">
+                        <div class="rc-idx-spot__copy">
+                            <p class="eyebrow" data-reveal>Sequências em abas · várias timelines no mesmo projeto</p>
+                            <h3 class="rc-idx-spot__title" id="abas-titulo" data-reveal>O corte longo, o curto e o rascunho, cada um na sua aba</h3>
+                            <p class="rc-idx-spot__lead" data-reveal>Cada aba é uma timeline inteira e separada: pistas, clipes, transições, desfazer, cache de render e rascunho próprios. Mexer numa aba não muda nada nas outras, e ao reabrir o projeto as abas voltam na mesma ordem.</p>
+                            <ul class="rc-points" role="list" data-reveal-stagger="70">
+                                <li data-reveal><strong>Abrir, trocar e fechar no teclado:</strong> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd> cria, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>[</kbd> e <kbd>]</kbd> trocam, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> fecha. Duplo clique no nome renomeia ali mesmo.</li>
+                                <li data-reveal><strong>Copiar e colar entre abas:</strong> <kbd>Ctrl</kbd>+<kbd>C</kbd> numa sequência e <kbd>Ctrl</kbd>+<kbd>V</kbd> em outra colam na agulha, com transições refeitas, pistas sem colisão e conversão de quadros por segundo (24 → 30). Tudo vira um único passo de desfazer.</li>
+                                <li data-reveal><strong>Clone isolado (IA):</strong> uma cópia ligada à original, com selo <strong>IA</strong> na aba. Teste outra ordem, uma versão mais curta ou outro ritmo no clone; se gostar, traga os trechos para a original; se não, feche. A original nunca é tocada.</li>
+                                <li data-reveal><strong>Onde a IA vai trabalhar:</strong> no Estágio 3B, a IA do editor e os agentes MCP passam a editar <em>só em clones</em>. Você compara com a sua sequência e aceita por trecho. Quem decide continua sendo você.</li>
+                                <li data-reveal><strong>Barra retrátil:</strong> precisa de espaço? A seta <strong>⌃</strong> ou um duplo clique no vazio recolhe as abas numa linha fina; um clique na linha traz de volta.</li>
+                            </ul>
+                            <div class="cluster rc-idx-actions" data-reveal>
+                                <span class="chip chip--emerald"><span class="chip__dot"></span>Local · salvo no projeto</span>
+                                <span class="chip chip--violet">Clone isolado (IA)</span>
+                                <a class="link-arrow" href="https://github.com/fernangcortes/capiau-talho-v03/wiki/05.-Timeline-e-Edicao-Multipista">Guia completo na wiki<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                            </div>
+                        </div>
+
+                        <figure class="rc-demo idx-demo" data-reveal="left">
+                            <div class="rc-panel idx-panel">
+                                <div class="rc-panel__bar" aria-hidden="true">
+                                    <span class="rc-panel__title"><span class="rc-led rc-led--cyan"></span>Abas de sequência</span>
+                                    <span class="rc-panel__meta">3 abertas</span>
+                                </div>
+                                <div class="rc-idx-filters" aria-hidden="true">
+                                    <span class="idx-pill is-active">● Corte longo</span>
+                                    <span class="idx-pill">Versão 3 min</span>
+                                    <span class="idx-pill"><span class="idx-badge idx-badge--violet">IA</span> Clone do Corte longo</span>
+                                </div>
+                                <div class="table-wrap idx-table-wrap">
+                                    <table class="idx-table">
+                                        <caption class="sr-only">Diferença entre duplicar uma sequência e criar um clone isolado (IA)</caption>
+                                        <thead>
+                                            <tr><th scope="col"></th><th scope="col">Duplicar</th><th scope="col">Clone isolado (IA)</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="idx-name">O que cria</td>
+                                                <td>Sequência comum, independente</td>
+                                                <td>Rascunho ligado à original</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="idx-name">Na aba</td>
+                                                <td>"(Cópia)" no nome</td>
+                                                <td><span class="idx-badge idx-badge--violet">IA</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="idx-name">Para quê</td>
+                                                <td>Seguir montando outra versão</td>
+                                                <td>Experimentar e revisar antes de aceitar</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="idx-name">Quem edita</td>
+                                                <td>Você</td>
+                                                <td>Você hoje · a IA no 3B</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="idx-name">Ao descartar</td>
+                                                <td>Apague a sequência</td>
+                                                <td>Feche o clone · original intacta</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="idx-foot" aria-hidden="true">
+                                    <span class="idx-follow"><i></i>Ctrl+C numa aba · Ctrl+V na outra</span>
+                                    <span class="idx-csv">Ctrl+Alt+N</span>
+                                </div>
+                            </div>
+                            <figcaption class="rc-cap">Ilustração da barra de abas: a sequência ativa, uma versão curta e um clone isolado com o selo IA. A tabela resume quando duplicar e quando clonar.</figcaption>
                         </figure>
                     </div>
                 </div>

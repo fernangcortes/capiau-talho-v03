@@ -521,6 +521,7 @@ mark.tr-sel { color: var(--fg-1); background: rgba(139, 92, 246, 0.34); border-r
     border: 1px solid var(--line-1); background: rgba(255, 255, 255, 0.02);
 }
 .idx-pill.is-alert { color: var(--amber-soft); border-color: rgba(246, 174, 49, 0.45); background: rgba(246, 174, 49, 0.1); }
+.idx-pill.is-active { color: var(--cyan-soft); border-color: rgba(37, 209, 244, 0.45); background: rgba(37, 209, 244, 0.1); }
 .idx-table-wrap { border: 0; border-radius: 0; }
 .idx-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 .idx-table th, .idx-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line-1); vertical-align: middle; }
