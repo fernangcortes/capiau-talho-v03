@@ -3252,9 +3252,12 @@ export class WorkspaceManager {
         const seqTabsBar = timelinePanel.querySelector("#sequence-tabs-bar");
         const headerBar = timelinePanel.querySelector("#timeline-header-bar");
         const reopenHeader = timelinePanel.querySelector("#reopen-timeline-header");
+        const reopenSeqTabs = timelinePanel.querySelector("#reopen-sequence-tabs");
         let headerH = 0;
-        if (seqTabsBar && seqTabsBar.style.display !== "none") {
+        if (seqTabsBar && seqTabsBar.style.display !== "none" && !seqTabsBar.classList.contains("collapsed")) {
             headerH += seqTabsBar.getBoundingClientRect().height || seqTabsBar.offsetHeight || 26;
+        } else if (reopenSeqTabs && reopenSeqTabs.style.display !== "none") {
+            headerH += reopenSeqTabs.getBoundingClientRect().height || reopenSeqTabs.offsetHeight || 4;
         }
         if (headerBar && !headerBar.classList.contains("collapsed")) {
             headerH += headerBar.getBoundingClientRect().height || headerBar.offsetHeight || 32;

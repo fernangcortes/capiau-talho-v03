@@ -21,6 +21,8 @@ import {
     restoreAutosave,
 } from "./timelineAutosave.js";
 
+const TABS_BAR_COLLAPSED_KEY = "capiau_sequence_tabs_collapsed";
+
 function _escapeHtml(txt) {
     return String(txt ?? "")
         .replace(/&/g, "&amp;")
@@ -89,15 +91,30 @@ export class SequenceTabsManager {
 
         if (bar && bar !== this._boundBarEl) {
             this._boundBarEl = bar;
-            // Gesto universal de duplo clique no espaço vazio recolhe o cabeçalho da timeline (SKILL.md §15)
+            // Gesto universal: duplo clique no espaço vazio recolhe a própria barra (SKILL.md §15)
             bar.addEventListener("dblclick", (e) => {
                 if (e.target.closest(".seq-tab-item, button, input, select, option, label, a")) return;
                 e.preventDefault();
                 const doc = bar.ownerDocument || document;
                 doc.defaultView?.getSelection?.()?.removeAllRanges();
-                const btnToggleHeader = getActiveElement("btn-toggle-timeline-header");
-                if (btnToggleHeader) btnToggleHeader.click();
+                this.setTabsBarCollapsed(true);
             });
+            // Estado salvo: reabre do jeito que o usuário deixou (mesmo padrão do cabeçalho da timeline)
+            this.setTabsBarCollapsed(this.isTabsBarCollapsedSaved(), { persist: false });
+        }
+
+        const btnCollapse = getActiveElement("btn-seq-tabs-collapse");
+        if (btnCollapse && !btnCollapse._seqTabBound) {
+            btnCollapse._seqTabBound = true;
+            btnCollapse.addEventListener("click", (e) => {
+                e.stopPropagation();
+                this.setTabsBarCollapsed(true);
+            });
+        }
+        const reopen = getActiveElement("reopen-sequence-tabs");
+        if (reopen && !reopen._seqTabBound) {
+            reopen._seqTabBound = true;
+            reopen.addEventListener("click", () => this.setTabsBarCollapsed(false));
         }
 
         if (listEl && listEl !== this._boundListEl) {
@@ -156,6 +173,35 @@ export class SequenceTabsManager {
                 this.toggleNewSequenceMenu(btnMenu);
             });
         }
+    }
+
+    isTabsBarCollapsedSaved() {
+        try { return localStorage.getItem(TABS_BAR_COLLAPSED_KEY) === "true"; } catch (_) { return false; }
+    }
+
+    isTabsBarCollapsed() {
+        const bar = getActiveElement("sequence-tabs-bar");
+        return !!bar && bar.classList.contains("collapsed");
+    }
+
+    /** Recolhe/expande a barra de abas: some a barra e fica a linha ciano de 4px no lugar. */
+    setTabsBarCollapsed(collapsed, { persist = true } = {}) {
+        const bar = getActiveElement("sequence-tabs-bar");
+        const reopen = getActiveElement("reopen-sequence-tabs");
+        if (!bar || !reopen) return;
+        const want = !!collapsed;
+        if (want) this.closePopups();
+        bar.classList.toggle("collapsed", want);
+        reopen.style.display = want ? "block" : "none";
+        if (persist) {
+            try { localStorage.setItem(TABS_BAR_COLLAPSED_KEY, want ? "true" : "false"); } catch (_) { /* sem storage */ }
+        }
+        const win = (bar.ownerDocument || document).defaultView || window;
+        win.dispatchEvent(new Event("resize"));
+    }
+
+    toggleTabsBarCollapsed() {
+        this.setTabsBarCollapsed(!this.isTabsBarCollapsed());
     }
 
     _bindStateEvents() {

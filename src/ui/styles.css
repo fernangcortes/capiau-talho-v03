@@ -4329,7 +4329,8 @@ button {
     display: none;
 }
 
-.timeline-header-bar.collapsed {
+.timeline-header-bar.collapsed,
+.sequence-tabs-bar.collapsed {
     height: 0px !important;
     min-height: 0px !important;
     padding: 0 !important;
@@ -4341,8 +4342,10 @@ button {
     overflow: hidden !important;
 }
 
-/* Linha finíssima restauradora do cabeçalho superior (4px ciano, sem alterar height no hover) */
-.timeline-header-restore-line {
+/* Linhas finíssimas restauradoras do cabeçalho superior e das abas de sequência
+   (4px ciano, sem alterar height no hover) */
+.timeline-header-restore-line,
+.sequence-tabs-restore-line {
     width: 100%;
     height: 4px;
     background: var(--t-tint-3, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 15%, transparent));
@@ -4352,7 +4355,8 @@ button {
     transition: background 0.2s, box-shadow 0.2s;
     flex-shrink: 0;
 }
-.timeline-header-restore-line:hover {
+.timeline-header-restore-line:hover,
+.sequence-tabs-restore-line:hover {
     background: color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 85%, transparent);
     box-shadow: 0 0 10px var(--t-glow, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 60%, transparent));
 }
