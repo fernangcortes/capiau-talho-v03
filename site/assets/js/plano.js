@@ -148,6 +148,16 @@
             delivered: "Coluna video.natureza (sem imagem ou imagem parada = áudio, fora da visão); classificador local PANNs Cnn10 de 25 MB (trilha, depoimento, locução, efeito, ambiente, room tone) e só fala vai ao ASR; scripts/triagem_rodada.py (piloto espalhado pela duração, teto de gasto, gasto real pela OpenRouter); relatório HTML de revisão com vídeo, falas clicáveis, votos da Laya e do Jev e revisão exportável em JSON; triagem com probabilidade por categoria; nomes corrigidos pela grafia do cadastro; e scripts/jev_verificar.py com o Jev como verificador da categoria (confirma / contradiz / insuficiente), TypeSafe como padrão e OpenRouter como opção. Pilotos de 20 clipes a US$ 0,02 cada.",
             changed: "A confiança declarada pela triagem não separou casos difíceis, nem com a distribuição; o melhor sinal foi o verificador do Jev, que contradisse 5 clipes, entre eles os 3 que mudaram de categoria entre as duas rodadas. A chave do TypeSafe salva nas Configurações é recusada (só a do .env funciona). A rodada dos ~506 vídeos, a revisão do piloto e a calibração do áudio com exemplos reais ficaram como pré-requisitos no 6D.",
         },
+        {
+            id: "2D",
+            title: "Estágio 2D — Múltiplas Timelines em Abas & Clone Isolado (IA) (Task 25)",
+            status: "wip",
+            statusLabel: "🟡 Pronto na branch feat/2d-multi-timelines · aguarda merge na main",
+            commits: "23e464d..25b7e69 · merge 8517eba · 0d00038 · 4fc8ecf",
+            planned: "Sobre o TimelineSequenceState (1A) e o schema v2 (Gate H3): várias sequências por projeto em abas, autosave isolado por aba, cache de render separado por sequence_id e a base dos clones em que a IA vai editar no 3B.",
+            delivered: "Barra de abas de sequência acima da timeline: nova (+ ou Ctrl+Alt+N), trocar (Ctrl+Alt+[ / ]), renomear com duplo clique, salvar (Ctrl+S, bolinha de não salvo), salvar como nova versão, duplicar, fechar (Ctrl+Alt+W, sempre fica uma sequência comum), excluir do banco e abrir sequências salvas. Abas abertas, ordem e aba ativa voltam ao reabrir o projeto, com recuperação de rascunho. Copiar e colar entre abas com transitionId refeito, pistas sem colisão, conversão de fps e desfazer atômico. Clone isolado (IA): cópia com kind ai_clone e parent_timeline_id, selo IA na aba, para experimentar sem risco hoje e para a IA/MCP editar no 3B. A barra de abas é retrátil (seta ou duplo clique no vazio, linha ciano de 4px, estado salvo).",
+            changed: "Na junção com a main (2B) o roteiro no editor real achou um áudio fantasma: migrateCutsToAV criava áudio na A1 para clipe colado sem par e para geradores (fundo de cor, ajuste, texto) ao reabrir a aba. Corrigido em 0d00038 com autoteste próprio. A barra retrátil (4fc8ecf) entrou a pedido, e o duplo clique no vazio da barra passou a recolher a própria barra em vez do cabeçalho da timeline. 4 autotestes antigos (3point_editing, tema_tokens, timeline_io, video_transitions) já falhavam na main e seguem pendentes; o 2D soma 3 cores fora de token.",
+        },
     ];
 
     const STAGES = [
@@ -412,15 +422,15 @@
             journey: "Decisões aprovadas (out - 1 no reverso e slider 0–100% até o Estágio 2B). Validado por 4 prints reais diretamente na UI do editor, 5/5 cenários no autoteste 2C, 48/48 unitários e 58 passed / 1 xfailed em tests/render_regressao (xfail REVERSO_UM_QUADRO removido) + fix de _pendingSeekTarget no reverso e guia de evidência visual.",
         },
         {
-            id: "2D", stage: 2, track: "v1", status: "plan", statusLabel: "⏳ Planejado (Prioridade 1)",
-            meta: "Estimativa: ~1 semana",
+            id: "2D", stage: 2, track: "v1", status: "wip", statusLabel: "🟡 Pronto na branch · aguarda merge na main",
+            meta: "feat/2d-multi-timelines · 23e464d..4fc8ecf",
             origin: "PLANO_SUITE_NLE_CLASSICO.md (Task 25)",
             title: "Task 25: Múltiplas Timelines em Abas",
             deps: ["1A", "2A"], unlocks: ["3B", "4E", "4F"],
             whyOrder: "Depende diretamente do TimelineSequenceState (1A) para cada aba ter estado próprio e do escopo por sequence_id no cache de render.",
             whatBreaks: "Sem isolar o renderCache.js por sequence_id, ao trocar de aba você veria frames pré-renderizados fantasmas da outra sequência.",
             metaphor: "Ter várias mesas de corte abertas no mesmo estúdio — Entrevista, Trailer e Corte Final — alternando em 1 clique.",
-            practical: "Abas de sequência no topo da timeline, autosave separado no banco SQLite por aba e base pronta para os clones paralelos da IA.",
+            practical: "Abas de sequência no topo da timeline (retráteis), autosave separado no banco SQLite por aba, copiar e colar entre abas e o Clone isolado (IA): uma cópia ligada à original, com selo IA, para experimentar sem risco hoje e para a IA editar no 3B sem tocar na sua sequência.",
             importance: "Recurso essencial de qualquer ilha de edição profissional para organizar documentários e versões.",
             diagram: [
                 { t: "SQLite (sequences)", s: "múltiplas por projeto", c: "violet" },
