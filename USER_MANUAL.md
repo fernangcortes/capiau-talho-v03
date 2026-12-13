@@ -465,6 +465,21 @@ Além da seleção e da lâmina (`C` corta uma pista; `Shift+C` corta todas), tr
 
 > **Atenção:** `U` seleciona a ferramenta Slide; ela não desvincula áudio e vídeo (para isso, veja 5.8). `V` volta à ferramenta de seleção.
 
+### 5.28 Várias sequências em abas e clone isolado (IA)
+
+Acima do cabeçalho da timeline fica a barra de abas de sequência. Cada aba é uma timeline completa e separada (pistas, clipes, histórico de desfazer e cache de render próprios), e mexer numa aba não muda as outras.
+
+- **Nova aba:** botão **+** ou `Ctrl + Alt + N`. **Trocar:** clique na aba, ou `Ctrl + Alt + [` e `Ctrl + Alt + ]`. **Fechar:** **×** ou `Ctrl + Alt + W`.
+- **Renomear:** duplo clique no nome da aba. **Salvar:** `Ctrl + S`; a bolinha na aba indica alteração não salva.
+- **Mais opções:** botão direito na aba (duplicar, clone isolado, salvar como nova versão, fechar outras, excluir do banco) e a seta **⌄** (abrir sequências salvas do projeto).
+- **Copiar e colar entre abas:** `Ctrl + C` numa aba e `Ctrl + V` em outra colam na agulha, cuidando de transições, pistas e quadros por segundo diferentes.
+- **Recolher a barra:** seta **⌃** no canto da barra, ou duplo clique no espaço vazio. Fica uma linha ciano fina; clique nela para reabrir.
+- **Ao reabrir o projeto,** as abas voltam na mesma ordem, com a mesma aba ativa.
+
+**Clone isolado (IA).** Botão direito na aba → **Criar clone isolado (IA)**. É uma cópia ligada à sequência original, marcada com o selo violeta **IA**. Serve para experimentar sem risco: teste outra ordem, uma versão mais curta ou outro ritmo no clone; se gostar, copie os trechos para a original; se não, feche o clone. A original não é tocada. No Estágio 3B do plano, a IA e os agentes MCP vão editar só dentro de clones, e você vai comparar e aceitar por trecho.
+
+Detalhes e status de cada recurso: [wiki, página 05, seção 15](wiki/05.-Timeline-e-Edicao-Multipista.md#15-sequências-keyframes-e-histórico).
+
 ---
 
 ## 6. Tratamento de áudio: diagnóstico, presets e comparação A/B
