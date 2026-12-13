@@ -288,7 +288,7 @@ apenas um ponteiro.
 
 ### GET /api/audio/glossario
 
-- **Descrição:** Os 39 verbetes que explicam áudio para quem monta vídeo,
+- **Descrição:** Os 40 verbetes que explicam áudio para quem monta vídeo,
   cada um com resumo, explicação detalhada e um bloco "na prática". Alimenta
   os ícones de explicação do painel e, pela mesma fonte, o prompt do chat.
 

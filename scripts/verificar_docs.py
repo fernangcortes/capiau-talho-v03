@@ -308,6 +308,7 @@ def checar_geradores() -> tuple[list[Problema], list[str]]:
             probs.append(Problema("geradores", ref, 1, f"{nome} --check falhou: {detalhe}"))
 
     rodar([sys.executable, str(RAIZ / "scripts" / "gerar_docs_api.py"), "--check"], "gerar_docs_api.py")
+    rodar([sys.executable, str(RAIZ / "scripts" / "gerar_docs_configuracoes.py"), "--check"], "gerar_docs_configuracoes.py")
     node = shutil.which("node")
     if node:
         rodar([node, str(RAIZ / "scripts" / "gerar_atalhos.mjs"), "--check"], "gerar_atalhos.mjs")

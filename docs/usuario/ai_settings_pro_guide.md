@@ -6,7 +6,7 @@ trabalhando com o **CapIAu-Talho**. No Modo Profissional, o sistema
 expõe todas as engrenagens internas de inteligência artificial, visão
 computacional, agrupamento semântico e orquestração de agentes.
 
-> **Aviso (out/2026):** nomes de modelos e preços mudam com frequência. Os slugs citados aqui batem com `src/config.py` na data desta revisão; confira os preços no OpenRouter antes de escolher um modelo.
+> **Aviso (dez/2026):** a [seção 9](#9-referência-completa-das-configurações) lista todas as configurações do painel, geradas do código. Nomes de modelos e preços mudam com frequência. Os slugs citados aqui batem com `src/config.py` na data desta revisão; confira os preços no OpenRouter antes de escolher um modelo.
 
 ## 1. Filosofia de Controle e a Herança de Configurações
 
@@ -475,6 +475,12 @@ atravessam FCPXML nem EDL. Quem depende de conformação precisa do WAV tratado
 
 ### Denoise por IA Local (audio.denoise.*)
 
+> **Atenção (conferido em 11/12/2026):** hoje o código **não lê** `audio.denoise.atenuacao_db`,
+> `audio.denoise.atenuacao_sem_limite` nem `audio.denoise.por_canal_auto`. A força da limpeza vem
+> dos sliders do painel de tratamento, e a interface usa o motor DPDFNet. O GTCRN só existe pela
+> linha de comando do worker (`src/worker_audio.py --motor`) e exige copiar
+> `data/models/gtcrn_simple.onnx` à mão. As descrições abaixo valem como intenção de projeto.
+
 - **audio.denoise.motor:** `dpdfnet` (padrão; 48 kHz, qualidade cheia — o único
   indicado para entrega final) ou `gtcrn` (muito mais rápido, mas devolve o som
   em 16 kHz: restrito a prévia e ASR, nunca na entrega).
@@ -604,3 +610,237 @@ cota para responder o que o motor local responde de graça).
       cor).
 
   5.  Salve e execute as indexações de ASR e Rostos.
+
+---
+
+## 9. Referência completa das configurações
+
+As seções acima explicam as configurações mais importantes com contexto e receitas. A tabela
+abaixo lista **todas** as configurações do painel, por categoria, exatamente como estão no
+catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prompts (categoria
+**Prompts**) têm telas próprias e não entram aqui.
+
+<!-- GERADO:CONFIG:INICIO -->
+
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 164 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+
+#### Modelos & Chaves (`models_keys`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `api.openrouter_key` | Chave OpenRouter | (segredo) |  | simple | global |  | Chave de API usada por toda a IA de texto e visão (chat, resumos, sugestões). Armazenada localmente no banco do app; se vazia, usa a do arquivo .env. |
+| `api.assemblyai_key` | Chave AssemblyAI | (segredo) |  | simple | global |  | Chave de API do serviço de transcrição de falas. Armazenada localmente; se vazia, usa a do arquivo .env. |
+| `api.deepgram_key` | Chave Deepgram | (segredo) |  | simple | global |  | Chave do Deepgram (transcrição Nova-3 em nuvem). Armazenada localmente; se vazia, usa DEEPGRAM_API_KEY do .env. |
+| `api.auphonic_key` | Chave Auphonic | (segredo) |  | simple | global |  | Chave de API do serviço de nuvem Auphonic, que faz o que falta aqui dentro: tira reverb, equilibra o timbre e melhora voz de arquivo (plano gratuito de 2 h por mês). Fica guardada só neste computador; se ficar vazia, os recursos de nuvem ficam desligados. |
+| `api.gemini_key` | Chave Google Gemini | (segredo) |  | simple | global |  | Chave direta para Gemini 3.8 Flash, 3.1 Pro e Spatial Grounding. |
+| `api.typesafe_key` | Chave TypeSafe AI | (segredo) |  | simple | global |  | Chave para o Jev (Sistema 1 comercial de baixa latência e safety gatekeeper). |
+| `llm.text_model` | Modelo de texto | `CONFIG.TEXT_MODEL` |  | simple | both |  | Modelo de IA usado para resumos, temas, sugestões de timeline e a conversa do Welcome Hub, via OpenRouter. Padrão: DeepSeek V4.1 Flash (rápido e barato); DeepSeek V4 Pro entrega mais qualidade a um custo maior. |
+| `llm.vision_model` | Modelo de visão | `CONFIG.VISION_MODEL` |  | simple | both |  | Modelo de IA que descreve imagens (frames de B-roll e fotos de set). As opções ':free' não custam nada, mas têm limite de pedidos por dia da OpenRouter (1000/dia só se a conta já tiver US$10+ em compras acumuladas, senão 50/dia) e podem falhar com timeout sob carga — por isso o 'Modelo de reserva' abaixo existe. |
+| `llm.vision_model_fallback` | Modelo de visão: reserva | `CONFIG.VISION_MODEL_FALLBACK` |  | simple | both |  | Entra em ação só depois que o modelo principal falhar 'Tentativas antes da reserva' vezes seguidas. Pensado para um modelo grátis como principal e um pago e confiável como rede de segurança. |
+| `agent.model` | Modelo do Agente de Edição | `CONFIG.AGENT_MODEL` |  | simple | both |  | Modelo de IA usado pelo agente que edita a timeline por comandos de chat. |
+| `llm.text_model_fallback` | Modelo de texto: reserva | `google/gemini-2.5-flash` |  | simple | both |  | Entra em ação para reescritas de enriquecimento (nomes reais nas descrições) quando o modelo de texto principal falha 'Tentativas antes da reserva' vezes seguidas. |
+
+#### Objetos & Props (`objects_props`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `object.detector_engine` | Motor de Detecção de Props | `none` | `gemini_spatial`, `yolo_world`, `owlv2`, `grounding_dino`, `florence_2`, `dino_x`, `none` | simple | both | sim | Modelo que procura na imagem os objetos da lista de classes. Os locais rodam na CPU e baixam o modelo no primeiro uso. |
+| `object.min_confidence` | Confiança Mínima | `0.5` | 0.1 a 0.95 | pro | both | sim | Score mínimo para aceitar um objeto detectado. |
+| `object.classes_filter` | Classes Alvo Padrão | `camera,microfone boom,claquete,monitor,tripé,figurino,prop` |  | pro | both |  | Lista separada por vírgula de classes prioritárias para catalogação. |
+
+#### Transcrição (`transcription`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `transcription.engine` | Motor de Transcrição Primária | `assemblyai_universal_35` | `assemblyai_universal_35`, `nvidia_canary`, `whisper`, `sensevoice`, `deepgram_nova_3` | simple | both | sim | Motor de reconhecimento de fala. Os locais precisam do modelo baixado em Modelos locais; sem ele, a transcrição para com erro e instrução de download (apenas idioma sem suporte cai na AssemblyAI). |
+| `diarization.engine` | Motor de Diarização de Vozes | `mesmo_motor` | `mesmo_motor`, `nemotron_3_diarization`, `pyannote_40`, `none` | simple | both | sim | Separa e identifica quem está falando. Nemotron e pyannote rodam no computador e precisam do modelo baixado em Modelos locais. |
+| `diarization.max_speakers` | Número Máximo de Locutores | `8` | 1 a 16 | pro | both | sim | Limite superior de vozes distintas a procurar. |
+| `asr.whisper_model` | Modelo do Whisper | `large-v3-turbo` | `tiny`, `base`, `small`, `medium`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`, `tiny.en`, `base.en`, `small.en`, `medium.en`, `distil-small.en`, `distil-medium.en`, `distil-large-v2`, `distil-large-v3`, `distil-large-v3.5` | simple | both | sim | Tamanho do Whisper local: maior acerta mais e demora mais. Os terminados em .en e os distil só transcrevem inglês. Cada um é baixado em Modelos locais. |
+| `asr.language` | Idioma da transcrição | `pt` | `pt`, `en`, `es` | simple | both | sim | Idioma falado nos vídeos. Afeta apenas transcrições novas. |
+| `asr.speaker_labels` | Identificar falantes (diarização) | ligado |  | pro | both | sim | Separa automaticamente quem está falando (Falante A, Falante B...). Afeta apenas transcrições novas. |
+| `asr.entity_detection` | Detectar nomes e lugares na fala | ligado |  | pro | both | sim | Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas. |
+| `vad.energy_floor` | VAD: piso de energia | `250.0` | 50.0 a 1000.0 | pro | both | sim | Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições). |
+| `vad.speech_ratio_min` | VAD: proporção mínima de fala | `0.04` | 0.0 a 0.5 | pro | both | sim | Fração mínima do vídeo com fala para o B-roll ser transcrito. |
+| `vad.max_energy_min` | VAD: pico mínimo de energia | `350.0` | 50.0 a 2000.0 | pro | both | sim | Volume de pico mínimo para o B-roll ser considerado com fala. |
+
+#### Visão & Resumos (`vision`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `vision.max_retries` | Visão: tentativas antes da reserva | `CONFIG.VISION_MAX_RETRIES` | 1 a 5 | pro | both |  | Quantas vezes tenta o modelo principal antes de cair para o modelo de reserva. |
+| `triage.system1_enabled` | Triagem Local (Sistema 1 - Laya) | ligado |  | simple | both | sim | Roda a Laya na CPU (~0,2 s por mídia, sem gastar crédito) antes da triagem por visão. No primeiro uso baixa ~680 MB. |
+| `triage.system1_mode` | Modo da Triagem Local | `sombra` | `sombra`, `decide` | pro | both |  | Em sombra a Laya só é registrada para comparar e treinar. Em decide, quando ela está segura, a triagem por visão (que gasta crédito) não roda. |
+| `triage.jev_via` | Jev: por onde chamar | `typesafe` | `typesafe`, `openrouter` | pro | both |  | TypeSafe (padrão) usa a chave e o crédito do TypeSafe, sempre na versão mais nova (a versão que respondeu fica registrada). OpenRouter usa a chave e o crédito da OpenRouter, na versão fixa jev-1.13, e informa o custo de cada chamada. |
+| `triage.system1_compare_jev` | Comparar com o Jev (TypeSafe) | desligado |  | pro | both |  | Manda a mesma pergunta ao Jev em nuvem e registra as duas respostas lado a lado. Gasta crédito do TypeSafe (ou da OpenRouter, uns US$ 0,00003 por mídia, se escolhida em Jev: por onde chamar). |
+| `triage.escalation_threshold` | Limiar de Confiança da Triagem Local | `0.88` | 0.5 a 0.98 | pro | both |  | No modo decide, abaixo deste valor a triagem por visão decide. A Laya sem treino costuma ficar abaixo. |
+| `vision.frame_interval` | Intervalo entre frames analisados (s) | `10` | 2 a 60 | simple | both | sim | A cada quantos segundos a IA analisa um frame do B-roll. Menor = mais detalhe e mais custo. Afeta apenas análises novas. |
+| `context.script_block_enabled` | Injetar universo do roteiro nas análises | desligado |  | simple | both | sim | Inclui um resumo curto (logline + personagens/locações/objetos confirmados na curadoria do roteiro) nos prompts de triagem e visão, como referência de nomes — nunca afirma que o material É uma cena do filme. Desligado até você validar numa reanálise A/B que ajuda mais do que confunde. |
+| `context.script_block_max_chars` | Roteiro: tamanho máximo do bloco de contexto | `6000` | 1000 a 12000 | pro | both | sim | Teto de caracteres do resumo do roteiro injetado nas análises (~1,5-2k tokens no valor padrão). Menor = mais barato por chamada, mas cita menos personagens/locações. |
+| `vision.use_segments` | Visão: usar segmentação real (shots/beats) | ligado |  | simple | both | sim | Analisa 1 frame por trecho detectado (corte ou mudança visual) em vez do relógio fixo. Menos chamadas de API e janelas de busca precisas. |
+| `segment.detect_threshold` | Segmentação: sensibilidade a cortes | `27.0` | 5.0 a 60.0 | pro | both | sim | Menor = mais cortes detectados (mais sensível). O padrão 27 funciona para a maioria do material. |
+| `segment.min_beat_shot_s` | Segmentação: duração mín. p/ dividir em beats (s) | `20` | 5 a 120 | pro | both | sim | Planos mais longos que isso são subdivididos quando o conteúdo visual muda (câmera na mão, plano-sequência). |
+| `segment.beat_embedder` | Segmentação: método de deriva dos beats | `hsv` | `hsv`, `clip` | pro | both | sim | Como medir a mudança visual dentro de planos longos. 'hsv' (cor) é rápido na CPU e é o padrão; 'clip' (IA visual) é mais preciso, porém bem mais lento. Você pode reanalisar um vídeo específico com CLIP sob demanda no inspetor. |
+| `segment.beat_drift_threshold` | Segmentação: deriva visual p/ novo beat | `0.35` | 0.05 a 0.9 | pro | both | sim | Quanto o visual precisa mudar para abrir um novo trecho dentro do mesmo plano. Menor = mais beats. |
+| `segment.beat_sample_interval_s` | Segmentação: intervalo de amostragem dos beats (s) | `1.5` | 0.5 a 5.0 | pro | both | sim | A cada quantos segundos um frame é amostrado para medir a deriva visual dentro de planos longos. |
+| `segment.min_keyframe_gap_s` | Segmentação: distância mínima entre keyframes (s) | `2.0` | 0.0 a 15.0 | pro | both | sim | Keyframes mais próximos que isso são fundidos, evitando frames quase idênticos de cortes rápidos. 0 = não funde nada. |
+| `segment.motion_enabled` | Segmentação: classificar movimento de câmera | desligado |  | pro | both | sim | Rotula cada trecho como parado, pan, tilt, caminhando, câmera na mão ou chicote. Desligado por padrão porque o fluxo óptico é lento na CPU; ligue quando quiser as facetas de movimento. |
+| `analysis.effort_overrides` | Análise: esforço por categoria (JSON) | (vazio) |  | pro | both | sim | Quanto de análise cara cada tipo de material recebe. Vazio = padrão: cena/bastidor/depoimento/evento recebem análise completa; teste/terceiros/documento recebem 1 frame por plano; convivio recebe só 2 frames (e material marcado como fora do projeto também). Categoria incerta sempre recebe a completa. Para mudar, escreva um JSON como {"convivio": "completo", "terceiros": "triagem"}. Esforços válidos: completo \| reduzido \| triagem. |
+| `clip.shot_scale_enabled` | Escala de plano automática (CLIP) | ligado |  | pro | both |  | Classifica cada quadro/foto por escala de plano (close, plano médio, plano geral...) usando o CLIP local. Custo zero de API; vira filtro na busca. |
+| `triage.feedback_examples` | Triagem: exemplos de correções (few-shot) | `6` | 0 a 12 | pro | both |  | Quantas correções manuais recentes de categoria entram nos prompts de triagem como exemplos do que a IA errou neste projeto. 0 desliga. |
+| `triage.min_confidence` | Triagem: confiança mínima | `0.55` | 0.0 a 1.0 | pro | both | sim | Confiança mínima da IA de triagem para definir automaticamente o tipo do vídeo (entrevista/b-roll) a partir da categoria detectada. |
+| `vision.temperature` | Visão: criatividade (temperature) | `0.2` | 0.0 a 2.0 | pro | both |  | Quanto maior, mais criativa (e menos previsível) a descrição das imagens. |
+| `vision.timeout` | Visão: timeout (s) | `20` | 5 a 180 | pro | both |  | Tempo máximo de espera por análise de cada imagem. |
+| `vision.max_tokens` | Visão: teto de tokens da resposta | `800` | 100 a 4000 | pro | both |  | Limite de tamanho da descrição gerada pela IA. Uma descrição curta cabe em poucas centenas de tokens. |
+| `summary.temperature` | Resumos: criatividade (temperature) | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao gerar descrição, sumário e tags dos vídeos. |
+| `summary.timeout` | Resumos: timeout (s) | `30` | 5 a 300 | pro | both |  | Tempo máximo de espera pela geração de resumo de cada vídeo. |
+| `summary.transcript_max_chars` | Resumos: máx. de caracteres enviados | `25000` | 2000 a 100000 | pro | both |  | Limite de texto da transcrição enviado à IA por resumo. Maior = mais contexto e mais custo. |
+
+#### Timeline & Sugestões (`timeline`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `export.worker_python` | Exportação: Python do worker OTIO | (vazio) |  | pro | global |  | Caminho do python.exe usado para exportar OTIO/XML/EDL quando o Python principal não tem o opentimelineio. Vazio = detectar automaticamente em data/venv312. |
+| `timeline.max_suggestions` | Nº máximo de sugestões | `5` | 1 a 10 | simple | both |  | Quantas edições a IA propõe de cada vez na pista de sugestões (ghost clips). |
+| `timeline.default_persona` | Persona padrão | `diretora` | `montadora`, `diretora`, `sound_designer`, `colorista` | simple | both |  | Estilo de olhar da IA pré-selecionado ao pedir sugestões de timeline. |
+| `timeline.temperature` | Sugestões: criatividade (temperature) | `0.4` | 0.0 a 2.0 | pro | both |  | Quanto maior, mais ousadas as sugestões de corte. |
+| `timeline.timeout` | Sugestões: timeout (s) | `60` | 10 a 300 | pro | both |  | Tempo máximo de espera pelas sugestões da IA. |
+| `timeline.max_candidate_videos` | Máx. de vídeos candidatos | `25` | 5 a 100 | pro | both |  | Quantos vídeos da biblioteca a IA considera ao sugerir inserções. Mais = melhor cobertura e mais custo. |
+| `timeline.max_candidate_photos` | Máx. de fotos candidatas | `15` | 0 a 60 | pro | both |  | Quantas fotos de set a IA considera ao sugerir inserções. |
+| `timeline.max_frames_per_clip` | Máx. de frames descritos por clipe | `8` | 1 a 30 | pro | both |  | Quantas descrições visuais por clipe entram no contexto enviado à IA. |
+| `timeline.min_gap_s` | Lacuna mínima de cobertura (s) | `3.0` | 0.5 a 30.0 | pro | both |  | Duração mínima de fala sem B-roll por cima para a IA apontar como lacuna a preencher. |
+| `timeline.photo_default_duration` | Duração padrão de foto (s) | `5.0` | 0.5 a 30.0 | pro | both |  | Quanto tempo uma foto ocupa na timeline quando inserida sem duração definida. |
+| `render.output_dir` | Render de vídeo: pasta de destino | `data/exports/renders` |  | simple | global |  | Onde ficam os vídeos exportados da timeline (rascunhos e finais). Você pode escolher outra pasta em cada exportação; esta aqui é a padrão, já selecionada ao abrir a janela. |
+| `render.threads` | Render: núcleos usados pelo ffmpeg | `0` | 0 a 64 | pro | global |  | Quantos núcleos do processador o ffmpeg pode gastar durante um render de vídeo. Em 0 (padrão) ele usa o que houver e termina mais rápido; um número menor deixa a máquina mais livre para você continuar trabalhando enquanto renderiza. |
+| `render.segment_max_clips` | Render: dividir em pedaços a partir de (clipes) | `40` | 5 a 1000 | pro | global |  | Timelines muito longas são renderizadas em pedaços e depois emendados num arquivo só, para uma falha no fim não perder tudo que já foi renderizado. Este é o número de clipes a partir do qual isso acontece. |
+| `render.segment_max_seconds` | Render: dividir em pedaços a partir de (segundos) | `90.0` | 10.0 a 3600.0 | pro | global |  | O mesmo critério do ajuste acima, medido em duração: trechos mais longos que isto viram mais de um pedaço no render. Vale o primeiro gatilho que acontecer (clipes OU segundos). |
+| `render.draft_height` | Rascunho: altura do vídeo (pixels) | `540` | 144 a 2160 | simple | both |  | Tamanho dos vídeos de prévia (rascunho). O padrão de 540 linhas é leve e rápido — bom para conferir cortes, cor e som antes de mandar o master, que ignora este ajuste e sai na resolução da timeline. |
+| `render.draft_crf` | Rascunho: qualidade (CRF) | `30` | 0 a 51 | pro | both |  | Qualidade do vídeo de prévia. Número menor = melhor imagem e arquivo maior. Rascunho é para conferir, não para entregar: 30 já mostra tudo com arquivos pequenos e rápidos de gerar. |
+| `render.master_crf` | Master: qualidade final (CRF) | `18` | 0 a 51 | simple | both |  | Qualidade do arquivo final. Número menor = melhor imagem e arquivo maior. 18 é praticamente indistinguível do original; se precisar de arquivos menores, 23 reduz bastante o tamanho com perda quase invisível. |
+| `render.audio_bitrate` | Master: qualidade do som (kbps) | `192` | 64 a 512 | simple | both |  | Qualidade do som no arquivo final, em kilobits por segundo. O padrão de 192 kbps já é transparência prática para voz e música; números maiores ocupam mais espaço sem diferença que se ouça. |
+| `render.supersample_kenburns` | Ken Burns: suavização do zoom (superamostragem) | `2` | 1 a 4 | pro | both |  | Panorâmicas sobre fotos podem tremer quando o zoom é lento. Este fator desenha a foto maior antes de animar a janela de corte, tirando o tremor. 2 é o equilíbrio padrão; 1 desliga (mais rápido, pode tremer); valores maiores custam mais memória. |
+| `render.allow_proxy_fallback` | Permitir master usando proxy quando o original não estiver acessível | desligado |  | simple | both |  | Se o HD dos arquivos originais estiver desconectado na hora de exportar o master, permite usar as versões leves (proxies) em vez de recusar. A saída vem com aviso e marca no nome do arquivo. Deixe desligado para garantir que o master saia sempre dos originais. |
+| `render.audio_cadeia` | Áudio do export: motor de EQ e dinâmica | `auto` | `auto`, `navegador`, `ffmpeg` | pro | global |  | Define como clipes com gate ou compressor são processados na exportação. No modo Automático, usa o mesmo motor de áudio do player no navegador quando validado; 'FFmpeg' força o processamento clássico sem navegador. |
+
+#### Áudio (`audio`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `audio.classificar_tipo` | Classificar o tipo de som do material de áudio | ligado |  | simple | both | sim | Arquivo só de som (ou vídeo de imagem parada) ganha uma categoria de áudio: trilha, depoimento, locução, efeito, ambiente ou room tone. Local, na CPU, sem gastar crédito. Precisa do modelo PANNs Cnn10 (25 MB) em Modelos locais. Trilha, efeito, ambiente e room tone não vão para a transcrição. |
+| `audio.analise.alvo_lufs` | Áudio: alvo de loudness (LUFS) | `-16.0` | -31.0 a -9.0 | pro | both |  | Volume final desejado do áudio tratado. O padrão -16 LUFS é o uso comum na web; números menores deixam o som mais baixo, maiores mais alto. |
+| `audio.analise.teto_dbtp` | Áudio: teto de pico real (dBTP) | `-1.5` | -6.0 a 0.0 | pro | both |  | Limite para os picos mais altos do áudio tratado. O padrão -1,5 dBTP evita distorção em qualquer aparelho, do fone de ouvido ao alto-falante da TV. |
+| `audio.analise.clip_pct_grave` | Áudio: clipping grave (% das amostras) | `0.05` | 0.0 a 5.0 | pro | both |  | Porcentagem de amostras estouradas que já indica dano real na captação. Acima disso o diagnóstico recomenda reparar o clipping antes de qualquer outro ajuste. |
+| `audio.analise.piso_ruido_alto` | Áudio: ruído de fundo alto (dB) | `-35.0` | -90.0 a 0.0 | pro | both |  | Se o silêncio entre falas ficar acima desse volume, o local era barulhento e o diagnóstico recomenda redução de ruído forte. |
+| `audio.analise.piso_ruido_medio` | Áudio: ruído de fundo moderado (dB) | `-45.0` | -90.0 a 0.0 | pro | both |  | Faixa intermediária de barulho: entre esse valor e o limite de ruído alto, o diagnóstico sugere apenas uma limpeza leve e opcional, que preserva a ambiência do lugar. |
+| `audio.analise.lra_esmagado` | Áudio: dinâmica esmagada (LRA) | `5.0` | 1.0 a 20.0 | pro | both |  | Abaixo desse alcance dinâmico, o áudio já foi muito comprimido; o diagnóstico então evita comprimir de novo, porque isso piora o som. |
+| `audio.analise.lra_amplo` | Áudio: dinâmica ampla (LRA) | `12.0` | 1.0 a 30.0 | pro | both |  | Acima desse alcance dinâmico, a diferença entre falas baixas e altas fica grande demais; o diagnóstico sugere nivelar o volume da fala. |
+| `audio.analise.correlacao_estereo` | Áudio: semelhança entre os canais estéreo | `0.95` | 0.0 a 1.0 | pro | both |  | Mede se os dois canais tocam a mesma coisa. Bem perto de 100% é mono gravado duas vezes (dá para somar num canal só); abaixo disso são duas fontes distintas e cada canal precisa ser tratado separadamente. |
+| `audio.analise.teto_intervalo_s` | Áudio: trecho máximo que o diagnóstico aceita de uma vez (segundos) | `2400.0` | 60.0 a 7200.0 | pro | both |  | O diagnóstico roda na hora, enquanto você espera. Acima deste tamanho ele recusa e pede para analisar por partes. O padrão de 2400 s (40 min) cobre a entrevista mais longa do acervo com folga. |
+| `audio.denoise.motor` | Denoise IA: motor | `dpdfnet` | `dpdfnet`, `gtcrn` | pro | both |  | Qual inteligência artificial limpa o ruído de fundo. O padrão (DPDFNet) trabalha com o áudio em qualidade cheia e é o único indicado para a versão final. O GTCRN é bem mais rápido e serve para ouvir uma prévia do resultado e ajudar na transcrição — ele entrega o som com qualidade bem reduzida, então nunca use na entrega. |
+| `audio.denoise.atenuacao_db` | Denoise IA: força da limpeza (dB) | `12.0` | 6.0 a 18.0 | pro | both |  | Quanto volume de barulho constante a IA tira do fundo (chiado, ventilador, rua). O padrão de 12 dB limpa bem sem estragar o som; perto do máximo ela já começa a engolir pedaços da ambiência e, em excesso, até da própria voz. |
+| `audio.denoise.atenuacao_sem_limite` | Denoise IA: remover ruído sem limite | desligado |  | pro | both |  | RISCO SÉRIO: mantenha desligado. Ligado, a IA persegue o ruído sem nenhum teto e leva o fundo ao menos infinito: entre uma fala e outra sobra silêncio digital absoluto, morto, e a ambiência do lugar (a sala, a rua, o vento, o clima da gravação) é DESTRUÍDA sem volta. O limite de força existe exatamente para impedir isso; só ligue em caso extremo, sabendo que todo o som de fundo do lugar será sacrificado por completo. |
+| `audio.denoise.por_canal_auto` | Denoise IA: tratar canais separados quando necessário | ligado |  | pro | both |  | Quando os dois lados do estéreo gravam coisas diferentes (duas pessoas, dois microfones), cada canal é limpo separadamente, para o tratamento de um lado não apagar o som do outro. Quando os dois lados tocam a mesma coisa, são tratados juntos, como se fossem um canal só. |
+| `audio.denoise.rtf_medido` | Denoise IA: velocidade medida do motor | `0.71` | 0.1 a 5.0 | pro | both |  | Número usado só para estimar, antes de processar, quanto tempo a limpeza vai levar. Medido nesta máquina em 23/08/2026: 0,71, ou seja a limpeza leva cerca de 70% da duração do áudio — uma entrevista de 22 minutos fica pronta em uns 16. Se trocar de computador, meça de novo e atualize aqui para a estimativa continuar honesta. |
+| `audio.nuvem.alvo_minutos_mes` | Nuvem (Auphonic): minutos grátis do mês | `120.0` |  | pro | both |  | O plano gratuito do serviço de nuvem processa 120 minutos (2 horas) por mês, de graça, renovando todo mês. Este número diz ao programa qual é essa cota, para ele controlar quanto já foi usado. |
+| `audio.nuvem.avisar_em_pct` | Nuvem: avisar quando a cota estiver acabando (%) | `80.0` | 50.0 a 100.0 | pro | both |  | Quando você consumir esta porcentagem dos minutos grátis do mês, o programa passa a avisar antes de mandar algo para a nuvem, para a cota não acabar sem você perceber. |
+| `audio.daw.pasta_retorno` | DAW: pasta de retorno dos arquivos tratados | `watch/audio_daw` |  | pro | both |  | Pasta que o programa fica observando: você envia o áudio para tratar num programa de edição (Reaper, Audition etc.) e salva o resultado tratado nesta pasta, com o mesmo nome — ele volta sozinho para o projeto. |
+| `audio.daw.formato_stem` | DAW: formato dos stems enviados | `wav48_24` | `wav48_24`, `wav48_16` | pro | both |  | Qualidade do WAV enviado para o programa de edição. O padrão (48 kHz, 24 bits) é o formato de estúdio recomendado; a opção de 16 bits gera arquivos mais leves, para quando a sua ferramenta preferir. |
+| `audio.aovivo.hpf_hz` | Ajuste ao vivo: corte de graves (Hz) | `80.0` | 0.0 a 300.0 | pro | both |  | Corta a parte mais grave do som antes de você ouvir qualquer outra coisa. O padrão de 80 Hz tira ruído de mesa batendo, vento e passadas no chão sem afetar a voz, que mora bem acima disso. Zero desliga o corte. |
+| `audio.aovivo.eq_low_db` | Ajuste ao vivo: graves (dB) | `0.0` | -12.0 a 12.0 | pro | both |  | Engorda ou emagrece o corpo grave da voz ao vivo. Positivo dá mais encorpado; negativo tira o peso quando a voz soa 'de peito' demais. Este número é o padrão inicial ao ligar o ajuste no clipe; o valor de cada clipe fica salvo no próprio clipe. |
+| `audio.aovivo.eq_mid_db` | Ajuste ao vivo: médios (dB) | `0.0` | -12.0 a 12.0 | pro | both |  | Reforça ou atenua a região central da fala, onde fica a presença da voz. Negativo ajuda quando a fala soa abafada ou 'nariz tapado'; positivo devolve corpo a uma voz fina. É o padrão inicial de cada clipe novo com ajuste ligado. |
+| `audio.aovivo.eq_mid_hz` | Ajuste ao vivo: centro dos médios (Hz) | `1000.0` | 200.0 a 6000.0 | pro | both |  | Define qual região da voz o controle de 'médios' acima mexe. O padrão de 1000 Hz cobre o miolo da fala; números maiores chegam perto dos sons de 'sss' e 'tch'. Raramente precisa mudar. |
+| `audio.aovivo.eq_high_db` | Ajuste ao vivo: agudos (dB) | `0.0` | -12.0 a 12.0 | pro | both |  | Clareia ou suaviza a parte mais fina do som. Positivo tira o véu e dá definição à voz; negativo amortece chiados e sibilância excessiva. Padrão inicial ao ligar o ajuste no clipe; o valor de cada clipe fica salvo no próprio clipe. |
+| `audio.aovivo.gate_db` | Ajuste ao vivo: portão de ruído (dB) | `-45.0` | -90.0 a 0.0 | pro | both |  | Fecha o som automaticamente quando ninguém está falando, cortando o barulho de fundo entre uma frase e outra. Quanto mais perto de zero, mais agressivo (corta pedaços baixos da própria fala). -90 desliga o portão. |
+| `audio.aovivo.comp_ratio` | Ajuste ao vivo: compressão (taxa) | `2.0` | 1.0 a 20.0 | pro | both |  | Nivela a diferença entre as partes baixas e altas da fala ao vivo: quem fala variando muito de volume soa mais uniforme. 1 = sem compressão; o padrão 2 é leve, para nivelar sem esmagar a naturalidade. |
+| `audio.aovivo.comp_thresh_db` | Ajuste ao vivo: compressão (limiar, dB) | `-18.0` | -60.0 a 0.0 | pro | both |  | A partir de que volume a compressão começa a atuar. Perto de zero, ela pega só os picos mais altos da fala; bem negativo, ela comprime quase tudo (som mais constante e mais 'apertado'). |
+| `audio.aovivo.makeup_db` | Ajuste ao vivo: ganho de compensação (dB) | `0.0` | -12.0 a 12.0 | pro | both |  | Volume extra somado no final da cadeia, para devolver a força que o portão e a compressão tiraram (ou baixar o resultado se ficou alto demais). Padrão inicial ao ligar o ajuste no clipe; o valor de cada clipe fica salvo no próprio clipe. |
+
+#### Agente & Chat (`agent_chat`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `agent.max_steps` | Agente: máx. de passos | `8` | 1 a 25 | pro | both |  | Quantas ações em sequência o agente pode executar por comando. Mais passos = tarefas mais complexas e mais custo. |
+| `agent.temperature` | Agente: criatividade (temperature) | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade do agente de edição. Valores baixos deixam as ações mais previsíveis. |
+| `agent.timeout` | Agente: timeout por passo (s) | `40` | 10 a 300 | pro | both |  | Tempo máximo de espera por cada passo do agente. |
+| `agent.history_window` | Agente: janela de histórico | `6` | 0 a 30 | pro | both |  | Quantas mensagens anteriores do chat o agente relembra a cada comando. |
+| `agent.jev_audit` | Agente: segunda opinião do Jev nos cortes | desligado |  | pro | both |  | Antes de mostrar uma proposta que remove ou substitui trechos, pergunta ao Jev (TypeSafe) se sai fala importante. Só pode subir o alerta, nunca baixar. Gasta crédito do TypeSafe. |
+| `chat.temperature` | Chat: criatividade (temperature) | `0.5` | 0.0 a 2.0 | pro | both |  | Criatividade das respostas do assistente de chat (RAG). |
+| `chat.timeout` | Chat: timeout (s) | `30` | 5 a 300 | pro | both |  | Tempo máximo de espera por resposta do chat. |
+| `chat.history_window` | Chat: janela de histórico | `8` | 0 a 30 | pro | both |  | Quantas mensagens anteriores o chat relembra em cada resposta. |
+| `chat.search_limit` | Chat: resultados de busca no contexto | `15` | 3 a 50 | pro | both |  | Quantos trechos do acervo são buscados para embasar cada resposta do chat. |
+| `chat.categorize_temperature` | Categorização de busca: temperature | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao agrupar resultados de busca em categorias. |
+| `chat.categorize_timeout` | Categorização de busca: timeout (s) | `20` | 5 a 120 | pro | both |  | Tempo máximo de espera pela categorização dos resultados de busca. |
+
+#### Temas & Busca (`themes_search`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `clip.enabled` | Busca visual local (CLIP) | ligado |  | simple | both | sim | Indexa keyframes e fotos com um modelo visual local: busca por conceito de imagem ('contraluz na janela') sem custo de API. Usa ~1GB de RAM quando ativo. |
+| `burst.enabled` | Agrupar rajadas de fotos | ligado |  | simple | both | sim | Fotos quase idênticas tiradas em sequência viram um grupo: a IA analisa só uma e as demais herdam a descrição. Uma rajada de 20 fotos custa 1 chamada em vez de 20. Todas continuam visíveis na biblioteca. |
+| `burst.similarity_threshold` | Rajadas: similaridade mínima | `0.8` | 0.8 a 0.999 | pro | both | sim | Quão parecidas duas fotos precisam ser para entrarem na mesma rajada. Menor = agrupa mais (e arrisca juntar fotos diferentes); maior = só quadros praticamente idênticos. |
+| `burst.time_window_s` | Rajadas: janela de tempo (s) | `30` | 0 a 600 | pro | both | sim | Intervalo máximo entre duas fotos da mesma pasta para que possam formar uma rajada. 0 = ignora o tempo e agrupa só por semelhança visual. |
+| `burst.max_group_size` | Rajadas: tamanho máximo do grupo | `10` | 2 a 200 | pro | both | sim | Teto de fotos por rajada. Atingido o limite, a próxima foto abre um grupo novo (e é analisada): com 10, uma sequência longa recebe uma análise a mais a cada 10 fotos. |
+| `docs.version_similarity_threshold` | Documentos: limiar de nova versão | `0.9` | 0.5 a 0.99 | pro | both |  | Quão parecido um documento novo precisa ser de um já cadastrado para o upload perguntar se é uma nova versão (em vez de cadastrar duplicado). Maior = só avisa quando é quase idêntico. |
+| `script.anchor_strategy` | Roteiro: como identificar o começo de cada cena | `auto` | `auto`, `fdx`, `fountain`, `sluglines`, `cena_numerada`, `markdown`, `prose` | pro | both | sim | Deixe em 'auto' para o programa descobrir sozinho o formato do roteiro. Só mude se a detecção automática errar num roteiro de formatação incomum: 'sluglines' = cabeçalhos INT./EXT., 'cena_numerada' = CENA 1/CENA 2, 'fdx' = arquivo do Final Draft, 'prose' = documento sem cenas (tratamento, escaleta). |
+| `script.min_coverage` | Roteiro: cobertura mínima do texto | `0.6` | 0.1 a 1.0 | pro | both | sim | Que fração do roteiro precisa ficar dentro de alguma cena para a detecção ser aceita. Serve de alarme: se o programa só reconheceu cabeçalhos numa parte do arquivo, é sinal de que o formato não foi entendido. |
+| `script.max_median_chars` | Roteiro: tamanho máximo típico de uma cena | `4000` | 800 a 20000 | pro | both | sim | Se as 'cenas' detectadas forem grandes demais, é porque o programa não reconheceu o padrão de cabeçalho e juntou várias cenas num bloco só. No roteiro deste projeto a cena mediana tem ~610 caracteres. |
+| `script.max_scene_ratio` | Roteiro: desigualdade máxima entre cenas | `25.0` | 3.0 a 100.0 | pro | both | sim | Rede secundária: pega o caso de um trecho inteiro do roteiro cujos cabeçalhos não foram reconhecidos, o que produz uma cena gigante no meio de cenas normais. |
+| `script.llm_format_detection` | Roteiro: pedir ajuda à IA em formato desconhecido | ligado |  | pro | both |  | Quando nenhum padrão conhecido funciona, envia um trecho do documento para a IA identificar como aquele roteiro marca as cenas. Custa uma chamada barata, uma única vez por documento. |
+| `script_extract.chunk_chars` | Roteiro: tamanho do trecho enviado à IA | `24000` | 8000 a 60000 | pro | both |  | Quantos caracteres do roteiro entram em cada chamada de extração. Menor = mais chamadas (mais lento, mais caro) mas com menos risco de a resposta da IA ser cortada. No roteiro deste projeto (~130k chars), o padrão gera 6 trechos. |
+| `script_extract.max_tokens` | Roteiro: teto de tokens de saída por trecho | `4000` | 1000 a 8000 | pro | both |  | Teto de tamanho da resposta da IA por trecho extraído. Se a extração falhar por corte, o sistema tenta dividir o trecho em dois automaticamente antes de desistir. |
+| `script_extract.temperature` | Roteiro: criatividade da extração | `0.1` | 0.0 a 1.0 | pro | both |  | Mantenha baixo: extração estruturada deve ser fiel ao texto, não criativa. |
+| `script_extract.timeout` | Roteiro: tempo limite por chamada (s) | `120` | 30 a 300 | pro | both |  | Quanto tempo esperar a resposta da IA antes de considerar falha e tentar de novo. |
+| `script_extract.max_retries` | Roteiro: tentativas por trecho | `2` | 1 a 5 | pro | both |  | Quantas vezes tentar o modelo principal antes de cair no modelo de reserva. |
+| `search.image_weight` | Busca: peso dos resultados visuais | `0.5` | 0.0 a 2.0 | pro | both |  | Quanto os matches visuais (CLIP) pesam na fusão com os resultados de texto. 0 = ignora busca visual. |
+| `search.mmr_lambda` | Busca: relevância × diversidade (MMR) | `0.7` | 0.0 a 1.0 | pro | both |  | Equilíbrio dos resultados de busca: 1.0 = só relevância (resultados podem se repetir), 0.0 = máxima variedade. O padrão 0.7 evita listas de resultados quase idênticos. |
+| `themes.match_threshold` | Temas: similaridade p/ atribuição | `0.6` | 0.3 a 0.95 | pro | both |  | Semelhança mínima para um trecho novo entrar num tema já existente. Maior = temas mais rígidos. |
+| `themes.cluster_distance` | Temas: distância máx. de agrupamento | `0.45` | 0.1 a 0.9 | pro | both |  | Distância máxima entre trechos para caírem no mesmo grupo. Menor = mais temas, menores. |
+| `themes.min_item_chars` | Temas: mín. de caracteres por trecho | `40` | 0 a 500 | pro | both |  | Trechos mais curtos que isso são ignorados como ruído. |
+| `themes.max_clusters` | Temas: teto de grupos por rodada | `40` | 5 a 200 | pro | both |  | Número máximo de grupos criados por clusterização (mantém os maiores). |
+| `themes.naming_batch_size` | Temas: grupos por chamada de nomeação | `18` | 4 a 60 | pro | both |  | Quantos grupos são nomeados pela IA por chamada. Maior = menos chamadas e mais custo por chamada. |
+| `themes.title_merge_threshold` | Temas: fusão por título | `0.82` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre títulos para dois temas serem fundidos. |
+| `themes.centroid_merge_threshold` | Temas: fusão por conteúdo | `0.86` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre conteúdos para dois temas serem fundidos. |
+| `themes.naming_temperature` | Temas: criatividade da nomeação | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao dar títulos e descrições aos temas. |
+| `themes.naming_timeout` | Temas: timeout da nomeação (s) | `90` | 10 a 300 | pro | both |  | Tempo máximo de espera por lote de nomeação de temas. |
+| `enrichment.temperature` | Enriquecimento: temperature | `0.1` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao reescrever descrições com nomes reais. Baixo = mais fiel ao original. |
+| `enrichment.max_tokens` | Enriquecimento: teto de tokens da resposta | `2000` | 100 a 4000 | pro | both |  | Limite de tamanho da descrição reescrita. É só uma frase reescrita, cabe em poucas centenas de tokens. |
+| `enrichment.max_retries` | Enriquecimento: tentativas antes da reserva | `2` | 1 a 5 | pro | both |  | Quantas vezes tenta o modelo de texto principal antes de cair para o modelo de reserva. |
+| `enrichment.timeout` | Enriquecimento: timeout (s) | `25` | 5 a 120 | pro | both |  | Tempo máximo de espera por reescrita de descrição. |
+
+#### Rostos (`faces`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `faces.detector_score` | Confiança mínima de detecção | `0.6` | 0.1 a 0.95 | pro | both | sim | Quão confiante o detector precisa estar para registrar um rosto. Menor = detecta mais rostos (e mais falsos positivos). Afeta apenas novas detecções. |
+| `faces.nms_threshold` | Supressão de detecções sobrepostas (NMS) | `0.3` | 0.1 a 0.9 | pro | both | sim | Controle técnico de como detecções sobrepostas do mesmo rosto são fundidas. Afeta apenas novas detecções. |
+| `faces.blur_threshold` | Limite de desfoque | `15.0` | 1.0 a 100.0 | pro | both | sim | Rostos mais borrados que este limite podem ser descartados em cenas com multidão. Afeta apenas novas detecções. |
+| `faces.dbscan_eps` | Agrupamento: distância máxima (eps) | `0.38` | 0.1 a 0.9 | pro | both |  | Distância máxima entre rostos para caírem no mesmo grupo de pessoa. Menor = grupos mais rígidos. |
+| `faces.dbscan_min_samples` | Agrupamento: mín. de rostos por grupo | `2` | 1 a 15 | pro | both |  | Quantos rostos parecidos são necessários para formar um grupo de pessoa. |
+
+#### Hardware & GPU (`hardware`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `hardware.video_encoder` | Codificador de Vídeo (Proxies / Exportação) | `auto` | `auto`, `qsv`, `amf`, `nvenc`, `cpu` | simple | global |  | Define qual chip de aceleração gráfica processará a conversão de vídeos e criação de proxies. O modo 'Automático' (recomendado) identifica sua GPU automaticamente (Intel QuickSync, AMD AMF ou Nvidia NVENC). Se a sua GPU ficar sobrecarregada ou atingir o limite de conversões simultâneas, o sistema transfere o trabalho para a CPU (libx264) de forma transparente e sem travar. |
+| `hardware.hwaccel_decode` | Decodificação de Vídeo por Hardware | `auto` | `auto`, `d3d11va`, `dxva2`, `cuda`, `off` | simple | global |  | Usa a placa de vídeo para descompactar e ler vídeos pesados (1080p, 4K, arquivos RAW) durante a extração de miniaturas e visualização de frames. Isso evita que o processador (CPU) trabalhe a 100% apenas para abrir o vídeo. |
+| `hardware.opencv_opencl` | Aceleração OpenCL no OpenCV | ligado |  | pro | global |  | Permite que cálculos pesados de imagem (como filtros de nitidez, realce de contraste CLAHE, detecção de cortes de cena e redimensionamentos) rodem nos núcleos paralelos da sua placa de vídeo sem consumir a memória de vídeo dedicada (VRAM). |
+| `hardware.ai_device` | Dispositivo para Modelos de IA (CLIP / Embeddings) | `auto` | `auto`, `cpu`, `directml`, `cuda` | pro | global |  | Controla onde os modelos de busca semântica e visão local (CLIP para busca por texto de fotos e MiniLM para falas) serão carregados. No modo 'Automático', os modelos rodam na CPU para economizar os 2.0 GB de VRAM da GPU para a renderização de vídeo, garantindo estabilidade máxima sem riscos de estouro de memória. |
+
+#### Aparência (`appearance`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `ui.theme` | Tema da interface | `neutro` | `neutro`, `classico`, `custom` | simple | both |  | Neutro: fundos quase pretos, sem cor, para não competir com a imagem. Clássico: o visual violeta original. Personalizado: você ajusta o brilho, o contraste entre áreas, as linhas e o tom logo abaixo. |
+| `ui.custom_base` | Personalizado: brilho do fundo | `3.0` | 0.0 a 12.0 | simple | both |  | Quão escuro é o fundo mais profundo da interface. 0 é preto puro; valores maiores clareiam tudo por igual. Só vale no tema Personalizado. |
+| `ui.custom_step` | Personalizado: diferença entre áreas | `1.5` | 0.0 a 5.0 | simple | both |  | Quanto um painel, um cabeçalho ou um botão se destacam do fundo. Pouco deixa tudo chapado; muito deixa as divisões bem marcadas. |
+| `ui.custom_lines` | Personalizado: intensidade das linhas | `0.06` | 0.0 a 0.25 | simple | both |  | Quão visíveis ficam as linhas que separam painéis e contornam campos. 0 some com elas. |
+| `ui.custom_hue` | Personalizado: tom | `0` | 0 a 360 | simple | both |  | A cor que tinge os fundos, em graus do círculo de cores (0 vermelho, 120 verde, 240 azul). Só aparece se a saturação for maior que zero. |
+| `ui.custom_saturation` | Personalizado: saturação do tom | `0` | 0 a 40 | simple | both |  | Quanto de cor entra nos fundos. 0 é cinza puro, sem cor nenhuma. |
+| `ui.font_family` | Fonte da interface | `padrao` | `padrao`, `inter`, `plex_condensed`, `roboto_flex`, `barlow_semi_condensed` | simple | both |  | Padrão: Inter no texto e Outfit nos títulos. As outras usam uma fonte só em tudo; as condensadas (IBM Plex Condensed, Barlow Semi Condensed) cabem mais em painéis estreitos. Não muda os títulos do vídeo. |
+| `ui.font_weight` | Peso do texto | `400` | 300 a 500 | simple | both |  | Espessura do texto comum. Menos que 400 deixa a letra mais fina e leve; negritos e títulos continuam destacados. |
+| `ui.font_scale` | Tamanho do texto | `1.0` | 0.9 a 1.2 | simple | both |  | Aumenta ou diminui todo o texto da interface de uma vez. 1 é o tamanho original. |
+| `ui.accent` | Cor de interação | `padrao` | `padrao`, `ciano`, `azul`, `verde_agua`, `lima`, `laranja`, `gelo` | simple | both |  | A cor do que está ativo agora: aba aberta, agulha da timeline, clipe selecionado e campo em foco. Padrão mantém as cores de sempre. Violeta, verde e rosa ficam de fora porque já querem dizer outra coisa (seleção na biblioteca, ok, erro). |
+| `ui.track_mode` | Cor das trilhas | `coloridas` | `coloridas`, `dessaturadas`, `mono` | simple | both |  | Coloridas: cada tipo de trilha com sua cor, como sempre. Dessaturadas: as mesmas cores, apagadas, para a imagem e a seleção saltarem. Mono: tudo em cinza, diferenciado pelo tom. |
+| `ui.text_contrast` | Contraste do texto secundário | `padrao` | `padrao`, `medio`, `alto` | simple | both |  | O cinza de horários, legendas e rótulos. Padrão é o de sempre; Médio e Alto clareiam o cinza para ler melhor em texto pequeno. |
+| `ui.tabs_mode` | Abas dos painéis | `linha` | `linha`, `pe` | simple | both |  | Em linha: as abas ficam no topo do painel aberto, como sempre. Em pé: o painel aberto usa a mesma barra de ícones do estado recolhido, ao lado; recolher só esconde o conteúdo e os ícones não mudam de lugar. |
+
+<!-- GERADO:CONFIG:FIM -->

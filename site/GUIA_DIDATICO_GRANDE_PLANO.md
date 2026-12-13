@@ -110,7 +110,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
               (5C) Capítulos + scene_media ──► (5D) 5 Visualizações + Grafo
                                                             │
                                                             ▼
-              (5E) Gemma 2 int8 + ArcFace ──► (6A) talho-bench + Decisões ──► (6D) Banco Casa
+              (5E) ArcFace + VoxLock ──────► (6A) talho-bench + Decisões ──► (6D) Banco Casa
                                                                                     │
                                                                                     ▼
                                                                              (7B/7C/7D) DNA/GPU
@@ -453,9 +453,9 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** Cinco painéis visuais para enxergar o filme de helicóptero: **Swimlane** (linha do tempo de tudo), **Treemap** (proporção por categoria e confiança), **Mapa 2D CLIP** (agrupando planos visualmente parecidos), **Matriz Cena × Material** e **Storyline** (arco narrativo dos personagens).
 - ⚙️ **Debaixo do Capô:** Sub-onda 1 (Swimlane, Treemap, PCA+t-SNE sobre `/api/media/similar-batch` já existente em `media.py:503`); Sub-onda 2 (Matriz e Storyline após `scene_media` do `5C`). Inclui migração da tabela `relation` (`schema.py:363-373`) removendo `CHECK` restritivo para destravar o *Evidence/Knowledge Graph*.
 
-### 5E — Embeddings Int8, ArcFace Real & Separação de Falantes (`⏳ Quando priorizar`)
-- 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes, melhorar a busca de texto com `EmbeddingGemma 2 int8` e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
-- ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real, testar `jinqiu193/trace` (`EmbeddingGemma 2 int8 ONNX`) e corrigir a documentação enganosa anterior.
+### 5E — ArcFace Real & Separação de Falantes (`⏳ Quando priorizar`)
+- 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
+- ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real e corrigir a documentação enganosa anterior. *(Em 11/12/2026 o teste do EmbeddingGemma 2 saiu daqui e virou o `5I`.)*
 - 🔎 **Gancho no Índice (Onda V / `5E-idx`):** libera sub-visão **Pessoas no Corte & Tempo de Tela**, badge **`ROSTO SEM NOME`** e preset **`Planilha de Elenco e Direitos de Imagem (.csv)`**.
 
 ### 5F — Campos de Catálogo Personalizados, estilo CatDV (`⏳ Fase 0: pesquisa + perguntas`)
@@ -467,6 +467,11 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 - 🎬 **Na Sala de Corte:** **Metáfora:** Imprimir a ficha do acervo num formulário oficial que qualquer cinemateca ou arquivo sabe ler, sem precisar do Talho instalado. Entregar o acervo decupado a um cliente, ao CriaLab/UEG ou a uma instituição em planilha ou em PBCore, direto da aba Exportar (`4E`).
 - ⚙️ **Debaixo do Capô:** PBCore é o padrão de catalogação audiovisual criado pela TV pública dos EUA, em camadas: projeto → *Collection*; título, descrição, assuntos e direitos → *Asset*; dados técnicos do arquivo → *Instantiation*; temas e trechos → *Part*. É **formato de troca, não de armazenamento**: um mapeador de saída em `src/export/`, validado contra o XSD oficial, **sem tabelas `pbcore_*` no banco**. Mesmo mapeamento serve ao CSV.
 - ⚠️ **Fase 0 obrigatória:** conferir o XSD oficial e o que instituições brasileiras pedem (se ninguém pedir PBCore, o CSV vem primeiro), e perguntar para quem é a primeira entrega real — ver [`PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md`](../docs/planos/PLANO_EXPORTACAO_CATALOGO_ROTEIRO.md) §5.
+
+### 5I — Bancada e Motores de Embedding (`⏳ Fase 0: bancada`) *(novo em 11/12/2026)*
+- 🎬 **Na Sala de Corte:** **Metáfora:** Uma prova cega entre bibliotecários: todos recebem as mesmas perguntas sobre o acervo e só fica quem achar o trecho certo mais vezes. Na prática, buscar uma fala, um plano ou até um **som** ("aplausos", "chuva") com uma frase só, comparando o motor de busca atual com os novos lado a lado e votando no melhor resultado (modo **Comparar A/B**). O motor atual continua sendo o padrão até os testes provarem o contrário.
+- ⚙️ **Debaixo do Capô:** Fase 0 é uma bancada só-leitura (`scripts/embeddings_comparar.py`) que mede Recall@5/10, MRR@10, latência, vazão, RAM e VRAM, na CPU e na **A4000 (16 GB)**, com 64 GB de RAM. Candidatos: **EmbeddingGemma 2** (PyTorch e `onnx-community/embeddinggemma-2-ONNX` int8/q4, que substitui o `jinqiu193/trace`, não encontrado), **WeMM-Embedding-Omni-0.9B** (lê o vídeo junto com a trilha de som), **Jina v5 Omni Small** (só teste: licença não comercial), **Qwen3-VL-Embedding-2B** (sem áudio) e **Granite 97M R2** (só texto, mesma dimensão do MiniLM) contra o MiniLM + CLIP de hoje; o ranking **MTEB-BR** (português do Brasil) ajuda a pré-selecionar. Só depois de aprovado um motor vêm as coleções `__<motor>` ao lado das atuais, o seletor e o modo Comparar — a Fase 1 entra depois do `5A`, que mexe na mesma pasta `src/search/`.
+- ⚠️ **Decisões:** máquina respondida (64 GB + A4000); motor global × por projeto e indexação durante a análise × noturna ficaram para depois — ver [`PLANO_EMBEDDINGGEMMA2.md`](../docs/planos/PLANO_EMBEDDINGGEMMA2.md).
 
 ---
 
@@ -487,6 +492,9 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 ### 6D — Execução Pós-`E1.T9`: Banco de Casa & Calibração Real (`⏳ Bloqueado por Banco de Casa / APIs`)
 - 🎬 **Na Sala de Corte:** Trazer para dentro da versão nova todo o banco histórico de casa (~506 vídeos), conciliar sem perder anotações e calibrar detectores com material real de produção.
 - ⚙️ **Debaixo do Capô:** Reconciliar banco local × banco de casa (escolhendo via `ponte-banco-local-casa.html`), concluir triagem (~506 vídeos + `E1.T10`), calibrar PANNs/`visao_calibrar`, testes pagos `DINO-X`/`Jev`, integrar scripts `08_plano_sequencia` ao banco e preencher `06_gabaritos_avaliacao.md`.
+- ✅ **Já pronto (10/2026):** material de áudio sai da visão e ganha tipo de som local (PANNs); a rodada só de triagem tem piloto, teto de gasto e um relatório HTML para revisar com o vídeo na tela; o Jev confere a categoria da triagem (confirma / contradiz / insuficiente). Pilotos de 20 clipes custaram US$ 0,02 cada, e o verificador apontou justamente os clipes que mudaram de categoria entre rodadas.
+- ✅ **Base da triagem (05–06/10/2026, antes deste plano):** as categorias viraram dois eixos — **o que o material mostra** (Cena, Bastidor, Depoimento, Convívio, Evento, Teste, Documento, Terceiros, com categorias secundárias para vídeo misto) e a marca **fora do projeto** —, com regras de desempate e o **objetivo do projeto** (perguntado pelo Welcome Hub na criação) como contexto. A análise ganhou uma ordem que aproveita o contexto sem criar viés: a fala é transcrita antes da triagem, a triagem olha um quadro por plano, categoria incerta recebe a análise completa (**piso de esforço**), a categoria saiu do prompt da visão e o resumo final a confere (divergência vai para a fila de revisão; corrigir a categoria marca **análise desatualizada** e oferece reanálise, sem rodar nada sozinho). Rosto que você nomeou não some mais na reanálise, e fotos quase iguais viram **rajada** (limiar 0,80, uma análise a cada 10 fotos). Detalhes em [`ORDEM_DAS_ANALISES.md`](../docs/planos/ORDEM_DAS_ANALISES.md) §6 e [`REVISAO_CATEGORIAS.md`](../docs/planos/REVISAO_CATEGORIAS.md).
+- 📋 **Antes da rodada grande:** revisar os 20 clipes do piloto (`2026-10-07_1450_jev.html`), trocar a chave do TypeSafe nas Configurações e conferir a versão do Jev. Detalhes em [`REVISAO_CATEGORIAS.md`](../docs/planos/REVISAO_CATEGORIAS.md) §14.
 
 ---
 
@@ -538,6 +546,10 @@ Nenhuma decisão abaixo trava o trabalho imediato; cada uma ganhou um protótipo
 | **Worktrees Simultâneas & Hotspots (`H1–H6`)** | Pasta isolada do Git para cada agente trabalhar em paralelo sem sobrescrever outro; `status_worktrees.py` avisa se dois ramos tentarem mexer no mesmo arquivo-gargalo (`player.js`, `schema.py`, etc.). |
 | **WebMCP (`3A-web`, `navigator.modelContext`)** | Tomada leve dentro da aba do Chrome Dev que deixa agentes lerem agulha, VU meter e memória de vídeo direto em JSON enxuto, sem gastar tokens lendo HTML/DOM nem substituir sua aprovação. |
 | **Vitrine de Render & Relatório Conciso (`2A-evid`, `✅ Concluído: bc834ec`)** | Teste integrado via CLI/FFmpeg (0 tokens de DOM) em `19_vitrine_ampla_integrada.json` e `scripts/gerar_evidencia_entrega.py`, combinando a ferramenta nova com as antigas e entregando link do `.mp4` + prints PNG + waveform/LUFS + métricas — permitindo pular o teste manual quando já estiver perfeito. |
+| **Fora do projeto (`6D`)** | Segundo eixo da triagem: em vez de ser uma categoria, é uma marca que diz "isto veio no cartão mas não tem relação com o filme" (o vídeo do cachorro de alguém no set). Material assim recebe só o mínimo de análise para continuar achável na busca. |
+| **Rajada (`6D`)** | Sequência de fotos quase iguais tiradas em poucos segundos. A IA descreve só a primeira de cada grupo e as outras herdam a descrição; cada foto continua na biblioteca com seu próprio rosto e sua própria busca visual. Grupos longos recebem uma descrição nova a cada 10 fotos. |
+| **Piso de esforço (`6D`)** | Quando a triagem não tem certeza da categoria (confiança vazia ou baixa, ou a Laya discorda), o vídeo recebe a análise completa em vez da econômica. Erro de triagem nunca vira decupagem pobre. |
+| **Análise desatualizada (`6D`)** | Selo que aparece quando você corrige a categoria e a nova pede mais análise do que o vídeo recebeu (ex.: Convívio virou Cena). O Talho só avisa e oferece reanalisar; nada roda sozinho, e descer de categoria não apaga nada. |
 
 ---
 

@@ -339,7 +339,7 @@ Cada etapa = 1 commit (conventional commits em português), direto na main, só 
 | 6 | Mapa e gráficos de quadro cheio lentos | `alfa:false` (JPEG), PNG nível 1, `COMPOSICAO_PESADA` com estimativa, cancelamento entre fotos (D1) |
 | 7 | Falta de fonte ou de rede no render | vendorizar, lint, `COMPOSICAO_FONTE_AUSENTE`, rede bloqueada em 3 camadas |
 | 8 | Licença: GSAP não lido em primeira mão; OFL/ISC a documentar | não usar GSAP (decisão não depende do texto); `LICENCAS.md`; reler `gsap.com` antes de redistribuir qualquer coisa dele |
-| 9 | HTML do usuário e `allow_origins=["*"]` | v1 só biblioteca; CSP + sandbox + `postMessage` (4.8); restringir o CORS é assunto à parte |
+| 9 | HTML do usuário e `allow_origins=["*"]` | v1 só biblioteca; CSP + sandbox + `postMessage` (4.8); restringir o CORS é assunto à parte. **CORS restrito em `44077f0` (17/11/2026)**; as citações a `allow_origins=["*"]` neste documento descrevem o código de antes |
 | 10 | Regressão em títulos e legendas pelo modelo B | filtros testados; A/B dos títulos; cascata |
 | 11 | Canvas do Render Cache (`z-index:45`) cobrindo as camadas | E0 e E4 checam; correção de CSS para texto e composição |
 | 12 | D1 atrasa ou o BeginFrame não sai | D2 só precisa de D1 E1–E4 (CDP/`page.screenshot`) |

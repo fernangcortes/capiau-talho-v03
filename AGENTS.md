@@ -44,6 +44,7 @@ python scripts/status_worktrees.py
   - No **Antigravity**, use **apenas modelos Gemini 4** (`Carbon`, `Neon`, `Hydrogen`) — **nunca** gaste cota de modelos Claude lá.
   - Use **Claude (`Opus 5.5` / `Sonnet 5.5` / `Haiku 5.5`) exclusivamente no Claude Code**.
   - **Troca cruzada na revisão (`T4`):** diff feito no **Antigravity** → revisar no **Claude Code** (`cross-reviewer`) ou `dsh`; diff feito no **Claude Code** → revisar no **Antigravity** (`Gemini 4 Carbon High`) ou `dsh`; diff feito no **`dsh`** → revisar no **Antigravity** ou **Claude Code**.
+  - **Dispensa:** PR que só altera documentação (`docs/`, `site/`, arquivos `.md`) **não precisa de revisão cruzada**; basta `python scripts/verificar_docs.py` sem novos problemas.
 - Em docs: siga `.agents/skills/github-docs-and-wiki-standard/SKILL.md` (GFM pipe tables, SVGs em vez de Mermaid complexo, sem blocos `env` não declarados em `.env.example`).
 
 ## 5. Teste Integrado de Baixa Inferência, Relatório de Evidências & Freio Pré-Commit
@@ -56,3 +57,4 @@ Siga estritamente `.agents/rules/fluxo-entrega-teste-commit-diario.md`:
 4. **Pasta única de evidências (`evidencias/`, fora do GitHub):** salve todos os arquivos de evidência gerados em entregas/correções (`.mp4`, `.wav`, prints `.png`, `.receipt.json`, resumos) dentro de `evidencias/<YYYY-MM-DD>_<bloco>/` na raiz do projeto (pasta ignorada no `.gitignore`) — nunca apenas em pastas temporárias por ID de conversa.
 5. **PARE antes do `git commit`:** entregue o **Relatório Conciso de Evidências adaptado ao caso** (em render/vídeo: link do `.mp4` gerado + prints PNG + métricas; em áudio: links + print de waveform/LUFS/null-test; em UI: estado estruturado + 1–3 prints) junto com o roteiro curto de teste manual (que o usuário pode pular se o relatório já comprovar perfeição) e peça aprovação explícita.
 6. Somente após o *"aprovado"* do usuário faça o `git commit`, entregue o sumário (`Planejado` / `Realizado` / `Mudanças pelo caminho`) e pergunte se deseja atualizar o Plano Vivo (`site/`).
+7. **Fase final obrigatória — documentação depois do merge na `main`:** um bloco só está concluído depois que a documentação afetada (wiki, `README.md`, `USER_MANUAL.md`, `docs/usuario/`, `docs/dev/`, `.env.example`) foi atualizada e `python scripts/verificar_docs.py` passou com 0 problemas. Siga a Seção 6.5 do Grande Plano (`docs/planos/GRANDE_PLANO_UNIFICADO_2026-11.md`); a wiki só é publicada (`scripts/deploy_wiki.py`) com o "ok" do usuário.

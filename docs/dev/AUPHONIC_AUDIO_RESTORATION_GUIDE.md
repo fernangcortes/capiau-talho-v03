@@ -4,6 +4,20 @@
 > **Data de Registro:** 27 de Agosto de 2026  
 > **Status:** Especificação Técnica, Benchmark de Casos Reais e Modelo de Relatórios para o Talho NLE.
 
+> **Como ficou no código (conferido em 11/12/2026).** Este guia é a especificação de agosto. O que
+> foi implementado difere em alguns pontos; a referência de uso atual é a wiki
+> [Áudio: Diagnóstico e Restauração](https://github.com/fernangcortes/capiau-talho-v03/wiki/10.-Audio-Diagnostico-e-Restauracao).
+> - O Talho envia ao Auphonic só denoise, nivelamento e loudness: **Remove Reverb** e **Breath
+>   Reduction** (seção 2.2) não estão nas grades de `src/services/audio_cloud.py`.
+> - O alvo de loudness padrão do Talho é **-16 LUFS** com teto de **-1,5 dBTP**
+>   (`audio.analise.alvo_lufs`), não -23/-24 (seção 2.4, que descreve as opções do Auphonic).
+> - O classificador de tipo de som usa o modelo **PANNs Cnn10** (`src/media/audio_classificador.py`),
+>   não KNN (seção 6).
+> - A integração usa `POST /api/simple/productions.json` e consulta o status a cada 10 s
+>   (`src/worker_audio.py`, `INTERVALO_POLL_S`), sem webhook.
+> - O relatório interativo com waveform e marcadores (seção 6) não foi implementado: há uma lista
+>   de momentos com botões para saltar a agulha.
+
 ---
 
 ## 1. Visão Geral e Propósito

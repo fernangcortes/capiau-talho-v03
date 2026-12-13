@@ -4,6 +4,12 @@
 > **Canal principal:** `chrome` (`158.0.8127.108`)
 > **FFmpeg:** `C:\yt-dlp\ffmpeg.EXE`
 
+> **Como ler.** As medições comparam a cadeia de áudio rodando **na página do navegador**
+> (MA7 mede a velocidade desse render) com a reserva em FFmpeg. Na exportação padrão
+> (`render.audio_cadeia = auto`) o gate e o compressor ainda saem pelo **FFmpeg**
+> (`AUDIO_NAVEGADOR_PARIDADE_MEDIDA = False` em `src/export/video_render/fidelidade.py`);
+> a diferença que isso causa é a tabela MA12. A página só é usada com `render.audio_cadeia = navegador`.
+
 ## Canais testados
 
 | Canal | Disponível | Versão | SHA-256 (cadeia completa) |

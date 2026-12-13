@@ -19,5 +19,5 @@
 
 ## Regra de Revisão Cruzada e Final de Turno
 
-- **Revisão cruzada entre harnesses:** código produzido no Claude Code deve ser revisado no **Antigravity (`Gemini 4 Carbon High`)** ou no **`dsh`**; inversamente, use o `cross-reviewer` aqui no Claude Code para auditar diffs gerados no Antigravity ou no `dsh` (sem gastar cota Claude dentro do Antigravity).
+- **Revisão cruzada entre harnesses:** código produzido no Claude Code deve ser revisado no **Antigravity (`Gemini 4 Carbon High`)** ou no **`dsh`**; inversamente, use o `cross-reviewer` aqui no Claude Code para auditar diffs gerados no Antigravity ou no `dsh` (sem gastar cota Claude dentro do Antigravity). PR só de documentação (`docs/`, `site/`, `.md`) dispensa a revisão cruzada.
 - Nunca execute `git commit` em implementação funcional antes de entregar o **Relatório Conciso de Evidências** (vídeo `.mp4` + prints PNG + métricas conforme o caso, via CLI/FFmpeg/WebMCP de baixa inferência) e o roteiro curto opcional de teste manual, recebendo aprovação explícita do usuário.
