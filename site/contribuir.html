@@ -722,6 +722,7 @@
                             </div>
                         </div>
                         <p class="env-open">Depois, abra <span class="mono">http://localhost:8000</span> no navegador.</p>
+                        <p class="env-open"><strong>Várias frentes ao mesmo tempo?</strong> Cada frente vive numa worktree própria (<span class="mono">git worktree add</span>), e <span class="mono">python scripts/status_worktrees.py</span> mostra quem está mexendo em cada arquivo sensível. No Windows, <span class="mono">scripts/criar_atalho_worktree.ps1</span> cria um atalho que abre qualquer worktree com o banco e as mídias do repositório principal: com uma worktree abre direto, com várias mostra um seletor, e se ela já estiver aberta só traz o navegador. As worktrees dividem o mesmo índice de busca (Qdrant), então teste busca com uma de cada vez.</p>
                     </div>
                 </div>
 
@@ -917,9 +918,9 @@
                         <div class="ex__panel" role="tabpanel" id="ex-p-scripts" aria-labelledby="ex-t-scripts" hidden>
                             <p class="ex__path">scripts/</p>
                             <h4 class="ex__title">Utilitários</h4>
-                            <p class="ex__desc">Lançadores (Docker e local), publicação da wiki, comparação de bancos e as rodadas de triagem e calibração.</p>
+                            <p class="ex__desc">Lançadores (Docker, local e por worktree), publicação da wiki, comparação de bancos e as rodadas de triagem e calibração.</p>
                             <p class="ex__label">Arquivos de exemplo</p>
-                            <ul class="ex__files" role="list"><li>run-docker.ps1</li><li>run-local.ps1</li><li>deploy_wiki.py</li><li>comparar_bancos.py</li><li>launch_detached.py</li><li>triagem_rodada.py</li></ul>
+                            <ul class="ex__files" role="list"><li>run-docker.ps1</li><li>run-local.ps1</li><li>deploy_wiki.py</li><li>comparar_bancos.py</li><li>launch_detached.py</li><li>abrir_worktree.ps1</li><li>criar_atalho_worktree.ps1</li><li>status_worktrees.py</li><li>triagem_rodada.py</li></ul>
                             <p class="ex__tip"><strong>Ideia de contribuição:</strong> os lançadores são para Windows (PowerShell); um equivalente para Linux e macOS ajudaria muita gente.</p>
                             <a class="link-arrow" href="https://github.com/fernangcortes/capiau-talho-v03/tree/main/scripts">Ver <span class="mono">scripts/</span> no GitHub <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
                         </div>

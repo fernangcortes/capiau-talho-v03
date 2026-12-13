@@ -455,6 +455,7 @@
                                 <li data-reveal><strong>Clicou na linha, a agulha chega lá:</strong> busque por nome do clipe, pista, marcador, cor ou nota; um clique leva o playhead e centraliza a timeline exatamente naquele corte.</li>
                                 <li data-reveal><strong>Acompanha você enquanto assiste:</strong> ligue <em>Seguir agulha</em> para a lista rolar junto com o player, ou destaque a aba num segundo monitor como folha de revisão sempre aberta.</li>
                                 <li data-reveal><strong>Planilha pronta em <code class="inline">.csv</code>:</strong> exporte a lista filtrada (timecodes de entrada/saída, duração, fonte, alertas e notas) para decupagem, conferência com a direção ou checagem de direitos.</li>
+                                <li data-reveal><strong>Arrumar em lote e anotar pendências:</strong> selecione várias linhas e aplique a mesma ação de uma vez (cada lote vira um único passo de desfazer); crie <strong>To-Dos</strong> que você conclui ou reabre; escolha as colunas visíveis, e a tabela se ajusta sozinha quando o painel fica estreito.</li>
                             </ul>
                             <div class="cluster rc-idx-actions" data-reveal>
                                 <span class="chip chip--emerald"><span class="chip__dot"></span>Local · aba nativa destacável</span>
@@ -773,6 +774,8 @@
                             <li data-reveal><strong>Mede tudo:</strong> loudness (LUFS), pico real (dBTP), clipping, piso de ruído, LRA e correlação. Uma faixa mostra onde estourou, com momentos clicáveis.</li>
                             <li data-reveal><strong>Recuperação de áudio com IA local (DPDFNet 48 kHz):</strong> limpa gravações estouradas ou ruidosas <strong>100% offline</strong> via <code class="inline">sherpa-onnx</code> (<code class="inline">resgate_ia</code> e <code class="inline">voz_limpa_ia</code>), com sliders de <strong>Força (6–18 dB / Remover limite)</strong>, <strong>Mistura Original ↔ IA (0–100%)</strong> e prévia de 15 s antes de aplicar no trecho inteiro.</li>
                             <li data-reveal><strong>Ao vivo × renderizado em paridade:</strong> EQ, gate, compressor, ganho em borracha NLE e auto-ducking rodam ao vivo e no WAV tratado (48 kHz, 24 bits) — com alvo configurável (-24 a -12 LUFS com atalhos TV/Web/YT) e teto (-3 a -0,5 dBTP) sem tocar no original.</li>
+                                <li data-reveal><strong>Mixagem na própria timeline:</strong> desenhe o volume direto na forma de onda com a borracha (<kbd>Ctrl</kbd> para ajuste fino, <kbd>Shift</kbd> trava o eixo, <kbd>Alt</kbd> desenha contínuo), marque cada pista como <strong>Voz</strong>, <strong>Música</strong> ou <strong>SFX</strong> e, no botão direito do clipe de música, use <em>Abaixar sob a voz</em> para o auto-ducking. <em>Nivelar falas</em> iguala o volume frase a frase.</li>
+                                <li data-reveal><strong>Medidor estéreo no Program:</strong> VU e pico de -60 a 0 dBFS, retenção de pico e LED CLIP acima de -0,1 dB. Recolhe numa linha fina quando você precisa de espaço.</li>
                             <li data-reveal><strong>Explicações sob controle:</strong> botão <em>Explicações</em> no painel liga ou desliga na hora todas as descrições dos sliders (e 40 verbetes ⓘ no glossário explicam cada métrica na prática).</li>
                         </ul>
                         <div class="cluster rc-where" data-reveal>
@@ -841,6 +844,8 @@
                             <li data-reveal><strong>Preflight antes de começar:</strong> mídia ausente ou master sem os originais <em>bloqueia</em> a exportação em vez de renderizar preto. Limitações conhecidas viram aviso âmbar, com a lista dos clipes.</li>
                             <li data-reveal><strong>Rascunho e master pelo mesmo grafo:</strong> o rascunho usa os proxies; o master, os originais. Muda o custo, não a fidelidade.</li>
                             <li data-reveal><strong>Fila, progresso real e cancelamento</strong> que encerra o processo e descarta o parcial. Se houver GPU (NVENC, QSV ou AMF), o encode usa; senão, a CPU.</li>
+                                <li data-reveal><strong>Cor com a etiqueta certa:</strong> o MP4 sai em Rec.709 SDR com as etiquetas corretas, vídeo HD sem etiqueta é lido como BT.709 e os proxies carregam as etiquetas reais da câmera, para a cor não mudar de um player para outro.</li>
+                                <li data-reveal><strong>Recibo de cada render:</strong> ao lado do MP4 fica um <code class="inline">.receipt.json</code> que registra como aquele arquivo foi feito, gravado de forma atômica.</li>
                         </ul>
                         <div class="cluster rc-where" data-reveal>
                             <span class="chip chip--emerald"><span class="chip__dot"></span>Local, pelo FFmpeg</span>
