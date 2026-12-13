@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 208 rotas em 11 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 212 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -446,6 +446,15 @@ Total: 208 rotas em 11 grupos. A documentação interativa completa (parâmetros
 | :--- | :--- | :--- |
 | POST | `/api/audio/ducking` | Gera curva editavel de ducking para a trilha a partir das falas da timeline. |
 | POST | `/api/audio/nivelador` | Gera faixa editavel volume_nivelador por RMS em janelas (nao e LUFS). |
+
+### Cor
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| GET | `/api/cor/capacidades` |  |
+| GET | `/api/video/{video_id}/cor` |  |
+| PUT | `/api/video/{video_id}/cor/transformacao` |  |
+| POST | `/api/video/{video_id}/proxy/regenerar` |  |
 
 ### Entities
 

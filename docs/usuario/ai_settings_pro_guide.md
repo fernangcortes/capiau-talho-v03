@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 164 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 165 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -842,5 +842,11 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `ui.track_mode` | Cor das trilhas | `coloridas` | `coloridas`, `dessaturadas`, `mono` | simple | both |  | Coloridas: cada tipo de trilha com sua cor, como sempre. Dessaturadas: as mesmas cores, apagadas, para a imagem e a seleção saltarem. Mono: tudo em cinza, diferenciado pelo tom. |
 | `ui.text_contrast` | Contraste do texto secundário | `padrao` | `padrao`, `medio`, `alto` | simple | both |  | O cinza de horários, legendas e rótulos. Padrão é o de sempre; Médio e Alto clareiam o cinza para ler melhor em texto pequeno. |
 | `ui.tabs_mode` | Abas dos painéis | `linha` | `linha`, `pe` | simple | both |  | Em linha: as abas ficam no topo do painel aberto, como sempre. Em pé: o painel aberto usa a mesma barra de ícones do estado recolhido, ao lado; recolher só esconde o conteúdo e os ícones não mudam de lugar. |
+
+#### Cor (`color`)
+
+| Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `color.raw_auto_bright` | Clarear fotos RAW automaticamente | desligado |  | simple | global | sim | Desligado (recomendado), cada foto RAW (.CR2) aparece com a exposição real em que foi tirada, e duas fotos da mesma cena ficam iguais. Ligado, o programa clareia cada foto por conta própria, de um jeito diferente em cada uma (era o comportamento antigo). Vale para fotos importadas ou refeitas depois da mudança; as que já existem só mudam quando a pré-visualização é refeita. |
 
 <!-- GERADO:CONFIG:FIM -->

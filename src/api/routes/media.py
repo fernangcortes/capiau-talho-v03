@@ -89,6 +89,9 @@ def _scan_dir_names(directory) -> set:
         return set()
 
 
+from src.color import transformacao as _transformacao  # noqa: E402  (Frente G2b)
+
+
 @router.get("/api/videos")
 def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):
     """Lista todos os vídeos cadastrados no projeto."""
@@ -110,6 +113,15 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
         proxy_rel = f"proxy_vid_{v['id']}.mp4"
         if proxy_rel in proxy_names:
             v['proxy_path'] = f"/proxies/{proxy_rel}"
+            # Frente G2b: proxy regenerado com outra cor muda de URL, senao o
+            # navegador continua tocando o antigo do cache. So midias com
+            # transformacao assada ganham ?v= (as demais seguem identicas).
+            if v.get('proxy_transform_hash'):
+                v['proxy_path'] += f"?v={str(v['proxy_transform_hash'])[:8]}"
+        # Frente G2b: estado do proxy frente a transformacao desejada, so para
+        # midias que tem (ou tiveram) transformacao -- o Indice acende o selo.
+        if v.get('input_transform') or v.get('proxy_transform_hash') or _transformacao.transfer_hdr(v):
+            v['cor_estado_proxy'] = _transformacao.estado_proxy(v)['estado']
         else:
             from src.services.s3_service import S3Service
             s3_service = S3Service.get_instance()
@@ -1407,7 +1419,7 @@ def get_photo_file(photo_id: int, raw: bool = Query(False, description="RAW em r
                    conn: sqlite3.Connection = Depends(get_db_conn)):
     """Retorna uma imagem exibível no browser."""
     from fastapi.responses import FileResponse
-    from src.media.image_processing import decode_raw_to_jpeg, RAW_EXTENSIONS
+    from src.media.image_processing import raw_revelado_em_cache, RAW_EXTENSIONS
     cursor = conn.cursor()
     cursor.execute("SELECT filepath FROM photo WHERE id = ?", (photo_id,))
     row = cursor.fetchone()
@@ -1419,8 +1431,8 @@ def get_photo_file(photo_id: int, raw: bool = Query(False, description="RAW em r
     ext = photo_path.suffix.lower()
 
     if raw and ext in RAW_EXTENSIONS and photo_path.exists():
-        full = CONFIG.BASE_DIR / "data" / "cache" / "raw" / f"full_photo_{photo_id}.jpg"
-        if full.exists() or decode_raw_to_jpeg(photo_path, full):
+        full = raw_revelado_em_cache(photo_id, photo_path)
+        if full is not None:
             return FileResponse(full, media_type="image/jpeg")
 
     if photo_path.exists() and ext in WEB_EXT:

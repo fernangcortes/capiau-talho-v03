@@ -132,6 +132,16 @@ class MediaRepository:
         )
 
     @staticmethod
+    def set_proxy_transform_hash(conn: sqlite3.Connection, video_id: int, valor: Optional[str]) -> None:
+        """Hash da transformacao de cor ASSADA no proxy (Frente G2b; NULL = proxy cru)."""
+        conn.execute("UPDATE video SET proxy_transform_hash = ? WHERE id = ?", (valor, int(video_id)))
+
+    @staticmethod
+    def set_input_transform(conn: sqlite3.Connection, video_id: int, valor: Optional[str]) -> None:
+        """Transformacao de entrada DESEJADA (JSON; NULL = automatico). Ver src/color/transformacao.py."""
+        conn.execute("UPDATE video SET input_transform = ? WHERE id = ?", (valor, int(video_id)))
+
+    @staticmethod
     def update_photo_color(conn: sqlite3.Connection, photo_id: int, dados: Dict[str, Any]) -> bool:
         """Grava o bloco de cor de uma foto."""
         return MediaRepository._update_color(

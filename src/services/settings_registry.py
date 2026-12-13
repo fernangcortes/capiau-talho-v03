@@ -53,6 +53,7 @@ CATEGORIES = [
     {"id": "faces",         "label": "Rostos",               "icon": "fa-user"},
     {"id": "hardware",      "label": "Hardware & GPU",       "icon": "fa-microchip"},
     {"id": "appearance",    "label": "Aparência",            "icon": "fa-palette"},
+    {"id": "color",         "label": "Cor",                  "icon": "fa-swatchbook"},
     {"id": "local_models",  "label": "Modelos locais",       "icon": "fa-download"},
     {"id": "prompts",       "label": "Prompts",              "icon": "fa-terminal", "pro_only": True},
 ]
@@ -1020,6 +1021,15 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "help": "Controla onde os modelos de busca semântica e visão local (CLIP para busca por texto de fotos e MiniLM para falas) serão carregados. No modo 'Automático', os modelos rodam na CPU para economizar os 2.0 GB de VRAM da GPU para a renderização de vídeo, garantindo estabilidade máxima sem riscos de estouro de memória.",
         "help_tech": "Define a string de dispositivo enviada ao PyTorch / SentenceTransformer ('cpu', 'directml', 'cuda'). Com 2.0 GB de VRAM, a CPU preserva memória dedicada livre para o decodificador/codificador de hardware do FFmpeg.",
         "category": "hardware", "level": "pro", "scope": "global", "requires_reprocess": False,
+    },
+
+    # -- Cor técnica (Estágio 4A; docs/planos/PLANO_COR_OCIO.md §0.3/§1.2) ----------
+    {
+        "key": "color.raw_auto_bright", "type": "bool", "default": False,
+        "label": "Clarear fotos RAW automaticamente",
+        "help": "Desligado (recomendado), cada foto RAW (.CR2) aparece com a exposição real em que foi tirada, e duas fotos da mesma cena ficam iguais. Ligado, o programa clareia cada foto por conta própria, de um jeito diferente em cada uma (era o comportamento antigo). Vale para fotos importadas ou refeitas depois da mudança; as que já existem só mudam quando a pré-visualização é refeita.",
+        "help_tech": "rawpy.postprocess(no_auto_bright=not valor) em src/media/image_processing.revelar_raw; parâmetros gravados em photo.raw_params_json. auto_bright_thr do rawpy estica a exposição até clipar 1% dos pixels, calculado foto a foto.",
+        "category": "color", "level": "simple", "scope": "global", "requires_reprocess": True,
     },
 
     # -- Aparência da interface (docs/planos/PLANO_TEMA_NEUTRO.md) ------------------------

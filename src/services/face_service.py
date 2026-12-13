@@ -894,13 +894,9 @@ class FaceService:
 
     def _decode_raw_photo(self, photo_id: int, raw_path: str) -> Optional[str]:
         """Decodifica um RAW (CR2/NEF/…) em resolução total; devolve um JPEG (com cache)."""
-        from src.media.image_processing import decode_raw_to_jpeg
-        out = Path("data/cache/raw") / f"full_photo_{photo_id}.jpg"
-        if out.exists():
-            return str(out)
-        if decode_raw_to_jpeg(Path(raw_path), out):
-            return str(out)
-        return None
+        from src.media.image_processing import raw_revelado_em_cache
+        out = raw_revelado_em_cache(photo_id, Path(raw_path))
+        return str(out) if out is not None else None
 
     def _cv2_grab_frame(self, src: str, timestamp: float, out_path: Path) -> bool:
         """Lê um frame no timestamp via cv2 e salva em out_path. True se ok."""
