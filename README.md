@@ -133,7 +133,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Timeline e NLE | Player que compõe todas as pistas de vídeo, reverso e render cache preservado no desfazer/refazer | Estável |
 | Timeline e NLE | Diálogos próprios no estilo NLE, workspaces, dock de painéis, janelas destacáveis e keymap com 6 perfis | Estável |
 | Timeline e NLE | **Índice de Sequência**: lista de todos os clipes, QC mecânico, seleção múltipla, edição em lote e To-Do | Beta |
-| Timeline e NLE | Múltiplas timelines em abas e clones de timeline | Em desenvolvimento |
+| Timeline e NLE | Múltiplas timelines em abas, copiar e colar entre abas e clone isolado (IA) para experimentar sem risco | Beta |
 | Áudio | Diagnóstico (LUFS, pico, clipping, ruído) e presets de tratamento renderizados em WAV derivado | Beta |
 | Áudio | Medidor estéreo ao vivo, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
 | Áudio | Recuperação de voz por IA local (DPDFNet via sherpa-onnx) com intensidade, loudness e teto; Auphonic na nuvem (opcional) | Beta |
@@ -243,8 +243,9 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
 
 - **Concluído:** a Suíte NLE Clássico; a fundação da timeline por sequência (Estágio 1); o Índice de
   Sequência (2A); o bloco de áudio completo com ducking e recuperação por IA local (2B); o servidor
-  MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads).
-- **Em andamento:** múltiplas timelines em abas e clones (2D) e a calibração da triagem automática.
+  MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
+  múltiplas timelines em abas com clone isolado (2D).
+- **Em andamento:** a calibração da triagem automática.
 - **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); cor técnica com
   OpenColorIO, legendas e ASR local mais confiável (Estágio 4); busca em 3 passos e OCR local
   (Estágio 5).

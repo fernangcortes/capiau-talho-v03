@@ -576,6 +576,54 @@ export const COMMANDS_CATALOG = [
         description: "Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa"
     },
     {
+        id: "edit.copy_clips",
+        category: "edit",
+        label: "Copiar Clipes Selecionados (Entre Abas)",
+        description: "Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências"
+    },
+    {
+        id: "edit.cut_clips",
+        category: "edit",
+        label: "Recortar Clipes Selecionados (Entre Abas)",
+        description: "Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual"
+    },
+    {
+        id: "edit.paste_clips",
+        category: "edit",
+        label: "Colar Clipes na Agulha (Entre Abas)",
+        description: "Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições"
+    },
+    {
+        id: "timeline.save_sequence",
+        category: "canvas_history",
+        label: "Salvar Sequência Ativa",
+        description: "Persiste a sequência da aba ativa no banco de dados do projeto"
+    },
+    {
+        id: "timeline.new_sequence",
+        category: "canvas_history",
+        label: "Nova Aba de Sequência",
+        description: "Cria e ativa uma nova sequência vazia em uma nova aba da timeline"
+    },
+    {
+        id: "timeline.close_sequence_tab",
+        category: "canvas_history",
+        label: "Fechar Aba de Sequência Ativa",
+        description: "Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior"
+    },
+    {
+        id: "timeline.prev_sequence_tab",
+        category: "canvas_history",
+        label: "Aba de Sequência Anterior",
+        description: "Alterna instantaneamente para a sequência aberta à esquerda na barra de abas"
+    },
+    {
+        id: "timeline.next_sequence_tab",
+        category: "canvas_history",
+        label: "Próxima Aba de Sequência",
+        description: "Alterna instantaneamente para a sequência aberta à direita na barra de abas"
+    },
+    {
         id: "history.undo",
         category: "canvas_history",
         label: "Desfazer Ação (Undo)",
@@ -923,6 +971,14 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
+        "edit.copy_clips": ["Ctrl+KeyC"],
+        "edit.cut_clips": ["Ctrl+KeyX"],
+        "edit.paste_clips": ["Ctrl+KeyV"],
+        "timeline.save_sequence": ["Ctrl+KeyS"],
+        "timeline.new_sequence": ["Ctrl+Alt+KeyN"],
+        "timeline.close_sequence_tab": ["Ctrl+Alt+KeyW"],
+        "timeline.prev_sequence_tab": ["Ctrl+Alt+BracketLeft", "Alt+PageUp"],
+        "timeline.next_sequence_tab": ["Ctrl+Alt+BracketRight", "Alt+PageDown"],
 
         // Layout & Workspace (Numpad & Slots)
         "workspace.numpad_1": ["Numpad1"],
@@ -1072,7 +1128,15 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
-        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"]
+        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
+        "edit.copy_clips": ["Ctrl+KeyC"],
+        "edit.cut_clips": ["Ctrl+KeyX"],
+        "edit.paste_clips": ["Ctrl+KeyV"],
+        "timeline.save_sequence": ["Ctrl+KeyS"],
+        "timeline.new_sequence": ["Ctrl+Alt+KeyN"],
+        "timeline.close_sequence_tab": ["Ctrl+Alt+KeyW"],
+        "timeline.prev_sequence_tab": ["Ctrl+Alt+BracketLeft", "Alt+PageUp"],
+        "timeline.next_sequence_tab": ["Ctrl+Alt+BracketRight", "Alt+PageDown"]
     },
 
     // 3. Adobe Premiere Pro
@@ -1171,7 +1235,15 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Ctrl+Shift+KeyL", "Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
-        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"]
+        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
+        "edit.copy_clips": ["Ctrl+KeyC"],
+        "edit.cut_clips": ["Ctrl+KeyX"],
+        "edit.paste_clips": ["Ctrl+KeyV"],
+        "timeline.save_sequence": ["Ctrl+KeyS"],
+        "timeline.new_sequence": ["Ctrl+Alt+KeyN"],
+        "timeline.close_sequence_tab": ["Ctrl+Alt+KeyW"],
+        "timeline.prev_sequence_tab": ["Ctrl+Alt+BracketLeft", "Alt+PageUp"],
+        "timeline.next_sequence_tab": ["Ctrl+Alt+BracketRight", "Alt+PageDown"]
     },
 
     // 4. DaVinci Resolve
@@ -1270,7 +1342,15 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Alt+Shift+KeyL", "Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
-        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"]
+        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
+        "edit.copy_clips": ["Ctrl+KeyC"],
+        "edit.cut_clips": ["Ctrl+KeyX"],
+        "edit.paste_clips": ["Ctrl+KeyV"],
+        "timeline.save_sequence": ["Ctrl+KeyS"],
+        "timeline.new_sequence": ["Ctrl+Alt+KeyN"],
+        "timeline.close_sequence_tab": ["Ctrl+Alt+KeyW"],
+        "timeline.prev_sequence_tab": ["Ctrl+Alt+BracketLeft", "Alt+PageUp"],
+        "timeline.next_sequence_tab": ["Ctrl+Alt+BracketRight", "Alt+PageDown"]
     },
 
     // 5. Apple Final Cut Pro
@@ -1369,7 +1449,15 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
-        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"]
+        "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
+        "edit.copy_clips": ["Ctrl+KeyC"],
+        "edit.cut_clips": ["Ctrl+KeyX"],
+        "edit.paste_clips": ["Ctrl+KeyV"],
+        "timeline.save_sequence": ["Ctrl+KeyS"],
+        "timeline.new_sequence": ["Ctrl+Alt+KeyN"],
+        "timeline.close_sequence_tab": ["Ctrl+Alt+KeyW"],
+        "timeline.prev_sequence_tab": ["Ctrl+Alt+BracketLeft", "Alt+PageUp"],
+        "timeline.next_sequence_tab": ["Ctrl+Alt+BracketRight", "Alt+PageDown"]
     }
 };
 

@@ -465,6 +465,21 @@ Além da seleção e da lâmina (`C` corta uma pista; `Shift+C` corta todas), tr
 
 > **Atenção:** `U` seleciona a ferramenta Slide; ela não desvincula áudio e vídeo (para isso, veja 5.8). `V` volta à ferramenta de seleção.
 
+### 5.28 Várias sequências em abas e clone isolado (IA)
+
+Acima do cabeçalho da timeline fica a barra de abas de sequência. Cada aba é uma timeline completa e separada (pistas, clipes, histórico de desfazer e cache de render próprios), e mexer numa aba não muda as outras.
+
+- **Nova aba:** botão **+** ou `Ctrl + Alt + N`. **Trocar:** clique na aba, ou `Ctrl + Alt + [` e `Ctrl + Alt + ]`. **Fechar:** **×** ou `Ctrl + Alt + W`.
+- **Renomear:** duplo clique no nome da aba. **Salvar:** `Ctrl + S`; a bolinha na aba indica alteração não salva.
+- **Mais opções:** botão direito na aba (duplicar, clone isolado, salvar como nova versão, fechar outras, excluir do banco) e a seta **⌄** (abrir sequências salvas do projeto).
+- **Copiar e colar entre abas:** `Ctrl + C` numa aba e `Ctrl + V` em outra colam na agulha, cuidando de transições, pistas e quadros por segundo diferentes.
+- **Recolher a barra:** seta **⌃** no canto da barra, ou duplo clique no espaço vazio. Fica uma linha ciano fina; clique nela para reabrir.
+- **Ao reabrir o projeto,** as abas voltam na mesma ordem, com a mesma aba ativa.
+
+**Clone isolado (IA).** Botão direito na aba → **Criar clone isolado (IA)**. É uma cópia ligada à sequência original, marcada com o selo violeta **IA**. Serve para experimentar sem risco: teste outra ordem, uma versão mais curta ou outro ritmo no clone; se gostar, copie os trechos para a original; se não, feche o clone. A original não é tocada. No Estágio 3B do plano, a IA e os agentes MCP vão editar só dentro de clones, e você vai comparar e aceitar por trecho.
+
+Detalhes e status de cada recurso: [wiki, página 05, seção 15](wiki/05.-Timeline-e-Edicao-Multipista.md#15-sequências-keyframes-e-histórico).
+
 ---
 
 ## 6. Tratamento de áudio: diagnóstico, presets e comparação A/B
@@ -955,6 +970,9 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
 | `F` | Ativar / Desativar Clipe (Mute / Bypass) | Alterna se o clipe selecionado (ou sob a agulha) está ativo ou desativado |
+| `Ctrl + C` | Copiar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados (com vínculo A/V e transições internas) para o clipboard compartilhado entre sequências |
+| `Ctrl + X` | Recortar Clipes Selecionados (Entre Abas) | Copia os clipes selecionados para o clipboard compartilhado e os remove da sequência atual |
+| `Ctrl + V` | Colar Clipes na Agulha (Entre Abas) | Cola os clipes copiados na posição atual da agulha na sequência ativa, adaptando FPS e evitando sobreposições |
 
 ##### 4. Marcadores
 
@@ -988,6 +1006,11 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
+| `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
+| `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
+| `Ctrl + Alt + W` | Fechar Aba de Sequência Ativa | Fecha a aba ativa mantendo a sequência salva no banco de dados para reabertura posterior |
+| `Ctrl + Alt + [` ou `Alt + PageUp` | Aba de Sequência Anterior | Alterna instantaneamente para a sequência aberta à esquerda na barra de abas |
+| `Ctrl + Alt + ]` ou `Alt + PageDown` | Próxima Aba de Sequência | Alterna instantaneamente para a sequência aberta à direita na barra de abas |
 | `Ctrl + Z` | Desfazer Ação (Undo) | Desfaz a última alteração realizada na timeline |
 | `Ctrl + Shift + Z` ou `Ctrl + Y` | Refazer Ação (Redo) | Refaz a edição desfeita anteriormente |
 | `Ctrl + Shift + S` | Salvar Preset de Workspace | Abre o diálogo para salvar o layout visual atual da interface |

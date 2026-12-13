@@ -655,16 +655,21 @@ async function _carregarTimelines() {
             _el.timelineSelect.disabled = true;
         } else {
             _el.timelineSelect.disabled = false;
-            // A listagem da API vem em id DESC (ProjectRepository.list_timelines):
-            // a primeira é a versão mais recente, então é ela a seleção padrão.
-            _estado.timelines.forEach((tl, idx) => {
+            // Prioriza a sequência da aba ativa (Task 25 / 2D) caso já salva no banco;
+            // senão seleciona a versão mais recente (id DESC).
+            const activeDbId = (TIMELINE_STATE && TIMELINE_STATE.dbId) ? Number(TIMELINE_STATE.dbId) : null;
+            const preferredTl = activeDbId
+                ? _estado.timelines.find(tl => Number(tl.id) === activeDbId)
+                : null;
+            const defaultId = preferredTl ? Number(preferredTl.id) : (Number(_estado.timelines[0].id) || null);
+            _estado.timelines.forEach((tl) => {
                 const opt = document.createElement("option");
                 opt.value = String(tl.id);
                 opt.textContent = `${tl.name || "(sem nome)"} · ${Number(tl.clip_count || 0)} clipes`;
-                if (idx === 0) opt.selected = true;
+                if (Number(tl.id) === defaultId) opt.selected = true;
                 _el.timelineSelect.appendChild(opt);
             });
-            _estado.timelineId = Number(_estado.timelines[0].id) || null;
+            _estado.timelineId = defaultId;
         }
     }
 
@@ -1509,20 +1514,30 @@ async function salvarTimelineDaTela() {
     }
     try {
         const { CapIAuAPI } = await import("./api.js");
-        const base = (_estado.timelines.find(t => Number(t.id) === Number(_estado.timelineId)) || {}).name
-            || (TIMELINE_STATE && TIMELINE_STATE.nome) || "Timeline";
-        const carimbo = new Date().toISOString().slice(0, 16).replace("T", " ");
-        // Mesma serializacao do botao "Salvar timeline" (timelinePersistencia.js).
-        // Clipes desativados vao com disabled:true; o render os pula.
-        const fps = Number(TIMELINE_STATE.fps) || 24;
-        const cortes = cortesParaSalvar(STATE.activeTimelineCuts, fps);
-        const r = await CapIAuAPI.saveTimeline(
-            STATE.currentProjectId, `${base} (export ${carimbo})`,
-            "Versão salva pelo painel de exportação",
-            cortes, TIMELINE_STATE.serializeTracks(),
-            fps, TIMELINE_STATE.width || 1920, TIMELINE_STATE.height || 1080
-        );
-        const novoId = r && (r.timeline_id || r.id);
+        let novoId = null;
+        // Com abas (2D): salva a aba ativa no lugar (PATCH se já tem dbId, POST se não),
+        // mantendo aba e banco vinculados e sem criar versão "(export ...)" separada.
+        const abas = (typeof window !== "undefined") ? window.sequenceTabsManager : null;
+        if (abas && typeof abas.saveSequenceToDb === "function") {
+            const salvoId = await abas.saveSequenceToDb(null);
+            novoId = salvoId || null;
+            if (!novoId) throw new Error("não foi possível salvar a aba ativa");
+        } else {
+            const base = (_estado.timelines.find(t => Number(t.id) === Number(_estado.timelineId)) || {}).name
+                || (TIMELINE_STATE && TIMELINE_STATE.nome) || "Timeline";
+            const carimbo = new Date().toISOString().slice(0, 16).replace("T", " ");
+            // Mesma serializacao do botao "Salvar timeline" (timelinePersistencia.js).
+            // Clipes desativados vao com disabled:true; o render os pula.
+            const fps = Number(TIMELINE_STATE.fps) || 24;
+            const cortes = cortesParaSalvar(STATE.activeTimelineCuts, fps);
+            const r = await CapIAuAPI.saveTimeline(
+                STATE.currentProjectId, `${base} (export ${carimbo})`,
+                "Versão salva pelo painel de exportação",
+                cortes, TIMELINE_STATE.serializeTracks(),
+                fps, TIMELINE_STATE.width || 1920, TIMELINE_STATE.height || 1080
+            );
+            novoId = r && (r.timeline_id || r.id);
+        }
         if (!novoId) throw new Error("o servidor não devolveu o id da timeline salva");
         _toast("Timeline salva. A exportação vai usar esta versão.", "success");
         // Recarrega a lista e seleciona a nova versão: o usuário pediu para

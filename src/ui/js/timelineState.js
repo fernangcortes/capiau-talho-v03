@@ -21,6 +21,19 @@ export function normalizeAudioTrackRole(role) {
  * @param {number} fps - Taxa de quadros.
  * @returns {number} Segundos (float).
  */
+/** Clipe que não carrega áudio próprio: foto, fundo de cor, camada de ajuste ou texto. */
+export function isSyntheticGeneratorClip(clip) {
+    if (!clip) return false;
+    const id = String(clip.id || "");
+    return clip.type === "photo" ||
+        clip.kind === "color_matte" || clip.kind === "adjustment" ||
+        clip.type === "color_matte" || clip.type === "adjustment" ||
+        clip.type === "text" || clip.kind === "text" ||
+        Boolean(clip.color) ||
+        id.startsWith("cut_matte_") || id.startsWith("matte_") ||
+        id.startsWith("cut_adj_") || id.startsWith("adj_");
+}
+
 export function framesToSeconds(frames, fps = 24) {
     return frames / fps;
 }
@@ -712,10 +725,21 @@ export class CapiauTimelineState {
         _seqInstanceCounter += 1;
         this.id = opts.id ? String(opts.id) : `seq_${_seqInstanceCounter}`;
         this.name = opts.name ? String(opts.name) : "Sequência Principal";
-        this.kind = opts.kind ? String(opts.kind) : "edit"; // "edit" | "ghost" | "scene" | "selects" | "escaleta" | "master"
+        this.kind = opts.kind ? String(opts.kind) : "edit"; // "edit" | "ghost" | "ai_clone" | "scene" | "selects" | "escaleta" | "master"
+        this.dbId = (opts.dbId !== undefined && opts.dbId !== null && Number.isFinite(Number(opts.dbId)))
+            ? Number(opts.dbId)
+            : null;
+        this.parentTimelineDbId = (opts.parentTimelineDbId !== undefined && opts.parentTimelineDbId !== null && Number.isFinite(Number(opts.parentTimelineDbId)))
+            ? Number(opts.parentTimelineDbId)
+            : null;
+        this.description = opts.description ? String(opts.description) : "";
+        this.tabOrder = Number.isFinite(Number(opts.tabOrder)) ? Number(opts.tabOrder) : 0;
         this.baseSequenceId = opts.baseSequenceId ?? null;
         this.baseRevision = opts.baseRevision ?? null;
         this.revision = Number.isFinite(Number(opts.revision)) ? Number(opts.revision) : 1;
+        this.savedRevision = Number.isFinite(Number(opts.savedRevision)) ? Number(opts.savedRevision) : this.revision;
+        this.isDirty = opts.isDirty !== undefined ? Boolean(opts.isDirty) : false;
+        this.dbUpdatedAt = opts.dbUpdatedAt || null;
         this.author = opts.author || "user";
         this.brief = opts.brief || null;
         this.createdAt = opts.createdAt || new Date().toISOString();
@@ -890,10 +914,143 @@ export class CapiauTimelineState {
         return this._setCuts(val, options);
     }
 
+    isGhostClone() {
+        return this.kind === "ghost" || this.kind === "ai_clone";
+    }
+
+    getDbKind() {
+        return this.isGhostClone() ? "ai_clone" : "sequence";
+    }
+
     bumpRevision() {
+        const wasDirty = Boolean(this.isDirty);
         this.revision = (Number(this.revision) || 1) + 1;
         this.updatedAt = new Date().toISOString();
+        this.isDirty = true;
+        if (!wasDirty) {
+            this._emit("sequenceDirtyChanged", {
+                sequenceId: this.id,
+                dbId: this.dbId,
+                isDirty: true,
+                revision: this.revision,
+            });
+        }
         return this.revision;
+    }
+
+    /**
+     * Marca a sequência como salva no banco.
+     * `upToRevision`: revisão capturada ANTES do request assíncrono. Se o usuário editou
+     * durante o save (revision > upToRevision), a aba continua suja e nada se perde no reload.
+     */
+    markSaved(dbId = undefined, { silent = false, upToRevision = null } = {}) {
+        if (dbId !== undefined && dbId !== null && Number.isFinite(Number(dbId))) {
+            this.dbId = Number(dbId);
+        }
+        const hasTarget = upToRevision !== null && upToRevision !== undefined && Number.isFinite(Number(upToRevision));
+        const target = hasTarget ? Number(upToRevision) : this.revision;
+        this.savedRevision = Math.min(target, this.revision);
+        this.isDirty = this.revision > this.savedRevision;
+        this.updatedAt = new Date().toISOString();
+        if (!silent) {
+            this._emit("sequenceDirtyChanged", {
+                sequenceId: this.id,
+                dbId: this.dbId,
+                isDirty: this.isDirty,
+                revision: this.revision,
+            });
+            if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && !this.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+                STATE.emit("sequencesListChanged", SEQUENCE_MANAGER.listSequences());
+            }
+        }
+        return this;
+    }
+
+    buildUiStatePayload() {
+        return {
+            playheadFrame: this.playheadFrame || 0,
+            zoom: this.zoom || 0.5,
+            scrollLeftFrame: this.scrollLeftFrame || 0,
+            scrollTop: this.scrollTop || 0,
+            trackHeightScale: this.trackHeightScale || 1.0,
+            inFrame: this.inFrame ?? null,
+            outFrame: this.outFrame ?? null,
+            previewZoom: this.previewZoom || "fit",
+            previewPanX: this.previewPanX || 0,
+            previewPanY: this.previewPanY || 0,
+            activeTool: this.activeTool || "select",
+            selectedTrack: this.selectedTrack || "V1",
+            markers: deepCloneSequenceValue(this.markers, []),
+            transitions: deepCloneSequenceValue(this.transitions, []),
+            ghostTrack: deepCloneSequenceValue(this.ghostTrack, []),
+            clientKind: this.kind || "edit",
+            author: this.author || "user",
+            brief: this.brief ?? null,
+        };
+    }
+
+    applyUiStatePayload(rawUiState, { silent = true } = {}) {
+        if (!rawUiState) return this;
+        let data = rawUiState;
+        if (typeof rawUiState === "string") {
+            try {
+                data = JSON.parse(rawUiState);
+            } catch (_) {
+                return this;
+            }
+        }
+        if (!data || typeof data !== "object") return this;
+        const prevSuppress = this._suppressGlobalEmit;
+        if (silent) this._suppressGlobalEmit = true;
+        try {
+            if (data.playheadFrame !== undefined && data.playheadFrame !== null) {
+                this.playheadFrame = Math.max(0, Math.round(Number(data.playheadFrame) || 0));
+            }
+            if (data.zoom !== undefined && Number(data.zoom) > 0) {
+                this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, Number(data.zoom)));
+            }
+            if (data.scrollLeftFrame !== undefined) this.scrollLeftFrame = Math.max(0, Number(data.scrollLeftFrame) || 0);
+            if (data.scrollTop !== undefined) this.scrollTop = Math.max(0, Number(data.scrollTop) || 0);
+            if (data.trackHeightScale !== undefined && Number(data.trackHeightScale) > 0) {
+                this.trackHeightScale = Number(data.trackHeightScale);
+            }
+            if (data.inFrame !== undefined) this.inFrame = data.inFrame;
+            if (data.outFrame !== undefined) this.outFrame = data.outFrame;
+            if (data.previewZoom !== undefined) this.previewZoom = data.previewZoom;
+            if (data.previewPanX !== undefined) this.previewPanX = Number(data.previewPanX) || 0;
+            if (data.previewPanY !== undefined) this.previewPanY = Number(data.previewPanY) || 0;
+            if (data.activeTool) this.activeTool = String(data.activeTool);
+            if (data.selectedTrack !== undefined) this.selectedTrack = data.selectedTrack;
+            if (Array.isArray(data.markers)) this.markers = deepCloneSequenceValue(data.markers, []);
+            if (Array.isArray(data.transitions)) this.transitions = deepCloneSequenceValue(data.transitions, []);
+            if (Array.isArray(data.ghostTrack)) this.ghostTrack = deepCloneSequenceValue(data.ghostTrack, []);
+            if (data.author) this.author = String(data.author);
+            if (data.brief !== undefined) this.brief = data.brief;
+        } finally {
+            this._suppressGlobalEmit = prevSuppress;
+        }
+        return this;
+    }
+
+    copySelectedClips(options = {}) {
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+            return SEQUENCE_MANAGER.copyClips(this.id, options);
+        }
+        return { count: 0, clips: [] };
+    }
+
+    cutSelectedClips(options = {}) {
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+            return SEQUENCE_MANAGER.cutClips(this.id, options);
+        }
+        return { count: 0, clips: [] };
+    }
+
+    pasteClipsAtPlayhead(options = {}) {
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER) {
+            return SEQUENCE_MANAGER.pasteClips(this.id, options);
+        }
+        return [];
     }
 
     toSnapshot({ includeHistory = true } = {}) {
@@ -901,9 +1058,16 @@ export class CapiauTimelineState {
             id: this.id,
             name: this.name,
             kind: this.kind,
+            dbId: this.dbId,
+            parentTimelineDbId: this.parentTimelineDbId,
+            description: this.description,
+            tabOrder: this.tabOrder,
             baseSequenceId: this.baseSequenceId,
             baseRevision: this.baseRevision,
             revision: this.revision,
+            savedRevision: this.savedRevision,
+            isDirty: this.isDirty,
+            dbUpdatedAt: this.dbUpdatedAt,
             author: this.author,
             brief: this.brief,
             createdAt: this.createdAt,
@@ -949,9 +1113,16 @@ export class CapiauTimelineState {
         try {
             if (snap.name !== undefined) this.name = String(snap.name);
             if (snap.kind !== undefined) this.kind = String(snap.kind);
+            if (snap.dbId !== undefined) this.dbId = snap.dbId !== null ? Number(snap.dbId) : null;
+            if (snap.parentTimelineDbId !== undefined) this.parentTimelineDbId = snap.parentTimelineDbId !== null ? Number(snap.parentTimelineDbId) : null;
+            if (snap.description !== undefined) this.description = String(snap.description || "");
+            if (snap.tabOrder !== undefined && Number.isFinite(Number(snap.tabOrder))) this.tabOrder = Number(snap.tabOrder);
             if (snap.baseSequenceId !== undefined) this.baseSequenceId = snap.baseSequenceId;
             if (snap.baseRevision !== undefined) this.baseRevision = snap.baseRevision;
             if (snap.revision !== undefined) this.revision = Number(snap.revision) || 1;
+            if (snap.savedRevision !== undefined) this.savedRevision = Number(snap.savedRevision) || this.revision;
+            if (snap.isDirty !== undefined) this.isDirty = Boolean(snap.isDirty);
+            if (snap.dbUpdatedAt !== undefined) this.dbUpdatedAt = snap.dbUpdatedAt || null;
             if (snap.author !== undefined) this.author = snap.author;
             if (snap.brief !== undefined) this.brief = snap.brief;
             if (snap.fps !== undefined && snap.fps !== null) this.fps = Number(snap.fps) || 24;
@@ -994,15 +1165,23 @@ export class CapiauTimelineState {
     clone(options = {}) {
         const opts = (options && typeof options === "object") ? options : {};
         const snap = this.toSnapshot({ includeHistory: Boolean(opts.cloneHistory) });
+        const targetKind = opts.kind || "ghost";
+        const isGhostLike = targetKind === "ghost" || targetKind === "ai_clone";
         const cloned = new TimelineSequenceState({
             ...snap,
             id: opts.id || `${this.id}_clone_${++_seqInstanceCounter}`,
             name: opts.name || `${this.name} (Clone)`,
-            kind: opts.kind || "ghost",
+            kind: targetKind,
+            dbId: opts.dbId !== undefined ? opts.dbId : null,
+            parentTimelineDbId: opts.parentTimelineDbId !== undefined
+                ? opts.parentTimelineDbId
+                : (isGhostLike ? this.dbId : null),
             baseSequenceId: this.id,
             baseRevision: this.revision,
             revision: 1,
-            author: opts.author || "ai",
+            savedRevision: 1,
+            isDirty: opts.isDirty !== undefined ? Boolean(opts.isDirty) : false,
+            author: opts.author || (isGhostLike ? "ai" : "user"),
             brief: opts.brief ?? null,
             headless: opts.headless !== undefined ? Boolean(opts.headless) : this.headless,
             isolated: true,
@@ -4219,15 +4398,7 @@ export class CapiauTimelineState {
             };
             cuts.push(newClip);
 
-            const isSyntheticGenerator = clipData.type === "photo" ||
-                clipData.kind === "color_matte" || clipData.kind === "adjustment" ||
-                clipData.type === "color_matte" || clipData.type === "adjustment" ||
-                clipData.type === "text" || clipData.kind === "text" ||
-                Boolean(clipData.color) ||
-                String(clipData.id || "").startsWith("cut_matte_") ||
-                String(clipData.id || "").startsWith("matte_") ||
-                String(clipData.id || "").startsWith("cut_adj_") ||
-                String(clipData.id || "").startsWith("adj_");
+            const isSyntheticGenerator = isSyntheticGeneratorClip(clipData);
 
             if (audioTrackId && !isSyntheticGenerator) {
                 cuts.push({
@@ -6567,8 +6738,11 @@ export class CapiauTimelineState {
 
         const result = [...cuts];
         cuts.forEach((cut, idx) => {
-            // Fotos (stills) não têm áudio: nunca ganham par A/V
-            if (this.trackKindOf(cut.track) !== "video" || cut.link_id || cut.type === "photo") return;
+            // Fotos e geradores sintéticos (fundo de cor, ajuste, texto) não têm áudio.
+            // `link_id: null` explícito = clipe desvinculado de propósito (ex.: colado sem o par);
+            // timelines antigas sem áudio não têm a chave, e só essas são migradas.
+            if (this.trackKindOf(cut.track) !== "video" || cut.link_id || cut.link_id === null) return;
+            if (isSyntheticGeneratorClip(cut)) return;
             const audioTrackId = this.pairedAudioTrackId(cut.track);
             if (!audioTrackId) return;
             const linkId = `link_migr_${idx}_${Date.now()}`;
@@ -9897,12 +10071,15 @@ export class TimelineSequenceManager {
         this._sequences = new Map();
         this._activeSequenceId = null;
         this._idCounter = 0;
+        this._isSwitchingSequence = false;
+        this._clipboard = null;
 
         const canBindGlobal = typeof STATE !== "undefined" && STATE && typeof STATE.registerActiveSequenceProvider === "function";
         const defaultSeq = new TimelineSequenceState({
             id: options.defaultId || "seq_default",
             name: options.defaultName || "Sequência Principal",
             kind: "edit",
+            tabOrder: 0,
             isolated: canBindGlobal,
             headless: Boolean(options.headless)
         });
@@ -9912,6 +10089,14 @@ export class TimelineSequenceManager {
         if (canBindGlobal) {
             STATE.registerActiveSequenceProvider(() => this.getActiveSequence());
         }
+    }
+
+    get isSwitchingSequence() {
+        return this._isSwitchingSequence;
+    }
+
+    get clipboard() {
+        return this._clipboard;
     }
 
     getActiveSequence() {
@@ -9927,6 +10112,18 @@ export class TimelineSequenceManager {
         return this._sequences.get(String(id)) || null;
     }
 
+    findByDbId(dbId) {
+        if (dbId === undefined || dbId === null) return null;
+        const num = Number(dbId);
+        if (!Number.isFinite(num)) return null;
+        for (const seq of this._sequences.values()) {
+            if (seq && seq.dbId !== null && Number(seq.dbId) === num) {
+                return seq;
+            }
+        }
+        return null;
+    }
+
     hasSequence(id) {
         return Boolean(id && this._sequences.has(String(id)));
     }
@@ -9934,7 +10131,13 @@ export class TimelineSequenceManager {
     listSequences({ kind = null, baseSequenceId = null } = {}) {
         const all = Array.from(this._sequences.values());
         return all.filter(seq => {
-            if (kind && seq.kind !== kind) return false;
+            if (kind) {
+                if (kind === "ghost") {
+                    if (!seq.isGhostClone()) return false;
+                } else if (seq.kind !== kind) {
+                    return false;
+                }
+            }
             if (baseSequenceId && seq.baseSequenceId !== String(baseSequenceId)) return false;
             return true;
         });
@@ -9950,9 +10153,13 @@ export class TimelineSequenceManager {
         if (this._sequences.has(id)) {
             throw new Error(`Sequência com id "${id}" já existe.`);
         }
+        const tabOrder = Number.isFinite(Number(opts.tabOrder))
+            ? Number(opts.tabOrder)
+            : this._sequences.size;
         const seq = new TimelineSequenceState({
             ...opts,
             id,
+            tabOrder,
             isolated: opts.isolated !== undefined ? Boolean(opts.isolated) : true
         });
         this._sequences.set(seq.id, seq);
@@ -9987,7 +10194,11 @@ export class TimelineSequenceManager {
         if (this._sequences.has(cloneId)) {
             throw new Error(`Sequência com id "${cloneId}" já existe.`);
         }
-        const cloned = source.clone({ ...opts, id: cloneId });
+        const cloned = source.clone({
+            ...opts,
+            id: cloneId,
+            tabOrder: Number.isFinite(Number(opts.tabOrder)) ? Number(opts.tabOrder) : this._sequences.size
+        });
         this._sequences.set(cloned.id, cloned);
         if (opts.activate) {
             this.setActiveSequence(cloned.id);
@@ -9995,6 +10206,70 @@ export class TimelineSequenceManager {
             STATE.emit("sequencesListChanged", this.listSequences());
         }
         return cloned;
+    }
+
+    renameSequence(sequenceId, newName, { markDirty = true } = {}) {
+        const seq = this.getSequence(sequenceId) || this.getActiveSequence();
+        const clean = String(newName || "").trim();
+        if (!seq || !clean) return null;
+        if (seq.name === clean) return seq;
+        seq.name = clean;
+        if (markDirty) {
+            seq.bumpRevision();
+        } else {
+            seq.updatedAt = new Date().toISOString();
+        }
+        if (!seq.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+            STATE.emit("sequenceRenamed", {
+                sequenceId: seq.id,
+                dbId: seq.dbId,
+                name: seq.name,
+                isActive: seq.id === this._activeSequenceId
+            });
+            STATE.emit("sequencesListChanged", this.listSequences());
+        }
+        return seq;
+    }
+
+    reorderSequences(orderedIds = []) {
+        if (!Array.isArray(orderedIds) || orderedIds.length === 0) return this.listSequences();
+        const nextMap = new Map();
+        let orderIdx = 0;
+        for (const rawId of orderedIds) {
+            const id = String(rawId);
+            const seq = this._sequences.get(id);
+            if (seq && !nextMap.has(id)) {
+                seq.tabOrder = orderIdx++;
+                nextMap.set(id, seq);
+            }
+        }
+        for (const [id, seq] of this._sequences.entries()) {
+            if (!nextMap.has(id)) {
+                seq.tabOrder = orderIdx++;
+                nextMap.set(id, seq);
+            }
+        }
+        this._sequences = nextMap;
+        if (typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+            STATE.emit("sequencesListChanged", this.listSequences());
+        }
+        return this.listSequences();
+    }
+
+    nextSequence() {
+        const list = this.listSequences();
+        if (list.length <= 1) return this.getActiveSequence();
+        const idx = list.findIndex(s => s.id === this._activeSequenceId);
+        const next = list[(idx + 1) % list.length];
+        return next ? this.setActiveSequence(next.id) : null;
+    }
+
+    prevSequence() {
+        const list = this.listSequences();
+        if (list.length <= 1) return this.getActiveSequence();
+        const idx = list.findIndex(s => s.id === this._activeSequenceId);
+        const prev = list[(idx - 1 + list.length) % list.length];
+        return prev ? this.setActiveSequence(prev.id) : null;
     }
 
     setActiveSequence(sequenceId) {
@@ -10016,13 +10291,21 @@ export class TimelineSequenceManager {
         const id = String(sequenceId || "");
         const target = this._sequences.get(id);
         if (!target) return false;
-        const nonGhostCount = Array.from(this._sequences.values()).filter(s => s.kind !== "ghost").length;
-        if (target.kind !== "ghost" && nonGhostCount <= 1) {
+        const nonGhostCount = Array.from(this._sequences.values()).filter(s => !s.isGhostClone()).length;
+        if (!target.isGhostClone() && nonGhostCount <= 1) {
             return false; // Protege a última sequência principal editável
         }
         this._sequences.delete(id);
+        // Reindexa tabOrder
+        let idx = 0;
+        for (const seq of this._sequences.values()) {
+            seq.tabOrder = idx++;
+        }
+        if (typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+            STATE.emit("sequenceRemoved", { sequenceId: id, dbId: target.dbId, kind: target.kind });
+        }
         if (this._activeSequenceId === id) {
-            const fallback = Array.from(this._sequences.values()).find(s => s.kind !== "ghost")
+            const fallback = Array.from(this._sequences.values()).find(s => !s.isGhostClone())
                 || this._sequences.values().next().value;
             if (fallback) {
                 this.setActiveSequence(fallback.id);
@@ -10031,6 +10314,404 @@ export class TimelineSequenceManager {
             STATE.emit("sequencesListChanged", this.listSequences());
         }
         return true;
+    }
+
+    /**
+     * Copia os clipes selecionados da sequência informada para o clipboard compartilhado entre abas.
+     * Inclui pares A/V vinculados (link_id) e transições internas cujo par A/B esteja todo selecionado.
+     */
+    copyClips(sequenceId = this._activeSequenceId, { includeLinked = true, excludeLocked = false } = {}) {
+        const seq = this.getSequence(sequenceId) || this.getActiveSequence();
+        if (!seq) return { count: 0, clips: [] };
+        const cuts = seq._getCuts() || [];
+        const baseIds = new Set();
+        if (seq.selectedClipIds && seq.selectedClipIds.size > 0) {
+            for (const cid of seq.selectedClipIds) baseIds.add(String(cid));
+        } else if (seq.selectedClipId) {
+            baseIds.add(String(seq.selectedClipId));
+        }
+        if (baseIds.size === 0) return { count: 0, clips: [] };
+
+        if (includeLinked) {
+            const linkIds = new Set();
+            for (const c of cuts) {
+                if (baseIds.has(String(c.id)) && c.link_id) {
+                    linkIds.add(String(c.link_id));
+                }
+            }
+            for (const c of cuts) {
+                if (c.link_id && linkIds.has(String(c.link_id))) {
+                    baseIds.add(String(c.id));
+                }
+            }
+        }
+
+        // Recorte: só entra no clipboard o que o liftDelete realmente remove (pistas travadas ficam de fora).
+        if (excludeLocked) {
+            for (const c of cuts) {
+                if (baseIds.has(String(c.id)) && seq.isTrackLocked(c.track)) baseIds.delete(String(c.id));
+            }
+        }
+
+        const picked = cuts
+            .filter(c => baseIds.has(String(c.id)))
+            .sort((a, b) => (a.timelineStartFrame || 0) - (b.timelineStartFrame || 0));
+        if (picked.length === 0) return { count: 0, clips: [] };
+
+        const srcFps = Number(seq.fps) || 24;
+        const minStart = Math.min(...picked.map(c => Number(c.timelineStartFrame) || 0));
+        const trackKinds = {};
+        for (const c of picked) {
+            const tr = seq.getTrack ? seq.getTrack(c.track) : null;
+            const prefix = String(c.track || "").charAt(0);
+            // Tipos reais das pistas: "video" | "audio" | "text" (pistas T*).
+            trackKinds[c.track] = (tr && tr.kind)
+                || (prefix === "A" ? "audio" : (prefix === "T" ? "text" : "video"));
+        }
+
+        const copiedClips = picked.map(c => {
+            const cloned = deepCloneSequenceValue(c, { ...c });
+            const startF = Number(c.timelineStartFrame) || 0;
+            const inF = Number(c.inFrame) || 0;
+            const outF = Number(c.outFrame) || (inF + 1);
+            return {
+                clip: cloned,
+                relStartFrame: startF - minStart,
+                relStartSec: (startF - minStart) / srcFps,
+                durationFrames: Math.max(1, outF - inF),
+                durationSec: Math.max(1, outF - inF) / srcFps,
+                trackKind: trackKinds[c.track] || "video",
+            };
+        });
+
+        const copiedTransitions = (seq.transitions || [])
+            .filter(t => t && baseIds.has(String(t.clipAId)) && baseIds.has(String(t.clipBId)))
+            .map(t => ({
+                transition: deepCloneSequenceValue(t, { ...t }),
+                relCutFrame: (Number(t.cutFrame) || 0) - minStart,
+                relCutSec: ((Number(t.cutFrame) || 0) - minStart) / srcFps,
+            }));
+
+        this._clipboard = {
+            sourceSequenceId: seq.id,
+            sourceSequenceName: seq.name,
+            sourceFps: srcFps,
+            copiedAt: Date.now(),
+            items: copiedClips,
+            transitions: copiedTransitions,
+            // Ordem vertical das pistas na origem (topo -> base), usada para preservar camadas ao colar.
+            sourceTrackOrder: (seq.tracks || []).map(t => t.id),
+        };
+
+        if (!seq.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+            STATE.emit("timelineClipboardChanged", {
+                count: copiedClips.length,
+                sourceSequenceId: seq.id,
+            });
+        }
+        return { count: copiedClips.length, clips: copiedClips.map(item => item.clip) };
+    }
+
+    /**
+     * Recorta os clipes selecionados (copia para o clipboard compartilhado e remove com liftDelete).
+     */
+    cutClips(sequenceId = this._activeSequenceId, options = {}) {
+        const seq = this.getSequence(sequenceId) || this.getActiveSequence();
+        if (!seq) return { count: 0, clips: [] };
+        const res = this.copyClips(seq.id, { ...options, excludeLocked: true });
+        if (res.count === 0) return res;
+        if (typeof seq.liftDeleteSelectedClips === "function") {
+            seq.liftDeleteSelectedClips();
+        }
+        return res;
+    }
+
+    /**
+     * Cola os clipes do clipboard compartilhado na sequência alvo (na agulha ou em `targetFrame`),
+     * convertendo FPS se necessário, preservando vínculos A/V e evitando sobreposição (Task 3.5).
+     */
+    pasteClips(sequenceId = this._activeSequenceId, { targetFrame = null } = {}) {
+        const seq = this.getSequence(sequenceId) || this.getActiveSequence();
+        if (!seq || !this._clipboard || !Array.isArray(this._clipboard.items) || this._clipboard.items.length === 0) {
+            return [];
+        }
+
+        const cb = this._clipboard;
+        const targetFps = Number(seq.fps) || 24;
+        const srcFps = Number(cb.sourceFps) || targetFps;
+        const sameFps = Math.abs(targetFps - srcFps) < 1e-6;
+        const anchorFrame = (targetFrame !== null && targetFrame !== undefined && Number.isFinite(Number(targetFrame)))
+            ? Math.max(0, Math.round(Number(targetFrame)))
+            : Math.max(0, Math.round(Number(seq.playheadFrame) || 0));
+
+        const stamp = `${Date.now().toString(36)}_${Math.floor(Math.random() * 10000)}`;
+        const idMap = new Map();
+        const linkMap = new Map();
+        const normKind = (k) => (k === "title" ? "text" : (k || "video"));
+
+        // Mapeia cada pista de ORIGEM distinta para uma pista de DESTINO distinta (nunca duas para a mesma),
+        // preservando a ordem vertical entre as pistas do mesmo tipo.
+        const planTrackMap = () => {
+            const result = new Map(); // origTrackId -> destTrackId | null
+            const kindOfSrc = new Map();
+            for (const item of cb.items) {
+                if (!kindOfSrc.has(item.clip.track)) kindOfSrc.set(item.clip.track, normKind(item.trackKind));
+            }
+            const srcOrder = Array.isArray(cb.sourceTrackOrder) ? cb.sourceTrackOrder : [];
+            const srcIdx = (id) => { const i = srcOrder.indexOf(id); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+            const destIdx = (id) => (seq.tracks || []).findIndex(t => t && t.id === id);
+            const claimed = new Set();
+            const usable = (t, kind) => t && t.kind === kind && !seq.isTrackLocked(t.id) && !claimed.has(t.id);
+
+            for (const kind of ["video", "audio", "text"]) {
+                // Origens do tipo, do topo para a base.
+                const srcTracks = Array.from(kindOfSrc.keys())
+                    .filter(id => kindOfSrc.get(id) === kind)
+                    .sort((a, b) => srcIdx(a) - srcIdx(b));
+                if (srcTracks.length === 0) continue;
+
+                // 1) Pista exata (mesmo id) quando existe, está destravada e do mesmo tipo.
+                for (const sid of srcTracks) {
+                    const exact = seq.getTrack ? seq.getTrack(sid) : null;
+                    if (usable(exact, kind)) {
+                        result.set(sid, exact.id);
+                        claimed.add(exact.id);
+                    }
+                }
+                // 2) Demais: próxima pista destravada livre do mesmo tipo respeitando a ordem vertical.
+                const toCreate = [];
+                srcTracks.forEach((sid, i) => {
+                    if (result.has(sid)) return;
+                    let lo = -1, hi = Number.MAX_SAFE_INTEGER;
+                    for (let j = 0; j < srcTracks.length; j++) {
+                        const other = result.get(srcTracks[j]);
+                        if (!other) continue;
+                        if (j < i) lo = Math.max(lo, destIdx(other));
+                        else if (j > i) hi = Math.min(hi, destIdx(other));
+                    }
+                    const cand = (seq.tracks || []).find(t => usable(t, kind) && destIdx(t.id) > lo && destIdx(t.id) < hi);
+                    if (cand) {
+                        result.set(sid, cand.id);
+                        claimed.add(cand.id);
+                    } else {
+                        toCreate.push(sid);
+                    }
+                });
+                // 3) Sem candidata: cria pista. addVideoTrack insere no topo, então cria da base para o topo.
+                if (kind === "video") toCreate.reverse();
+                for (const sid of toCreate) {
+                    let created = null;
+                    if (kind === "video" && typeof seq.addVideoTrack === "function") created = seq.addVideoTrack();
+                    else if (kind === "audio" && typeof seq.addAudioTrack === "function") created = seq.addAudioTrack();
+                    else if (kind === "text" && typeof seq.addTextTrack === "function") created = seq.addTextTrack();
+                    if (created) {
+                        result.set(sid, created.id);
+                        claimed.add(created.id);
+                    } else {
+                        result.set(sid, null);
+                    }
+                }
+            }
+            return result;
+        };
+
+        let pasted = [];
+        seq.history.record(() => {
+            const existingCuts = seq._getCuts() || [];
+            const staged = [];
+            const trackPlan = planTrackMap();
+
+            // Vínculos A/V cujo parceiro não veio junto no clipboard (ex.: recorte com parceiro travado) são desfeitos.
+            const linkCounts = new Map();
+            for (const item of cb.items) {
+                if (item.clip.link_id) {
+                    const k = String(item.clip.link_id);
+                    linkCounts.set(k, (linkCounts.get(k) || 0) + 1);
+                }
+            }
+
+            cb.items.forEach((item, idx) => {
+                const orig = item.clip;
+                const destTrack = trackPlan.get(orig.track);
+                if (!destTrack) return;
+
+                const nextClip = deepCloneSequenceValue(orig, { ...orig });
+                const newId = `clip_paste_${stamp}_${idx}`;
+                idMap.set(String(orig.id), newId);
+                nextClip.id = newId;
+                nextClip.track = destTrack;
+
+                if (orig.link_id) {
+                    const origLink = String(orig.link_id);
+                    if ((linkCounts.get(origLink) || 0) < 2) {
+                        nextClip.link_id = null;
+                    } else {
+                        if (!linkMap.has(origLink)) {
+                            linkMap.set(origLink, `link_paste_${stamp}_${linkMap.size}`);
+                        }
+                        nextClip.link_id = linkMap.get(origLink);
+                    }
+                }
+
+                // Cross-FPS: início e fim são arredondados separadamente, de modo que clipes contíguos
+                // na origem continuem exatamente contíguos (sem 1 quadro de sobreposição).
+                const relFrames = sameFps
+                    ? Math.round(item.relStartFrame)
+                    : Math.round(item.relStartSec * targetFps);
+                const durFrames = sameFps
+                    ? Math.max(1, Math.round(item.durationFrames))
+                    : Math.max(1, Math.round((item.relStartSec + item.durationSec) * targetFps) - relFrames);
+
+                if (sameFps) {
+                    const inF = Number.isFinite(Number(orig.inFrame))
+                        ? Math.round(Number(orig.inFrame))
+                        : Math.round((Number(orig.in) || 0) * targetFps);
+                    nextClip.inFrame = inF;
+                    nextClip.outFrame = inF + durFrames;
+                } else {
+                    const inSec = Number(orig.in) || 0;
+                    const inF = Math.round(inSec * targetFps);
+                    nextClip.inFrame = inF;
+                    nextClip.outFrame = inF + durFrames;
+                    nextClip.in = inSec;
+                    const speed = Number(orig.speed);
+                    if (Number.isFinite(speed) && speed > 0 && Math.abs(speed - 1) > 1e-9) {
+                        nextClip.out = inSec + (durFrames / targetFps) * speed;
+                    } else {
+                        nextClip.out = inSec + (durFrames / targetFps);
+                    }
+                }
+
+                staged.push({
+                    origId: String(orig.id),
+                    clip: nextClip,
+                    baseStart: anchorFrame + relFrames,
+                    dur: durFrames,
+                });
+            });
+
+            if (staged.length === 0) return;
+
+            // Remapeia transitionId dos efeitos de crossfade: transição copiada (com os DOIS clipes colados)
+            // ganha id novo; efeitos cujo par não veio junto (metade órfã) são removidos.
+            const stagedByOrig = new Map(staged.map(st => [st.origId, st]));
+            const trPlan = new Map(); // id antigo -> { newId, halfA, halfB, trItem, tIdx }
+            (cb.transitions || []).forEach((trItem, tIdx) => {
+                const t = trItem && trItem.transition;
+                if (!t || !t.id) return;
+                const stA = stagedByOrig.get(String(t.clipAId));
+                const stB = stagedByOrig.get(String(t.clipBId));
+                if (!stA || !stB) return;
+                let halfA = Math.round(Number(t.halfAFrames));
+                let halfB = Math.round(Number(t.halfBFrames));
+                if (!Number.isFinite(halfA) || halfA < 1 || !Number.isFinite(halfB) || halfB < 1) {
+                    const total = Math.max(2, Math.round(Number(t.durationFrames) || (Number(t.duration_s) || 0) * srcFps) || 2);
+                    halfA = Math.floor(total / 2);
+                    halfB = total - halfA;
+                }
+                if (!sameFps) {
+                    halfA = Math.max(1, Math.round(halfA / srcFps * targetFps));
+                    halfB = Math.max(1, Math.round(halfB / srcFps * targetFps));
+                }
+                // Clamp de segurança: meia-janela nunca excede a duração de cada clipe (rule NLE 1.4).
+                halfA = Math.max(1, Math.min(halfA, stA.dur, stB.dur));
+                halfB = Math.max(1, Math.min(halfB, stA.dur, stB.dur));
+                trPlan.set(String(t.id), { newId: `tr_paste_${stamp}_${tIdx}`, halfA, halfB, trItem, tIdx });
+            });
+            for (const st of staged) {
+                if (!Array.isArray(st.clip.effects)) continue;
+                st.clip.effects = st.clip.effects.filter(e => {
+                    if (!e || e.transitionId === undefined || e.transitionId === null) return true;
+                    const plan = trPlan.get(String(e.transitionId));
+                    if (!plan) return false; // metade órfã
+                    const t = plan.trItem.transition;
+                    const isA = st.origId === String(t.clipAId) && e.side === "out";
+                    const isB = st.origId === String(t.clipBId) && e.side === "in";
+                    if (!isA && !isB) return false; // lado incoerente com a transição
+                    e.transitionId = plan.newId;
+                    if (!sameFps) e.duration_s = (isA ? plan.halfA : plan.halfB) / targetFps;
+                    return true;
+                });
+            }
+
+            // Encontra o menor deslocamento >= 0 que elimina qualquer colisão nas pistas de destino
+            // preservando integralmente os offsets relativos e o sync A/V do grupo colado.
+            let groupShift = 0;
+            for (let guard = 0; guard < 128; guard++) {
+                let neededShift = groupShift;
+                for (const st of staged) {
+                    const s = st.baseStart + groupShift;
+                    const e = s + st.dur;
+                    for (const ex of existingCuts) {
+                        if (!ex || ex.track !== st.clip.track) continue;
+                        const exS = Number(ex.timelineStartFrame) || 0;
+                        const exE = exS + Math.max(1, (Number(ex.outFrame) || 0) - (Number(ex.inFrame) || 0));
+                        if (s < exE && e > exS) {
+                            neededShift = Math.max(neededShift, exE - st.baseStart);
+                        }
+                    }
+                }
+                if (neededShift === groupShift) break;
+                groupShift = neededShift;
+            }
+
+            const newCuts = staged.map(st => {
+                const startF = Math.max(0, st.baseStart + groupShift);
+                st.clip.timelineStartFrame = startF;
+                st.clip.timeline_start = startF / targetFps;
+                return st.clip;
+            });
+
+            const mergedCuts = [...existingCuts, ...newCuts];
+            seq._setCuts(mergedCuts, { skipValidateTransitions: true });
+
+            // Remapeia transições internas copiadas
+            if (Array.isArray(cb.transitions) && cb.transitions.length > 0) {
+                const remappedTr = [];
+                cb.transitions.forEach((trItem, tIdx) => {
+                    const tr = deepCloneSequenceValue(trItem.transition, { ...trItem.transition });
+                    const plan = trPlan.get(String(tr.id));
+                    const newA = idMap.get(String(tr.clipAId));
+                    const newB = idMap.get(String(tr.clipBId));
+                    if (!plan || !newA || !newB) return;
+                    const clipA = (seq._getCuts() || []).find(c => String(c.id) === String(newA));
+                    if (!clipA) return;
+                    const relCut = sameFps
+                        ? Math.round(trItem.relCutFrame)
+                        : Math.round(trItem.relCutSec * targetFps);
+                    tr.id = plan.newId;
+                    tr.clipAId = newA;
+                    tr.clipBId = newB;
+                    tr.track = clipA.track;
+                    tr.cutFrame = Math.max(0, anchorFrame + relCut + groupShift);
+                    if (!sameFps) {
+                        tr.halfAFrames = plan.halfA;
+                        tr.halfBFrames = plan.halfB;
+                        tr.durationFrames = plan.halfA + plan.halfB;
+                        tr.duration_s = tr.durationFrames / targetFps;
+                    }
+                    remappedTr.push(tr);
+                });
+                if (remappedTr.length > 0) {
+                    seq.transitions = [...(seq.transitions || []), ...remappedTr];
+                    seq._emit("timelineTransitionsChanged", seq.transitions);
+                }
+            }
+
+            const pastedIds = newCuts.map(c => c.id);
+            if (typeof seq.selectClips === "function") {
+                seq.selectClips(pastedIds);
+            } else {
+                seq.selectedClipId = pastedIds[0] || null;
+                seq.selectedClipIds = new Set(pastedIds);
+            }
+            pasted = newCuts;
+        });
+
+        if (pasted.length > 0 && seq._isActiveSequence() && typeof window !== "undefined" && window.timelineInteraction?.ensureFrameVisible) {
+            window.timelineInteraction.ensureFrameVisible(pasted[0].timelineStartFrame || 0);
+        }
+        return pasted;
     }
 
     applyAtomicTurn(sequenceId, mutatorFn, meta = {}) {
@@ -10045,12 +10726,18 @@ export class TimelineSequenceManager {
 
     resetToSingleSequence(options = {}) {
         const opts = (options && typeof options === "object") ? options : {};
+        const prevIds = Array.from(this._sequences.keys());
         const canBindGlobal = typeof STATE !== "undefined" && STATE && typeof STATE.registerActiveSequenceProvider === "function";
         this._sequences.clear();
+        if (prevIds.length > 0 && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
+            STATE.emit("sequencesReset", { removedIds: prevIds });
+        }
         const fresh = new TimelineSequenceState({
             id: opts.id || "seq_default",
             name: opts.name || "Sequência Principal",
             kind: opts.kind || "edit",
+            dbId: opts.dbId !== undefined ? opts.dbId : null,
+            tabOrder: 0,
             isolated: opts.isolated !== undefined ? Boolean(opts.isolated) : canBindGlobal,
             headless: Boolean(opts.headless)
         });
@@ -10067,30 +10754,40 @@ export class TimelineSequenceManager {
         if (!seq || seq.headless || typeof STATE === "undefined" || !STATE || typeof STATE.emit !== "function") {
             return;
         }
-        STATE.emit("activeSequenceChanged", {
-            sequenceId: seq.id,
-            previousSequenceId,
-            kind: seq.kind,
-            name: seq.name,
-            baseSequenceId: seq.baseSequenceId
-        });
-        STATE.emit("sequencesListChanged", this.listSequences());
-        STATE.emit("timelineTracksChanged", seq.tracks);
-        STATE.emit("timelineFpsChanged", seq.fps);
-        STATE.emit("timelinePropertiesChanged", { width: seq.width, height: seq.height, fps: seq.fps });
-        STATE.emit("timelineCutsUpdated", seq.cuts);
-        STATE.emit("timelineMarkersChanged", seq.markers);
-        STATE.emit("timelineTransitionsChanged", seq.transitions);
-        STATE.emit("timelineGhostUpdated", seq.ghostTrack);
-        STATE.emit("timelineInOutChanged", { inFrame: seq.inFrame, outFrame: seq.outFrame });
-        STATE.emit("timelinePlayheadChanged", seq.playheadFrame);
-        STATE.emit("timelineToolChanged", seq.activeTool);
-        STATE.emit("timelineSelectionChanged", seq.selectedClipId);
-        STATE.emit("timelineHistoryChanged", {
-            canUndo: Boolean(seq.history && seq.history.undoStack.length > 0),
-            canRedo: Boolean(seq.history && seq.history.redoStack.length > 0)
-        });
-        STATE.emit("timelineRestored");
+        this._isSwitchingSequence = true;
+        try {
+            STATE.emit("activeSequenceChanged", {
+                sequenceId: seq.id,
+                dbId: seq.dbId,
+                previousSequenceId,
+                kind: seq.kind,
+                name: seq.name,
+                baseSequenceId: seq.baseSequenceId,
+                parentTimelineDbId: seq.parentTimelineDbId
+            });
+            STATE.emit("sequencesListChanged", this.listSequences());
+            STATE.emit("timelineTracksChanged", seq.tracks);
+            STATE.emit("timelineFpsChanged", seq.fps);
+            STATE.emit("timelinePropertiesChanged", { width: seq.width, height: seq.height, fps: seq.fps });
+            STATE.emit("timelineCutsUpdated", seq.cuts);
+            STATE.emit("timelineMarkersChanged", seq.markers);
+            STATE.emit("timelineTransitionsChanged", seq.transitions);
+            STATE.emit("timelineGhostUpdated", seq.ghostTrack);
+            STATE.emit("timelineInOutChanged", { inFrame: seq.inFrame, outFrame: seq.outFrame });
+            STATE.emit("timelinePlayheadChanged", seq.playheadFrame);
+            STATE.emit("timelineZoomChanged", seq.zoom);
+            STATE.emit("timelineScrollChanged", seq.scrollLeftFrame);
+            STATE.emit("timelineVScrollChanged", seq.scrollTop);
+            STATE.emit("timelineToolChanged", seq.activeTool);
+            STATE.emit("timelineSelectionChanged", seq.selectedClipId);
+            STATE.emit("timelineHistoryChanged", {
+                canUndo: Boolean(seq.history && seq.history.undoStack.length > 0),
+                canRedo: Boolean(seq.history && seq.history.redoStack.length > 0)
+            });
+            STATE.emit("timelineRestored");
+        } finally {
+            this._isSwitchingSequence = false;
+        }
     }
 }
 
@@ -10223,6 +10920,9 @@ if (typeof STATE !== "undefined" && STATE && typeof STATE.on === "function") {
 
     // Valida e limpa transições automaticamente quando os clipes mudam na timeline
     STATE.on("timelineCutsUpdated", () => {
+        if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && SEQUENCE_MANAGER.isSwitchingSequence) {
+            return;
+        }
         if (typeof TIMELINE_HISTORY !== "undefined" && TIMELINE_HISTORY && TIMELINE_HISTORY.isRestoring) {
             return;
         }

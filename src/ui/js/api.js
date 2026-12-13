@@ -573,20 +573,68 @@ export class CapIAuAPI {
         });
     }
 
-    static saveTimeline(projectId, name, description, cuts, tracks = null, fps = 24, width = 1920, height = 1080) {
+    static saveTimeline(projectId, name, description, cuts, tracks = null, fps = 24, width = 1920, height = 1080, meta = null) {
+        const payload = {
+            project_id: projectId,
+            name,
+            description,
+            cuts,
+            tracks,
+            fps,
+            width,
+            height,
+            ...(meta && typeof meta === "object" ? meta : {})
+        };
         return this.request("/api/timeline", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ project_id: projectId, name, description, cuts, tracks, fps, width, height })
+            body: JSON.stringify(payload)
         });
     }
 
-    static fetchTimelines(projectId) {
-        return this.request(`/api/timeline?project_id=${projectId}`);
+    static fetchTimelines(projectId, { openOnly = false, includeSequence = false } = {}) {
+        const params = new URLSearchParams({ project_id: String(projectId) });
+        if (openOnly) params.set("open_only", "true");
+        if (includeSequence) params.set("include_sequence", "true");
+        return this.request(`/api/timeline?${params.toString()}`);
     }
 
     static fetchTimelineDetail(timelineId) {
         return this.request(`/api/timeline/${timelineId}`);
+    }
+
+    static updateTimeline(timelineId, payload) {
+        return this.request(`/api/timeline/${timelineId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
+    static duplicateTimeline(timelineId, payload = {}) {
+        return this.request(`/api/timeline/${timelineId}/duplicate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
+    static deleteTimeline(timelineId) {
+        return this.request(`/api/timeline/${timelineId}`, {
+            method: "DELETE"
+        });
+    }
+
+    static syncTimelineTabsState(projectId, openTimelineIds, activeTimelineId = null) {
+        return this.request("/api/timeline/tabs/state", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                project_id: Number(projectId),
+                open_timeline_ids: (openTimelineIds || []).map(Number).filter(Number.isFinite),
+                active_timeline_id: activeTimelineId !== null && activeTimelineId !== undefined ? Number(activeTimelineId) : null
+            })
+        });
     }
 
     static importTimelineFile(projectId, file, name = null) {

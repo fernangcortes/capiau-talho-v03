@@ -1,6 +1,6 @@
 """Modelos Pydantic unificados para validação de requisições e respostas da API."""
 from pydantic import BaseModel, ConfigDict, Field
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Literal
 
 class ProjectCreate(BaseModel):
     name: str
@@ -129,12 +129,49 @@ class TrackItem(BaseModel):
 class TimelineCreate(BaseModel):
     name: str
     description: str = ""
-    cuts: List[CutItem]
+    cuts: List[CutItem] = Field(default_factory=list)
     project_id: int = 1
     tracks: Optional[List[TrackItem]] = None  # formato v2 multipista
     fps: float = 24.0
     width: Optional[int] = 1920
     height: Optional[int] = 1080
+    kind: Literal["sequence", "ai_clone"] = "sequence"
+    parent_timeline_id: Optional[int] = None
+    is_open: bool = False
+    tab_order: int = 0
+    is_active: bool = False
+    ui_state_json: Optional[str] = None
+
+
+class TimelineUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    cuts: Optional[List[CutItem]] = None
+    tracks: Optional[List[TrackItem]] = None
+    fps: Optional[float] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    kind: Optional[Literal["sequence", "ai_clone"]] = None
+    parent_timeline_id: Optional[int] = None
+    is_open: Optional[bool] = None
+    tab_order: Optional[int] = None
+    is_active: Optional[bool] = None
+    ui_state_json: Optional[str] = None
+
+
+class TimelineDuplicatePayload(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[Literal["sequence", "ai_clone"]] = None
+    parent_timeline_id: Optional[int] = None
+    is_open: bool = True
+    tab_order: Optional[int] = None
+    is_active: bool = True
+
+
+class TimelineTabsStatePayload(BaseModel):
+    project_id: int
+    open_timeline_ids: List[int] = Field(default_factory=list)
+    active_timeline_id: Optional[int] = None
 
 class TimelineAISuggestClip(BaseModel):
     id: str

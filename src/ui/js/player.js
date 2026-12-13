@@ -2972,6 +2972,44 @@ export class ProgramPlayer {
             this.updateMarkersUI();
         });
 
+        // Troca de aba de sequência (Estágio 2D / Task 25): pausa reprodução, limpa claim
+        // dos decoders para evitar frame/áudio residual da sequência anterior e recompõe o Program.
+        STATE.on("activeSequenceChanged", () => {
+            if (this.isPlaying) {
+                this.pause();
+            }
+            try {
+                this._videoPool().forEach(el => {
+                    if (!el) return;
+                    if (!el.paused && typeof el.pause === "function") el.pause();
+                    if (el.dataset) el.dataset.activeClipId = "";
+                    el._pendingSeekTarget = null;
+                });
+                const audioPool = typeof this._audioPool === "function" ? this._audioPool() : [];
+                audioPool.forEach(el => {
+                    if (!el) return;
+                    if (!el.paused && typeof el.pause === "function") el.pause();
+                    if (el.dataset) el.dataset.activeClipId = "";
+                });
+                if (this._audioTrackPools && typeof this._audioTrackPools.forEach === "function") {
+                    this._audioTrackPools.forEach(pair => {
+                        [pair?.a, pair?.b].forEach(el => {
+                            if (!el) return;
+                            if (!el.paused && typeof el.pause === "function") el.pause();
+                            if (el.dataset) el.dataset.activeClipId = "";
+                        });
+                    });
+                }
+            } catch (_) {}
+            const rcCanvas = this.el("program-player-render-cache");
+            if (rcCanvas && typeof RENDER_CACHE_MANAGER !== "undefined" && RENDER_CACHE_MANAGER && !RENDER_CACHE_MANAGER.hasFrame(TIMELINE_STATE.playheadFrame || 0)) {
+                rcCanvas.style.display = "none";
+            }
+            syncProgramViewport();
+            this.syncVideoToPlayhead();
+            this.updateMarkersUI();
+        });
+
         // Escuta mudanças manuais da agulha (scrubbing)
         STATE.on("timelinePlayheadChanged", () => this.syncVideoToPlayhead());
 
