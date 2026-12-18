@@ -467,6 +467,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 ### 5E — ArcFace Real & Separação de Falantes (`⏳ Quando priorizar`)
 - 🎬 **Na Sala de Corte:** Trocar o "quebra-galho" antigo de reconhecimento facial por um identificador facial de cinema (SCRFD + ArcFace 512-d) que realmente reconhece a mesma pessoa em ângulos e luzes diferentes e testar separação de falantes (`VoxLock`) em entrevistas com gente falando por cima.
 - ⚙️ **Debaixo do Capô:** Substituir de verdade `pipeline.py`/`face_engine.py`/`local_backend.py` (que ainda caem em YuNet+SFace 128-d e fallback silencioso Sobel+histograma 512-d!) por **SCRFD + ArcFace 512-d** real e corrigir a documentação enganosa anterior. *(Em 11/12/2026 o teste do EmbeddingGemma 2 saiu daqui e virou o `5I`.)*
+- 🧭 **Diretriz de 18/12/2026:** modernizar **somando**, não tirando. O ArcFace entra como motor a mais, com seletor e modo Comparar; o YuNet + SFace fica para máquinas fracas. Cada motor guarda seus próprios vetores e grupos. O mínimo de rostos por grupo passou a ser 3, a testar depois por tamanho de acervo.
 - 🔎 **Gancho no Índice (Onda V / `5E-idx`):** libera sub-visão **Pessoas no Corte & Tempo de Tela**, badge **`ROSTO SEM NOME`** e preset **`Planilha de Elenco e Direitos de Imagem (.csv)`**.
 
 ### 5F — Campos de Catálogo Personalizados, estilo CatDV (`⏳ Fase 0: pesquisa + perguntas`)
@@ -491,6 +492,7 @@ Porque existem **4 correntes físicas** dentro do código. Se você puxar um elo
 ### 6A — Grafo de Decisões Calibradas + `talho-bench` + Otimização (`⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** Antes de a IA sugerir quais trechos funcionam melhor numa cena, ela precisa fazer "simulado com gabarito" (`talho-bench`) e escolher os melhores títulos por torneio comparativo.
 - ⚙️ **Debaixo do Capô:** Estender `system1_decisao` para granularidade por *beat*, validar portões no `talho-bench` antes de habilitar HMM/Viterbi (*RoughCut*) e rodar torneio offline **Bradley–Terry** + ajuste de prompts no `PROMPT_REGISTRY` usando feedback real de triagem.
+- 🔬 **Fase 0 (18/12/2026):** antes de fixar a Laya e o Jev, pesquisar os motores de decisão no estilo do Jev lançados desde meados de 2026 (Google, OpenAI, Microsoft, Fastino, Perplexity, Liquid e outros) e medir os finalistas contra o gabarito humano da triagem, na CPU e na A4000. Pesquisa inicial em `docs/Pesquisas/PESQUISA_INICIAL_SISTEMA1_2026-12.md`.
 
 ### 6B — Cor Criativa (`Frente G G3–G6` + `OCIO §2.1` + Facetas, `⏳ Planejado`)
 - 🎬 **Na Sala de Corte:** Aplicar LUTs `.cube`, receber sugestão automática equilibrada de exposição/contraste sem depender de nuvem, ajustar curvas suaves e temperatura/tint em tempo real no player.

@@ -158,6 +158,16 @@
             delivered: "Barra de abas de sequência acima da timeline: nova (+ ou Ctrl+Alt+N), trocar (Ctrl+Alt+[ / ]), renomear com duplo clique, salvar (Ctrl+S, bolinha de não salvo), salvar como nova versão, duplicar, fechar (Ctrl+Alt+W, sempre fica uma sequência comum), excluir do banco e abrir sequências salvas. Abas abertas, ordem e aba ativa voltam ao reabrir o projeto, com recuperação de rascunho. Copiar e colar entre abas com transitionId refeito, pistas sem colisão, conversão de fps e desfazer atômico. Clone isolado (IA): cópia com kind ai_clone e parent_timeline_id, selo IA na aba, para experimentar sem risco hoje e para a IA/MCP editar no 3B. A barra de abas é retrátil (seta ou duplo clique no vazio, linha ciano de 4px, estado salvo).",
             changed: "Na junção com a main (2B) o roteiro no editor real achou um áudio fantasma: migrateCutsToAV criava áudio na A1 para clipe colado sem par e para geradores (fundo de cor, ajuste, texto) ao reabrir a aba. Corrigido em 0d00038 com autoteste próprio. A barra retrátil (4fc8ecf) entrou a pedido, e o duplo clique no vazio da barra passou a recolher a própria barra em vez do cabeçalho da timeline. 4 autotestes antigos (3point_editing, tema_tokens, timeline_io, video_transitions) já falhavam na main e seguem pendentes; o 2D soma 3 cores fora de token.",
         },
+        {
+            id: "DOC",
+            title: "Documentação de dez/2026 — README, Wiki (22 páginas), Manual e Pesquisa do Sistema 1",
+            status: "done",
+            statusLabel: "✅ Concluído na main",
+            commits: "c7da1ee · a6df36c · 34406a5 · 3006394 · 6d284a4 · 7ad0d37 · 0032272 · a9e09d6 · cd04bcf · e3c6f24 · fb159ff · a3bf820",
+            planned: "Fora do plano, a pedido: atualizar o README (com o site na página do GitHub e na descrição do repositório), revisar a wiki inteira com agentes Haiku conferindo cada afirmação no código e listar os outros documentos desatualizados.",
+            delivered: "README reescrito com badges do site e da wiki, recursos por status e segurança real; descrição, site e tópicos do repositório no GitHub; wiki revisada nas 22 páginas, com três novas (20 Triagem Automática e Sistema 1, 21 Índice de Sequência, 22 Agente de IA, MCP e WebMCP), Home e Sidebar refeitas; Manual com novidades de dez/2026, áudio (medidor, volume por pontos, Auto-Ducking, IA local), Índice de Sequência e agentes MCP; gerador da referência das 164 configurações; fase final obrigatória de documentação depois do merge (Grande Plano 6.5, AGENTS.md e regra de entrega); pesquisa inicial dos motores de decisão no estilo do Jev de 2026; textos e dicas do código que não batiam com o comportamento corrigidos.",
+            changed: "A revisão achou que a pasta watch/ copia e apaga o original (a documentação dizia que nada era copiado), que a rota de decisões da OpenRouter usada pelo Jev mudou em 15/12 e que o plano de rostos trocaria o SFace em vez de somar motores: virou diretriz no 5E manter o SFace para CPU fraca. Mínimo de amostras de rosto unificado em 3. Ficaram anotados no plano: rotas de escrita sem token nem checagem de Host/Origin, testes de triagem quebrados (duplicate column embedding), formatos de ingestão a ampliar e as regras de auditoria do Sistema 1 sem uso.",
+        },
     ];
 
     const STAGES = [
@@ -864,10 +874,10 @@
             origin: "PLANO_MODERNIZACAO_ANALISES_IA_2026.md",
             title: "ArcFace 512-d Real & VoxLock",
             deps: ["0C"], unlocks: ["6D"],
-            whyOrder: "Substitui o reconhecimento facial antigo (YuNet+SFace 128-d e fallback silencioso por histograma Sobel!) que planos antigos achavam já estar trocado.",
+            whyOrder: "Soma um reconhecimento facial mais forte (SCRFD + ArcFace 512-d) ao YuNet + SFace 128-d atual, que fica como motor leve para CPU fraca; só o fallback silencioso por histograma Sobel sai. Planos antigos achavam a troca já feita.",
             whatBreaks: "Confiar no estado atual sem corrigir local_backend.py mistura embeddings reais com fallback de histograma 512-d inútil para faces.",
             metaphor: "Trocar uma lupa embaçada de brinquedo por biometria facial real de cinema.",
-            practical: "Reconhecimento muito mais fiel da mesma pessoa em ângulos/luzes ruins (SCRFD + ArcFace 512-d) e teste de separação de vozes sobrepostas (VoxLock).",
+            practical: "Escolher o motor de rostos: o leve de hoje (YuNet + SFace) para máquinas fracas ou o ArcFace 512-d, mais fiel em ângulos e luzes ruins, com modo Comparar; e teste de separação de vozes sobrepostas (VoxLock).",
             importance: "Corrige a maior divergência encontrada entre documentação antiga e código em produção.",
             diagram: [
                 { t: "Remove fallback Sobel", s: "local_backend.py", c: "rose" },
@@ -882,7 +892,7 @@
                 ],
             },
             files: ["src/vision/face_engine.py", "src/vision/face_pipeline.py", "src/search/local_backend.py"],
-            journey: "Auditoria expôs 5 divergências graves no PLANO_MODERNIZACAO_ANALISES_IA_2026.md que serão saneadas aqui. Em 11/12/2026 o teste do EmbeddingGemma 2 saiu deste bloco e virou o 5I. Gancho Índice (Onda V / 5E-idx): após ArcFace 512-d real, libera sub-visão Tempo de Tela por pessoa, badge ROSTO SEM NOME e Planilha de Elenco/Direitos de Imagem (.csv).",
+            journey: "Auditoria expôs 5 divergências graves no PLANO_MODERNIZACAO_ANALISES_IA_2026.md que serão saneadas aqui. Em 11/12/2026 o teste do EmbeddingGemma 2 saiu deste bloco e virou o 5I. Diretriz de 18/12/2026: modernizar somando motores, não tirando (cada motor com seus embeddings e agrupamentos); mínimo de amostras do agrupamento unificado em 3. Gancho Índice (Onda V / 5E-idx): após ArcFace 512-d real, libera sub-visão Tempo de Tela por pessoa, badge ROSTO SEM NOME e Planilha de Elenco/Direitos de Imagem (.csv).",
         },
         {
             id: "5F", stage: 5, track: "a1", status: "plan", statusLabel: "⏳ Fase 0: pesquisa + perguntas",
@@ -995,7 +1005,7 @@
                 ],
             },
             files: ["src/ai/system1_service.py", "src/ai/prompt_registry.py", "tests/talho_bench/"],
-            journey: "Laya em sombra marcou 2/23 e 3/20 nos testes — reforçando a regra de jamais automatizar descarte sem calibragem no bench.",
+            journey: "Laya em sombra marcou 2/23 e 3/20 nos testes — reforçando a regra de jamais automatizar descarte sem calibragem no bench. Em 18/12/2026 entrou uma Fase 0 obrigatória: pesquisa ampla dos motores de decisão no estilo do Jev lançados desde meados de 2026 (Google Gemini Decision 1, OpenAI Decisions API, GLiNER2.5-multi-Decide na CPU, Perplexity Decider e outros) antes de fixar Laya e Jev; a rota da OpenRouter do Jev precisa migrar para /api/v1/decisions.",
         },
         {
             id: "6B", stage: 6, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
