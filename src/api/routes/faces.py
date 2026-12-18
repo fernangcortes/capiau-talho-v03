@@ -611,7 +611,7 @@ def get_face_detail(face_id: int):
 def cluster_faces(
     project_id: int,
     eps: float = Query(0.38, description="Distancia maxima DBSCAN"),
-    min_samples: int = Query(2, description="Minimo de amostras por cluster"),
+    min_samples: Optional[int] = Query(None, description="Minimo de amostras por cluster (vazio = faces.dbscan_min_samples, padrao 3)"),
     lock_labeled: bool = Query(True, description="Travar grupos ja nomeados/desambiguados"),
     reset_unconfirmed: bool = Query(False, description="Resetar agrupamentos automaticos nao confirmados antes de re-clusterizar")
 ):

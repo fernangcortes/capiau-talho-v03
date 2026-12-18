@@ -638,7 +638,7 @@
                     <!-- Tab: Rostos -->
                     <div class="tab-content" id="tab-faces">
                         <div class="panel-sub-actions" style="display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-6); padding: var(--sp-6) var(--sp-12); border-bottom: 1px solid var(--border-glass); background: rgba(0, 0, 0, 0.12); flex-shrink: 0;">
-                            <button id="btn-cluster-faces" class="flat-sub-btn violet-btn" data-tooltip="Agrupar rostos usando DBSCAN (CLIP + Embeddings)">
+                            <button id="btn-cluster-faces" class="flat-sub-btn violet-btn" data-tooltip="Agrupar rostos parecidos (DBSCAN sobre os vetores de rosto)">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i>
                                 <span class="btn-text">Agrupar</span>
                             </button>
@@ -731,7 +731,7 @@
                             <span>IN: <strong id="lbl-inspector-in" style="color: var(--accent);">00:00:00</strong></span>
                             <span>OUT: <strong id="lbl-inspector-out" style="color: var(--accent);">00:00:00</strong></span>
                         </div>
-                        <button id="btn-inspector-append" class="btn-primary" title="Enviar para a Timeline (E)" style="font-size: var(--fs-10); font-weight: bold; padding: var(--sp-4) var(--sp-10); display: flex; align-items: center; gap: var(--sp-4); cursor: pointer; border-radius: 4px; border: none; --primary-bg: var(--accent); --primary-ink: #000;"><i class="fa-solid fa-circle-plus"></i> Inserir</button>
+                        <button id="btn-inspector-append" class="btn-primary" title="Enviar para a Timeline (Shift+E no perfil CapIAu; E nos demais perfis)" style="font-size: var(--fs-10); font-weight: bold; padding: var(--sp-4) var(--sp-10); display: flex; align-items: center; gap: var(--sp-4); cursor: pointer; border-radius: 4px; border: none; --primary-bg: var(--accent); --primary-ink: #000;"><i class="fa-solid fa-circle-plus"></i> Inserir</button>
                     </div>
 
                     <!-- Abas do Inspetor -->
@@ -1439,7 +1439,7 @@
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 5: Criação -->
-                                <button id="btn-tool-add-text" class="btn-toolbar-action" data-tooltip="Inserir Título / Lower Third na Agulha (Ctrl+T)" style="color: #f59e0b;"><i class="fa-solid fa-font"></i></button>
+                                <button id="btn-tool-add-text" class="btn-toolbar-action" data-tooltip="Inserir Título / Lower Third na Agulha" style="color: #f59e0b;"><i class="fa-solid fa-font"></i></button>
                                 <button id="btn-add-marker" class="btn-toolbar-action" data-tooltip="Adicionar Marcador na Playhead (M)" style="color: var(--accent);"><i class="fa-solid fa-bookmark"></i></button>
 
                                 <div class="toolbar-divider"></div>

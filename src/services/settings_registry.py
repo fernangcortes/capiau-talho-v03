@@ -258,7 +258,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
             "none": "Não detectar objetos",
         },
         "label": "Motor de Detecção de Props",
-        "help": "Modelo que procura na imagem os objetos da lista de classes. Os locais rodam na CPU e baixam o modelo no primeiro uso.",
+        "help": "Modelo que procura na imagem os objetos da lista de classes. Os locais rodam na CPU; baixe o modelo antes em Configurações > Modelos locais.",
         "help_tech": "src/vision/detectores.py; caixas no padrão canônico 0-1000.",
         "category": "objects_props", "level": "simple", "scope": "both", "requires_reprocess": True,
     },
@@ -288,7 +288,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     {
         "key": "triage.system1_enabled", "type": "bool", "default": True,
         "label": "Triagem Local (Sistema 1 - Laya)",
-        "help": "Roda a Laya na CPU (~0,2 s por mídia, sem gastar crédito) antes da triagem por visão. No primeiro uso baixa ~680 MB.",
+        "help": "Roda a Laya na CPU (~0,2 s por mídia, sem gastar crédito) antes da triagem por visão. Baixe antes em Configurações > Modelos locais (~650 MB).",
         "help_tech": "System1Service.evaluate_triage em analyze_video_vision; decisões em system1_decisao.",
         "category": "vision", "level": "simple", "scope": "both", "requires_reprocess": True,
     },
@@ -981,7 +981,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "faces", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
-        "key": "faces.dbscan_min_samples", "type": "int", "default": 2, "min": 1, "max": 15, "step": 1,
+        "key": "faces.dbscan_min_samples", "type": "int", "default": 3, "min": 1, "max": 15, "step": 1,
         "label": "Agrupamento: mín. de rostos por grupo",
         "help": "Quantos rostos parecidos são necessários para formar um grupo de pessoa.",
         "help_tech": "min_samples do cluster_faces_dbscan.",
@@ -1148,7 +1148,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "key": "audio.analise.piso_ruido_alto", "type": "float", "default": -35.0, "min": -90.0, "max": 0.0, "step": 1.0,
         "label": "Áudio: ruído de fundo alto (dB)",
         "help": "Se o silêncio entre falas ficar acima desse volume, o local era barulhento e o diagnóstico recomenda redução de ruído forte.",
-        "help_tech": "noise_floor_db > X liga denoise IA com atenuação pedida = (piso_ruido_medio - noise_floor), limitada a 6-18 dB.",
+        "help_tech": "noise_floor_db > X liga denoise IA com atenuação pedida = clamp(noise_floor - (-45), 6, 18) dB (alvo fixo de -45 dB em _PISO_ALVO_DENOISE_DB).",
         "category": "audio", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
@@ -1193,7 +1193,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "enum": ["dpdfnet", "gtcrn"],
         "label": "Denoise IA: motor",
         "help": "Qual inteligência artificial limpa o ruído de fundo. O padrão (DPDFNet) trabalha com o áudio em qualidade cheia e é o único indicado para a versão final. O GTCRN é bem mais rápido e serve para ouvir uma prévia do resultado e ajudar na transcrição — ele entrega o som com qualidade bem reduzida, então nunca use na entrega.",
-        "help_tech": "sherpa-onnx: dpdfnet2_48khz_hr.onnx (48 kHz, cadeia de entrega final) x GTCRN (saída 16 kHz => restrito a prévia e ASR, nunca na entrega; preset 'previa_rapida' usa GTCRN).",
+        "help_tech": "sherpa-onnx: dpdfnet2_48khz_hr.onnx (48 kHz, cadeia de entrega final) x GTCRN (saída 16 kHz => restrito a prévia e ASR, nunca na entrega). Na interface só o DPDFNet é usado; o GTCRN roda pela linha de comando do worker (--motor gtcrn). O preset 'previa_rapida' hoje só faz loudnorm.",
         "category": "audio", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {

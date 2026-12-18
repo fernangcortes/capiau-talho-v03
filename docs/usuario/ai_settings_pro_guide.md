@@ -644,7 +644,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 
 | Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `object.detector_engine` | Motor de Detecção de Props | `none` | `gemini_spatial`, `yolo_world`, `owlv2`, `grounding_dino`, `florence_2`, `dino_x`, `none` | simple | both | sim | Modelo que procura na imagem os objetos da lista de classes. Os locais rodam na CPU e baixam o modelo no primeiro uso. |
+| `object.detector_engine` | Motor de Detecção de Props | `none` | `gemini_spatial`, `yolo_world`, `owlv2`, `grounding_dino`, `florence_2`, `dino_x`, `none` | simple | both | sim | Modelo que procura na imagem os objetos da lista de classes. Os locais rodam na CPU; baixe o modelo antes em Configurações > Modelos locais. |
 | `object.min_confidence` | Confiança Mínima | `0.5` | 0.1 a 0.95 | pro | both | sim | Score mínimo para aceitar um objeto detectado. |
 | `object.classes_filter` | Classes Alvo Padrão | `camera,microfone boom,claquete,monitor,tripé,figurino,prop` |  | pro | both |  | Lista separada por vírgula de classes prioritárias para catalogação. |
 
@@ -668,7 +668,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `vision.max_retries` | Visão: tentativas antes da reserva | `CONFIG.VISION_MAX_RETRIES` | 1 a 5 | pro | both |  | Quantas vezes tenta o modelo principal antes de cair para o modelo de reserva. |
-| `triage.system1_enabled` | Triagem Local (Sistema 1 - Laya) | ligado |  | simple | both | sim | Roda a Laya na CPU (~0,2 s por mídia, sem gastar crédito) antes da triagem por visão. No primeiro uso baixa ~680 MB. |
+| `triage.system1_enabled` | Triagem Local (Sistema 1 - Laya) | ligado |  | simple | both | sim | Roda a Laya na CPU (~0,2 s por mídia, sem gastar crédito) antes da triagem por visão. Baixe antes em Configurações > Modelos locais (~650 MB). |
 | `triage.system1_mode` | Modo da Triagem Local | `sombra` | `sombra`, `decide` | pro | both |  | Em sombra a Laya só é registrada para comparar e treinar. Em decide, quando ela está segura, a triagem por visão (que gasta crédito) não roda. |
 | `triage.jev_via` | Jev: por onde chamar | `typesafe` | `typesafe`, `openrouter` | pro | both |  | TypeSafe (padrão) usa a chave e o crédito do TypeSafe, sempre na versão mais nova (a versão que respondeu fica registrada). OpenRouter usa a chave e o crédito da OpenRouter, na versão fixa jev-1.13, e informa o custo de cada chamada. |
 | `triage.system1_compare_jev` | Comparar com o Jev (TypeSafe) | desligado |  | pro | both |  | Manda a mesma pergunta ao Jev em nuvem e registra as duas respostas lado a lado. Gasta crédito do TypeSafe (ou da OpenRouter, uns US$ 0,00003 por mídia, se escolhida em Jev: por onde chamar). |
@@ -814,7 +814,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `faces.nms_threshold` | Supressão de detecções sobrepostas (NMS) | `0.3` | 0.1 a 0.9 | pro | both | sim | Controle técnico de como detecções sobrepostas do mesmo rosto são fundidas. Afeta apenas novas detecções. |
 | `faces.blur_threshold` | Limite de desfoque | `15.0` | 1.0 a 100.0 | pro | both | sim | Rostos mais borrados que este limite podem ser descartados em cenas com multidão. Afeta apenas novas detecções. |
 | `faces.dbscan_eps` | Agrupamento: distância máxima (eps) | `0.38` | 0.1 a 0.9 | pro | both |  | Distância máxima entre rostos para caírem no mesmo grupo de pessoa. Menor = grupos mais rígidos. |
-| `faces.dbscan_min_samples` | Agrupamento: mín. de rostos por grupo | `2` | 1 a 15 | pro | both |  | Quantos rostos parecidos são necessários para formar um grupo de pessoa. |
+| `faces.dbscan_min_samples` | Agrupamento: mín. de rostos por grupo | `3` | 1 a 15 | pro | both |  | Quantos rostos parecidos são necessários para formar um grupo de pessoa. |
 
 #### Hardware & GPU (`hardware`)
 

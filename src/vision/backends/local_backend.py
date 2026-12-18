@@ -1,8 +1,12 @@
-"""Backend local SCRFD + ArcFace (Buffalo_sc) - Tier 0 (rapido, offline, sem custo).
+"""Backend local de rostos - Tier 0 (rapido, offline, sem custo).
 
-Usa SCRFD para deteccao e ArcFace MobileNet (Buffalo_sc ONNX CPU) para reconhecimento
-facial 100% local em 512 dimensoes.
-Descontinua definitivamente o extrator SFace 128-d.
+Estado real (conferido em 18/12/2026): detecta com YuNet (OpenCV) e, SE existir
+data/models/w600k_mbf.onnx, extrai o vetor ArcFace MobileNet 512-d. Esse arquivo NAO e
+baixado automaticamente (o buffalo_sc vem em .zip e _download_models o pula). Sem ele,
+o vetor de 512 valores sai de gradientes Sobel + histogramas e NAO serve como
+reconhecimento facial. O pipeline principal (src/services/pipeline.py,
+src/vision/face_engine.py) continua em YuNet + SFace 128-d; a migracao para
+SCRFD + ArcFace e meta do PLANO_MODERNIZACAO_ANALISES_IA_2026, nao estado atual.
 """
 import cv2
 import json

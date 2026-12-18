@@ -5095,7 +5095,7 @@ export class PanelsManager {
             if (conflicts.length > 0) {
                 const confNames = conflicts.map(c => c.label || c.name || c.id).join(", ");
                 if (conflictBox && conflictMsg) {
-                    conflictMsg.textContent = `Atenção: Combinação já usada por: ${confNames}. Se salvar, o atalho será reatribuído para este comando.`;
+                    conflictMsg.textContent = `Atenção: Combinação já usada por: ${confNames}. Se salvar, os dois comandos ficarão com esta combinação e o que vale depende do contexto; mude o outro se quiser evitar o conflito.`;
                     conflictBox.style.display = "block";
                 }
             } else {
