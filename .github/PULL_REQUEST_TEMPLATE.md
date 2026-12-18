@@ -1,7 +1,7 @@
 ## Bloco do Grande Plano
 - **Estágio / Bloco:** (ex.: `2C`, `2A.2`, `3A + 3A-web`, `4A`)
 - **Worktree / Branch:** (ex.: `feat/2c-viewport`)
-- **Harness / Modelos usados:** (ex.: `Antigravity: Carbon High -> Neon Medium + Hydrogen`)
+- **Harness / Modelos usados:** (ex.: `Antigravity: Orchestrator Neon/Carbon High -> Neon Medium + Helium High`)
 
 ## Verificação de Paralelismo e Hotspots
 - [ ] Rodei `python scripts/status_worktrees.py` antes do PR e confirmei zero colisão nos hotspots (`H1–H6`)

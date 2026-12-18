@@ -49,7 +49,7 @@ As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **wo
 > **Notas operacionais:**
 > - **`2B` e `4A` concluídos e integrados na `main` (`4d0f65e` e `56115a8`):** `audioCadeia.js` (`H1`), `sequenceIndex.js`/`panels.js` (`H5`) e `comando.py` (`H6`) estão **livres** para **`4B`** e **`4C`**.
 > - **`2D` também integrado na `main` (`8afde06`):** `H2` e `renderCache.js` estão livres rumo ao **Trem 3 (`3B`)**.
-> - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini 4) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
+> - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini: `Neon`, `Carbon`, `Helium`) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Neon xhigh / Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---
 

@@ -1015,7 +1015,7 @@
                 ],
             },
             files: ["src/ai/system1_service.py", "src/ai/prompt_registry.py", "tests/talho_bench/"],
-            journey: "Laya em sombra marcou 2/23 e 3/20 nos testes — reforçando a regra de jamais automatizar descarte sem calibragem no bench. Em 18/12/2026 entrou uma Fase 0 obrigatória: pesquisa ampla dos motores de decisão no estilo do Jev lançados desde meados de 2026 (Google Gemini Decision 1, OpenAI Decisions API, GLiNER2.5-multi-Decide na CPU, Perplexity Decider e outros) antes de fixar Laya e Jev; a rota da OpenRouter do Jev precisa migrar para /api/v1/decisions.",
+            journey: "Laya em sombra marcou 2/23 e 3/20 nos testes — reforçando a regra de jamais automatizar descarte sem calibragem no bench. Em 18/12/2026 entrou uma Fase 0 obrigatória: pesquisa ampla dos motores de decisão no estilo do Jev lançados desde meados de 2026 (Google Gemini Decision 1, Gemini Helium em Minimal/Low, OpenAI Decisions API, GLiNER2.5-multi-Decide na CPU, Perplexity Decider e outros) antes de fixar Laya e Jev; a rota da OpenRouter do Jev precisa migrar para /api/v1/decisions.",
         },
         {
             id: "6B", stage: 6, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
