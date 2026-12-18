@@ -43,12 +43,12 @@ As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **wo
 | `wt-2b-audio` / `feat/2b-audio-completo` | **2B** ✅ Integrado na `main` (`4d0f65e`, sem revisão `T4`, worktree removida) | `D4` | `H1` (`audioCadeia.js`) liberado | *(concluído e removido pós-merge)* |
 | `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** (Task 25 Abas & base Clones) | `D3` | `H2` (`timelineState.js`) + `renderCache.js` *(coordenar `H1` pós `2B.1`)* | `git worktree add ../.worktrees/wt-2d-abas -b feat/2d-multi-timelines origin/main` |
 | `wt-4b-legendas` / `feat/4b-legendas` | **4B** (Legendas `Frente C`) | `D2/D3` | `H6` (isolado em `subtitles_export.py`) | `git worktree add ../.worktrees/wt-4b-legendas -b feat/4b-legendas origin/main` |
-| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** (Parakeet + `fa-models`) | `D3` | Sem hotspot (`sherpa_worker.py`, `dialogue_*`) | `git worktree add ../.worktrees/wt-4c-parakeet -b feat/4c-parakeet origin/main` |
+| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`, sem revisão `T4`, docs `d178af0`) | `D3` | Sem hotspot + `H5` (`4C-idx`) liberados | *(concluído pós-merge na `main`)* |
 | `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**
-> - **`2B` e `4A` concluídos e integrados na `main` (`4d0f65e` e `56115a8`):** `audioCadeia.js` (`H1`), `sequenceIndex.js`/`panels.js` (`H5`) e `comando.py` (`H6`) estão **livres** para **`4B`** e **`4C`**.
-> - **`2D` também integrado na `main` (`8afde06`):** `H2` e `renderCache.js` estão livres rumo ao **Trem 3 (`3B`)**.
+> - **`2B`, `4A` e `4C` concluídos e integrados na `main` (`4d0f65e`, `56115a8` e `ea752a2`):** `audioCadeia.js` (`H1`), `sequenceIndex.js`/`panels.js` (`H5`) e `comando.py` (`H6`) estão **livres** para **`4B`**.
+> - **`2D` também integrado na `main` (`8afde06`):** `H2` e `renderCache.js` estão livres rumo ao **Trem 3 (`3B`)**. Falta apenas **`4B`** para fechar o **Trem 2**.
 > - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini: `Neon`, `Carbon`, `Helium`) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Neon xhigh / Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---
