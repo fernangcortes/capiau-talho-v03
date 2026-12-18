@@ -1,4 +1,5 @@
 """Serviço de Ingestão de Mídias coordenando hashes, metadados e geração de proxies."""
+import json
 import os
 import shutil
 import time
@@ -10,8 +11,8 @@ from src.db.connection import get_db
 from src.db.repositories.media import MediaRepository
 from src.core.tasks import TASK_MANAGER
 from src.core.exceptions import IngestError
-from src.media.ffmpeg import get_media_metadata, generate_video_proxy, extract_thumbnail_frame
-from src.media.image_processing import generate_photo_proxy
+from src.media.ffmpeg import get_media_metadata, generate_video_proxy, extract_thumbnail_frame, extract_frame
+from src.media.image_processing import generate_photo_proxy, generate_photo_proxy_com_parametros
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.vision.face_engine import process_photo_faces
 
@@ -310,16 +311,9 @@ class IngestService:
             with get_db() as conn:
                 MediaRepository.update_video_status(conn, video_id, 'transcribing')
                 
-            success = generate_video_proxy(
-                original_path,
-                proxy_path,
-                duration,
-                resolution=CONFIG.PROXY_RESOLUTION,
-                preset=CONFIG.PROXY_PRESET,
-                crf=CONFIG.PROXY_CRF,
-                on_process_start=on_start,
-                on_progress=on_prog
-            )
+            success = IngestService._gerar_proxy_com_cor(
+                video_id, original_path, proxy_path, duration,
+                on_start=on_start, on_prog=on_prog)
             
             with get_db() as conn:
                 if success:
@@ -381,6 +375,107 @@ class IngestService:
             TASK_MANAGER.unregister_process(video_id)
 
     @staticmethod
+    def _gerar_proxy_com_cor(video_id: int, original_path: Path, proxy_path: Path,
+                             duration: float, on_start=None, on_prog=None) -> bool:
+        """Gera o proxy com a transformacao tecnica de entrada da midia (Frente G2b).
+
+        Escreve num `.tmp.mp4` e troca de uma vez (os.replace): o player nunca
+        ve um proxy pela metade e, se a geracao falhar, o proxy antigo fica.
+        Grava `video.proxy_transform_hash` com o que foi ASSADO (NULL = cru) --
+        e esse hash que impede o render de converter duas vezes.
+        Sem os filtros necessarios (ex.: build sem zscale), gera cru e avisa.
+        """
+        from src.color import transformacao
+        from src.media import capacidades
+
+        with get_db() as conn:
+            linha = MediaRepository.get_video(conn, video_id) or {}
+        spec, aviso = transformacao.especificacao(linha)
+        if aviso:
+            print(f"[Cor] video {video_id}: {aviso}")
+        falta = capacidades.faltantes(*transformacao.filtros_necessarios(spec)) if spec else []
+        if falta:
+            print(f"[Cor] video {video_id}: " + capacidades.mensagem_ausente(
+                falta, "converter HDR em SDR no proxy") + " Proxy gerado sem conversao.")
+            spec = None
+        filtro = transformacao.filtro_entrada(spec, "proxy")
+
+        tmp = proxy_path.with_name(proxy_path.stem + ".tmp.mp4")
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        ok = generate_video_proxy(
+            original_path, tmp, duration,
+            resolution=CONFIG.PROXY_RESOLUTION,
+            preset=CONFIG.PROXY_PRESET,
+            crf=CONFIG.PROXY_CRF,
+            on_process_start=on_start,
+            on_progress=on_prog,
+            filtro_entrada=filtro,
+            meta_saida=transformacao.META_SAIDA_BT709 if filtro else None,
+        )
+        if not ok or not tmp.exists() or tmp.stat().st_size == 0:
+            return False
+        for tentativa in range(10):
+            try:
+                os.replace(tmp, proxy_path)
+                break
+            except PermissionError:
+                # Windows: o player pode estar lendo o proxy antigo agora.
+                time.sleep(0.5 * (tentativa + 1))
+        else:
+            print(f"[Cor] video {video_id}: proxy novo pronto em {tmp.name}, mas o antigo "
+                  "esta em uso; feche a midia no player e regenere de novo.")
+            return False
+        with get_db() as conn:
+            MediaRepository.set_proxy_transform_hash(conn, video_id, transformacao.hash_spec(spec))
+        return True
+
+    @staticmethod
+    def regenerar_proxy_cor_task(video_id: int) -> None:
+        """Regenera SO o proxy desta midia com a transformacao atual (botao/rota).
+
+        Nunca em lote: uma midia por chamada, na fila do TASK_MANAGER. Refaz a
+        capa e as miniaturas da timeline (elas vieram do proxy antigo).
+        """
+        chave = f"proxy-cor-{video_id}"
+        TASK_MANAGER.update_progress(chave, 0.0, "running", task_type="proxy_cor")
+        try:
+            with get_db() as conn:
+                linha = MediaRepository.get_video(conn, video_id)
+            if not linha:
+                raise IngestError(f"video {video_id} nao existe")
+            original = Path(linha.get("filepath") or "")
+            if not original.is_file():
+                raise IngestError(f"original indisponivel: {original}")
+            duracao = float(linha.get("duration") or 0.0)
+            proxy_path = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
+            ok = IngestService._gerar_proxy_com_cor(
+                video_id, original, proxy_path, duracao,
+                on_start=lambda proc: TASK_MANAGER.register_process(video_id, proc),
+                on_prog=lambda pct: TASK_MANAGER.update_progress(chave, pct, "running",
+                                                                 task_type="proxy_cor"))
+            if not ok:
+                TASK_MANAGER.update_progress(chave, 0.0, "failed", task_type="proxy_cor")
+                return
+            thumb_main = CONFIG.THUMBNAILS_DIR / f"thumb_{video_id}.jpg"
+            try:
+                alvo = float(linha.get("thumbnail_time") or max(1.0, duracao * 0.1))
+                extract_frame(proxy_path, alvo, thumb_main)
+            except Exception as e:  # noqa: BLE001
+                print(f"[Cor] capa do video {video_id} nao refeita: {e}")
+            TASK_MANAGER.executor.submit(
+                IngestService._generate_timeline_thumbnails_task, video_id, proxy_path, duracao)
+            TASK_MANAGER.update_progress(chave, 100.0, "finished", task_type="proxy_cor")
+        except Exception as e:  # noqa: BLE001
+            print(f"[Cor] regeneracao do proxy {video_id} falhou: {e}")
+            TASK_MANAGER.update_progress(chave, 0.0, "failed", task_type="proxy_cor")
+        finally:
+            TASK_MANAGER.unregister_process(video_id)
+
+    @staticmethod
     def _generate_photo_proxy_task(project_id: int, photo_id: int, original_path: Path) -> None:
         """Tarefa em background para processamento de fotos e reconhecimento facial."""
         proxy_path = CONFIG.PROXIES_DIR / "photos" / f"proxy_photo_{photo_id}.webp"
@@ -389,11 +484,16 @@ class IngestService:
             with get_db() as conn:
                 MediaRepository.update_photo_status(conn, photo_id, 'pending')
                 
-            success = generate_photo_proxy(original_path, proxy_path)
+            success, params_raw = generate_photo_proxy_com_parametros(original_path, proxy_path)
             
             with get_db() as conn:
                 if success:
                     MediaRepository.update_photo_status(conn, photo_id, 'ingested')
+                    if params_raw is not None:
+                        # Estágio 4A: o que o rawpy usou fica registrado (auditoria e
+                        # para saber quais fotos ainda estão com a revelação antiga).
+                        MediaRepository.update_photo_color(
+                            conn, photo_id, {"raw_params_json": json.dumps(params_raw)})
                 else:
                     MediaRepository.update_photo_status(conn, photo_id, 'error')
                     

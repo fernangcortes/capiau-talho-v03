@@ -59,6 +59,13 @@ class FonteClipe:
     motivo: str                         # texto humano para log/banner
     wav_tratado: Optional[Path] = None  # quando audio_render ready E existe
     motivo_tratado: Optional[str] = None  # bloco ready mas ref quebrada, etc.
+    # Frente G2b: transformacao tecnica de entrada desta fonte (HDR->SDR...).
+    # `filtro_entrada` e o texto que o grafo poe na entrada [i:v] ("" = nada);
+    # `aviso_cor` vai para o banner (PROXY_DESATUALIZADO, LUT ainda nao aplicada).
+    midia_id: Optional[int] = None
+    filtro_entrada: str = ""
+    filtros_exigidos: Tuple[str, ...] = ()
+    aviso_cor: Optional[str] = None
 
 
 @dataclass
@@ -75,6 +82,7 @@ class RelatorioMidia:
     drives_fora: List[str] = field(default_factory=list)            # letras que nao responderam
     drives_verificados: Dict[str, bool] = field(default_factory=dict)
     recusas: List[str] = field(default_factory=list)                # nao vazio => RECUSADO
+    avisos_cor: List[str] = field(default_factory=list)             # G2: FILTRO_AUSENTE, PROXY_DESATUALIZADO...
 
     @property
     def recusado(self) -> bool:
@@ -177,6 +185,66 @@ def wav_tratado_do_clipe(clipe) -> Tuple[Optional[Path], Optional[str]]:
 # Carga de metadados (banco) com injecao para testes
 # ---------------------------------------------------------------------------
 
+def _decidir_cor_entrada(fonte: FonteClipe, linha: Optional[Dict[str, Any]],
+                         original: Optional[Path], existe_original: Optional[bool],
+                         master: bool) -> FonteClipe:
+    """Frente G2b: transformacao tecnica da midia para ESTA fonte.
+
+    Proxy assado com OUTRA especificacao nao tem volta (nao da para "desassar"
+    um tonemap): rascunho/usar_proxies trocam para o original quando ele
+    existe, como ja fazem sem proxy; sem original, seguem no proxy e avisam
+    PROXY_DESATUALIZADO (nunca em silencio).
+    """
+    from src.color import transformacao
+
+    if linha is None or fonte.caminho is None or fonte.classe not in ("original", "proxy"):
+        return fonte
+    fonte.midia_id = linha.get("id")
+    info = transformacao.estado_proxy(linha)
+    if fonte.classe == "proxy" and info["estado"] == "desatualizado" and existe_original and original:
+        fonte.caminho = original
+        fonte.classe = "original"
+        fonte.motivo = (fonte.motivo + " Proxy com transformacao de cor antiga "
+                        "(PROXY_DESATUALIZADO): usando o original.")
+    filtro, aviso = transformacao.aplicar_no_grafo(fonte.classe, linha)
+    fonte.filtro_entrada = filtro
+    fonte.filtros_exigidos = transformacao.filtros_necessarios(info["spec"]) if filtro else ()
+    if aviso == "PROXY_DESATUALIZADO":
+        aviso = ("PROXY_DESATUALIZADO: o proxy foi gerado com outra transformacao de cor "
+                 "e o original nao esta disponivel; regenere o proxy da midia.")
+    elif fonte.classe == "original" and info["estado"] == "desatualizado" and not master:
+        aviso = aviso or ("PROXY_DESATUALIZADO: rascunho saiu do original porque o proxy "
+                          "tem transformacao de cor antiga.")
+    if aviso is None and info["spec"] is None and transformacao.transfer_hdr(linha):
+        nome = original.name if original else f"video {fonte.midia_id}"
+        aviso = (f"HDR_SEM_CONVERSAO: {nome} é HDR e a conversão para SDR está desligada "
+                 "nesta mídia; o clipe sai com o HDR cru (lavado ou estourado).")
+    fonte.aviso_cor = aviso
+    return fonte
+
+
+def _revelar_foto_raw(fonte: FonteClipe, photo_id: Optional[int],
+                     rel: "RelatorioMidia") -> FonteClipe:
+    """Estágio 4A (CR2): o ffmpeg não revela RAW -- o master recebia o .CR2 cru
+    enquanto a tela mostra a revelação do rawpy. Troca a entrada pelo JPEG em
+    resolução total revelado com os MESMOS parâmetros do proxy (cache por
+    hash dos parâmetros). Falhou a revelação: recusa, nunca manda o RAW cru.
+    """
+    if fonte.classe != "original" or fonte.caminho is None or photo_id is None:
+        return fonte
+    from src.media import image_processing as _img
+    if not _img.e_raw(fonte.caminho):
+        return fonte
+    revelado = _img.raw_revelado_em_cache(int(photo_id), fonte.caminho)
+    if revelado is None:
+        rel.recusas.append(f"Foto RAW {fonte.caminho.name} não pôde ser revelada (rawpy); "
+                           "o master não usa o RAW cru.")
+        return fonte
+    fonte.caminho = revelado
+    fonte.motivo += " RAW revelado pelo rawpy (mesmos parâmetros da pré-visualização)."
+    return fonte
+
+
 def _carregar_do_banco(tipo: str, midia_id: int) -> Optional[Dict[str, Any]]:
     """Linha de video/photo pelo id; None se sumiu do banco. Import tardio:
     testes sem banco injetam `buscar_midia` e nunca chegam aqui."""
@@ -195,7 +263,8 @@ def _carregar_do_banco(tipo: str, midia_id: int) -> Optional[Dict[str, Any]]:
 def resolver_fontes(seq, pedido, *,
                     buscar_midia: Optional[Callable[[str, int], Optional[Dict[str, Any]]]] = None,
                     checar_drive: Optional[Callable[[str], bool]] = None,
-                    timeout_drive_s: float = 1.5) -> RelatorioMidia:
+                    timeout_drive_s: float = 1.5,
+                    capacidades_ffmpeg: Optional[Dict[str, Any]] = None) -> RelatorioMidia:
     """Resolve original x proxy x tratado para todo clipe da sequencia.
 
     `buscar_midia(tipo, id)` e `checar_drive(letra)` existem para os testes
@@ -392,6 +461,10 @@ def resolver_fontes(seq, pedido, *,
                 rel.ausentes.append(clipe.id)
 
         fonte.motivo_tratado = motivo_wav
+        if not e_foto:
+            fonte = _decidir_cor_entrada(fonte, linha, original, existe_original, master)
+        else:
+            fonte = _revelar_foto_raw(fonte, midia_id, rel)
         rel.fontes[clipe.id] = fonte
 
     # ---- Politica agregada -------------------------------------------------
@@ -414,10 +487,45 @@ def resolver_fontes(seq, pedido, *,
             rel.usa_proxy_fallback = True
             rel.clipes_proxy = sorted(set(rel.originais_indisponiveis))
 
+    _politica_cor(rel, master, capacidades_ffmpeg)
+
     rel.clipes_proxy = sorted(set(rel.clipes_proxy))
     rel.drives_verificados = dict(cache_drives)
     rel.drives_fora = sorted(set(rel.drives_fora))
     return rel
+
+
+def _politica_cor(rel: "RelatorioMidia", master: bool,
+                  caps: Optional[Dict[str, Any]]) -> None:
+    """Frente G2a/G2c: filtro de cor ausente RECUSA o master e AVISA o rascunho.
+
+    Mesma regra do original ausente: o master nao sai "lavado" em silencio. No
+    rascunho a transformacao e retirada da fonte (o clipe sai sem conversao) e
+    o banner diz por que (FILTRO_AUSENTE).
+    """
+    from src.media import capacidades as _caps
+
+    exigidos = sorted({f for fonte in rel.fontes.values() for f in fonte.filtros_exigidos})
+    avisos = []
+    if exigidos:
+        snapshot = caps if caps is not None else _caps.capacidades()
+        falta = _caps.faltantes(*exigidos, caps=snapshot)
+        if falta:
+            afetados = sorted({fid for fid, f in rel.fontes.items()
+                               if set(f.filtros_exigidos) & set(falta)})
+            msg = _caps.mensagem_ausente(falta, "converter HDR em SDR", snapshot.get("caminho", ""))
+            if master:
+                rel.recusas.append(f"FILTRO_AUSENTE: {msg} Clipes afetados: {', '.join(afetados)}.")
+            else:
+                avisos.append(f"FILTRO_AUSENTE: {msg} No rascunho os clipes "
+                              f"{', '.join(afetados)} saem sem conversao de cor.")
+                for fid in afetados:
+                    rel.fontes[fid].filtro_entrada = ""
+                    rel.fontes[fid].filtros_exigidos = ()
+    for fonte in rel.fontes.values():
+        if fonte.aviso_cor and fonte.aviso_cor not in avisos:
+            avisos.append(fonte.aviso_cor)
+    rel.avisos_cor = avisos
 
 
 def _arquivo_existe_local(caminho: Path) -> bool:

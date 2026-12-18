@@ -35,6 +35,7 @@ Decisoes registradas (plano de exportação de vídeo, não versionado, secoes 2
   `casar_entradas`.
 """
 import datetime
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -689,8 +690,9 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
         from . import midia as _midia  # import tardio evita ciclo midia<->comando
         rel_midia = _midia.resolver_fontes(seq, pedido)
     caminhos, avisos_casamento = casar_entradas(entradas_total, seq, rel_midia)
-    filtros, avisos_matriz = _assumir_matriz_entrada(filtros, entradas_total, caminhos)
-    avisos_casamento = list(avisos_casamento) + avisos_matriz
+    filtros, avisos_matriz = _assumir_matriz_entrada(filtros, entradas_total, caminhos, rel_midia)
+    avisos_casamento = (list(avisos_casamento) + avisos_matriz
+                        + list(getattr(rel_midia, "avisos_cor", None) or []))
 
     cmd: List[str] = ["ffmpeg", "-hide_banner", "-nostdin"]
 
@@ -860,35 +862,62 @@ def _desfoque_caixa(filtros: List[str], atual: str, k: int, entrada_mascara: int
 
 
 def _assumir_matriz_entrada(filtros: List[str], entradas: List[Dict[str, Any]],
-                            caminhos: List[Optional[str]]) -> Tuple[List[str], List[str]]:
-    """Frente G1b: video HD sem etiqueta de cor e lido como Rec.709.
+                            caminhos: List[Optional[str]], rel_midia=None) -> Tuple[List[str], List[str]]:
+    """Filtro de ENTRADA por arquivo, antes de qualquer filtro do grafo.
 
-    O `[i:v]` dessa entrada passa por um `scale=in_color_matrix=bt709` antes de
-    qualquer filtro do grafo (rotulo novo `[cin<i>]`, entao vale em qualquer
-    posicao do texto): e ele quem faz a conversao YUV->RGB que o `format=rgba`
-    da cadeia do clipe pede. Regra, medicao e por que nao `setparams` em
-    src/color/matriz_entrada.py. Foto, titulo e lavfi nao entram.
+    Dois casos, um rotulo so (`[cin<i>]`, vale em qualquer posicao do texto):
+      - Frente G2b/G2c: a fonte tem transformacao tecnica (HDR->SDR) decidida
+        por midia.py (`FonteClipe.filtro_entrada`). A cadeia declara a entrada
+        explicitamente (transferencia/primarias/matriz), entao dispensa a
+        matriz assumida abaixo;
+      - Frente G1b: video HD sem etiqueta de cor e lido como Rec.709
+        (`scale=in_color_matrix=bt709`, que faz a conversao YUV->RGB que o
+        `format=rgba` da cadeia do clipe pede). Regra, medicao e por que nao
+        `setparams` em src/color/matriz_entrada.py.
+    Foto, titulo e lavfi nao entram. Sem transformacao, o texto sai identico
+    ao do G1b (timelines antigas: grafo byte a byte igual).
     """
     from src.color import matriz_entrada
 
+    def _norm(c) -> str:
+        return os.path.normcase(os.path.normpath(str(c)))
+
+    transformadas: Dict[str, str] = {}
+    for fonte in (getattr(rel_midia, "fontes", None) or {}).values():
+        if getattr(fonte, "caminho", None) and getattr(fonte, "filtro_entrada", ""):
+            transformadas[_norm(fonte.caminho)] = fonte.filtro_entrada
+
+    prefixos: Dict[int, str] = {}
     assumidas: List[int] = []
+    convertidas: List[int] = []
     for i, ent in enumerate(entradas):
         if str(ent.get("tipo") or "video").lower() != "video" or not caminhos[i]:
             continue
-        if matriz_entrada.assumir_bt709(matriz_entrada.sondar_cor(caminhos[i])):
+        transf = transformadas.get(_norm(caminhos[i]))
+        if transf:
+            prefixos[i] = transf
+            convertidas.append(i)
+        elif matriz_entrada.assumir_bt709(matriz_entrada.sondar_cor(caminhos[i])):
+            prefixos[i] = matriz_entrada.FILTRO_ASSUMIR_BT709
             assumidas.append(i)
-    if not assumidas:
+    if not prefixos:
         return filtros, []
 
     novos = list(filtros)
-    for i in assumidas:
+    for i in sorted(prefixos):
         padrao = re.compile(rf"\[{i}:v\]")
         novos = [padrao.sub(f"[cin{i}]", f) if f else f for f in novos]
-        novos.insert(0, f"[{i}:v]{matriz_entrada.FILTRO_ASSUMIR_BT709}[cin{i}]")
-    nomes = sorted({Path(str(caminhos[i])).name for i in assumidas})
-    aviso = (f"Fonte HD sem etiqueta de cor lida como Rec.709 ({len(nomes)} arquivo(s): "
-             f"{', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}).")
-    return novos, [aviso]
+        novos.insert(0, f"[{i}:v]{prefixos[i]}[cin{i}]")
+    avisos: List[str] = []
+    if assumidas:
+        nomes = sorted({Path(str(caminhos[i])).name for i in assumidas})
+        avisos.append(f"Fonte HD sem etiqueta de cor lida como Rec.709 ({len(nomes)} arquivo(s): "
+                      f"{', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}).")
+    if convertidas:
+        nomes = sorted({Path(str(caminhos[i])).name for i in convertidas})
+        avisos.append(f"HDR convertido para SDR Rec.709 na entrada ({len(nomes)} arquivo(s): "
+                      f"{', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}).")
+    return novos, avisos
 
 
 def _renumerar(filtro: str, offset: int) -> str:

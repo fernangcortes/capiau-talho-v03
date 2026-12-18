@@ -112,6 +112,53 @@ export function detectTechnicalMismatch(video, sequence = {}) {
     return result;
 }
 
+// Perfis log de câmera (src/color/deteccao.py PERFIS_CONHECIDOS): sem LUT técnica
+// (Frente G3, ainda não aplicada) o plano aparece lavado na tela e no arquivo.
+const LOG_PROFILES = new Set(["log", "slog3", "logc3", "logc4", "vlog", "nlog", "clog2", "clog3", "redlogfilm"]);
+const HDR_TRANSFERS = { "arib-std-b67": "HLG", "smpte2084": "PQ" };
+
+function parseInputTransform(raw) {
+    if (!raw) return null;
+    if (typeof raw === "object") return raw;
+    try { const v = JSON.parse(raw); return v && typeof v === "object" ? v : { tipo: "invalido" }; }
+    catch { return { tipo: "invalido" }; }
+}
+
+/**
+ * Estado da cor técnica da mídia (Estágio 4A, gancho 4A-idx). Puro: só lê a
+ * linha do catálogo (/api/videos já traz `cor_estado_proxy` calculado pelo
+ * servidor com o mesmo src/color/transformacao.py do render).
+ * Devolve null (nada a dizer) ou {kind, text, tone, action, tooltip}.
+ */
+export function detectColorStatus(video) {
+    if (!video) return null;
+    const perfil = String(video.color_profile || "").toLowerCase();
+    const transfer = String(video.color_transfer || "").toLowerCase();
+    const hdr = perfil === "hlg" ? "HLG" : perfil === "pq" ? "PQ" : (HDR_TRANSFERS[transfer] || null);
+    const pedido = parseInputTransform(video.input_transform);
+    if (hdr) {
+        const estado = String(video.cor_estado_proxy || "");
+        if (pedido && pedido.tipo === "nenhum") {
+            const extra = estado === "desatualizado"
+                ? " A prévia ainda mostra o proxy convertido anteriormente até ser refeito."
+                : "";
+            return { kind: "cor", text: "HDR SEM CONVERSÃO", tone: "amber", action: "cor-hdr-ligar",
+                     tooltip: `Mídia ${hdr} com a conversão para SDR desligada: a tela e o arquivo mostram o HDR cru (lavado ou estourado).${extra}` };
+        }
+        if (estado === "cru" || estado === "desatualizado") {
+            return { kind: "cor", text: "HDR→SDR · PROXY ANTIGO", tone: "amber", action: "cor-regenerar",
+                     tooltip: `Mídia ${hdr}: o arquivo final já sai convertido, mas a prévia ainda usa um proxy feito antes da conversão. Refaça o proxy para a tela bater com o arquivo.` };
+        }
+        return { kind: "cor", text: "HDR→SDR", tone: "info", action: "cor-hdr-desligar",
+                 tooltip: `Mídia ${hdr} convertida para SDR Rec.709 na prévia e no arquivo final.` };
+    }
+    if (LOG_PROFILES.has(perfil) && !(pedido && pedido.tipo === "lut")) {
+        return { kind: "cor", text: "LOG SEM COR", tone: "amber", action: null,
+                 tooltip: "Gravação em perfil log sem LUT técnica: aparece lavada na tela e no arquivo final." };
+    }
+    return null;
+}
+
 function cutSignatureForThroughEdit(cut) {
     const keys = Object.keys(cut || {})
         .filter(k => !THROUGH_EDIT_IGNORED_KEYS.has(k) && !k.startsWith("_"))
@@ -513,13 +560,16 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
             ? detectTechnicalMismatch(video, { fps, width: timelineState.width, height: timelineState.height })
             : { fps: false, resolution: false };
         const technicalMismatch = Boolean(mismatch.fps || mismatch.resolution);
-        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch;
+        const colorStatus = mediaKind === "video" && !offline ? detectColorStatus(video) : null;
+        const colorAlert = Boolean(colorStatus && colorStatus.tone === "amber");
+        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert;
 
         const badges = [];
         if (offline) badges.push({ kind: "offline", text: "OFFLINE", tone: "rose" });
         if (foraDoProjeto) badges.push({ kind: "fora", text: "FORA DO PROJETO", tone: "rose" });
         if (mismatch.fps) badges.push({ kind: "mismatch", text: `FPS ${formatFps(mismatch.videoFps)}`, tone: "amber" });
         if (mismatch.resolution) badges.push({ kind: "mismatch", text: `RES ${mismatch.videoWidth}×${mismatch.videoHeight}`, tone: "amber" });
+        if (colorStatus) badges.push({ kind: colorStatus.kind, text: colorStatus.text, tone: colorStatus.tone });
         if (flashFrame) badges.push({ kind: "flash", text: `FLASH ${durationFrames}f`, tone: "amber" });
         if (mutedTrack) badges.push({ kind: "muted", text: trackObj?.hidden ? "OCULTA" : "MUTADO", tone: "amber" });
         if (disabledClip) badges.push({ kind: "disabled", text: "DESAT.", tone: "amber" });
@@ -583,10 +633,12 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
                 technicalMismatch,
                 fpsMismatch: Boolean(mismatch.fps),
                 resolutionMismatch: Boolean(mismatch.resolution),
+                colorAlert,
                 throughEdit: false,
                 duplicate: false,
                 hasAlert
             },
+            colorStatus,
             badges,
             notes: noteParts.join(" · "),
             _noteParts: noteParts
@@ -1855,10 +1907,44 @@ export class SequenceIndex {
             this._toast(res.joined > 0 ? "Corte unido" : "Corte não pôde ser unido", res.joined > 0 ? "success" : "warning");
         } else if (action === "toggle-todo" && row.flags?.todo) {
             res = setTodoCompleted(TIMELINE_STATE, row.targetId, !row.completed);
+        } else if (String(action || "").startsWith("cor-") && row.videoId != null) {
+            this._runColorAction(row.videoId, action);
+            return null;
         }
         this._checkedGapIds.clear();
         this.render({ force: true });
         return res;
+    }
+
+    async _runColorAction(videoId, action) {
+        // Estágio 4A: liga/desliga HDR->SDR por mídia e refaz SÓ o proxy desta mídia.
+        // Import tardio: o módulo segue puro para os autotestes em Node.
+        const { CapIAuAPI } = await import("./api.js");
+        const atualizarCatalogo = (dados) => {
+            const v = (STATE.allVideos || []).find(x => Number(x.id) === Number(videoId));
+            if (!v || !dados) return;
+            v.input_transform = dados.pedido ? JSON.stringify(dados.pedido) : null;
+            v.cor_estado_proxy = dados.estado_proxy;
+        };
+        try {
+            if (action === "cor-regenerar") {
+                const r = await CapIAuAPI.request(`/api/video/${encodeURIComponent(videoId)}/proxy/regenerar`, { method: "POST" });
+                this._toast("Refazendo o proxy desta mídia (acompanhe em Tarefas). A prévia muda quando terminar.", "info");
+                atualizarCatalogo(r?.estado);
+            } else {
+                const modo = action === "cor-hdr-desligar" ? "nenhum" : "auto";
+                const r = await CapIAuAPI.request(`/api/video/${encodeURIComponent(videoId)}/cor/transformacao`, {
+                    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modo })
+                });
+                atualizarCatalogo(r);
+                this._toast(modo === "nenhum" ? "Conversão HDR→SDR desligada nesta mídia" : "Conversão HDR→SDR ligada nesta mídia", "success");
+            }
+        } catch (err) {
+            let msg = String(err?.message || err);
+            try { msg = JSON.parse(msg).detail || msg; } catch { /* texto puro */ }
+            this._toast(msg, "warning");
+        }
+        this.render({ force: true });
     }
 
     _getBatchTargets() {
@@ -2156,6 +2242,16 @@ export class SequenceIndex {
         }
         if (row.entryType === "clip" && row.throughEdit) {
             return `<button type="button" class="seq-index-row-action" data-seq-row-action="join-through" data-tooltip="Unir com o clipe anterior (sem mudança de quadro)"><i class="fa-solid fa-link"></i> Unir</button>`;
+        }
+        const cor = row.entryType === "clip" ? row.colorStatus : null;
+        if (cor && cor.action === "cor-regenerar") {
+            return `<button type="button" class="seq-index-row-action" data-seq-row-action="cor-regenerar" data-tooltip="${escapeHtml(cor.tooltip)}"><i class="fa-solid fa-rotate"></i> Refazer proxy</button>`;
+        }
+        if (cor && cor.action === "cor-hdr-ligar") {
+            return `<button type="button" class="seq-index-row-action" data-seq-row-action="cor-hdr-ligar" data-tooltip="${escapeHtml(cor.tooltip)} Clique para voltar a converter."><i class="fa-solid fa-sun"></i> Converter</button>`;
+        }
+        if (cor && cor.action === "cor-hdr-desligar") {
+            return `<button type="button" class="seq-index-row-action" data-seq-row-action="cor-hdr-desligar" data-tooltip="${escapeHtml(cor.tooltip)} Clique para desligar a conversão desta mídia."><i class="fa-solid fa-power-off"></i></button>`;
         }
         return "";
     }

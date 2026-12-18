@@ -337,15 +337,25 @@ def generate_video_proxy(
     crf: int = 23,
     on_process_start: Optional[Callable[[subprocess.Popen], None]] = None,
     on_progress: Optional[Callable[[float], None]] = None,
-    project_id: Optional[int] = None
+    project_id: Optional[int] = None,
+    filtro_entrada: str = "",
+    meta_saida: Optional[Dict[str, Any]] = None,
 ) -> bool:
-    """Gera um proxy MP4 H.264 usando aceleração por hardware (GPU) com fallback automático e transparente para CPU."""
+    """Gera um proxy MP4 H.264 usando aceleração por hardware (GPU) com fallback automático e transparente para CPU.
+
+    Frente G2b: `filtro_entrada` (src.color.transformacao.filtro_entrada, alvo
+    "proxy") vem ANTES do scale -- e a mesma cadeia que o master aplica, entao
+    o proxy sai com a cor que o arquivo final tera. `meta_saida` substitui as
+    etiquetas do original na etiqueta BSF (um HLG convertido sai bt709, nao HLG).
+    """
     res_width, res_height = resolution.split('x') if 'x' in resolution else ("1280", "720")
     
     enc_pref, _ = get_hardware_settings(project_id)
     encoder_name, enc_args, is_hw = resolve_encoder_pipeline(enc_pref)
     
     scale_filter = f"scale={res_width}:{res_height}:force_original_aspect_ratio=decrease,pad={res_width}:{res_height}:(ow-iw)/2:(oh-ih)/2"
+    if filtro_entrada:
+        scale_filter = f"{filtro_entrada},{scale_filter}"
     
     def _build_cmd(codec: str, extra_args: list) -> list:
         return [
@@ -407,7 +417,8 @@ def generate_video_proxy(
         if ok and proxy_path.exists():
             try:
                 from src.color import etiqueta_proxy, matriz_entrada
-                r = etiqueta_proxy.etiquetar_arquivo(proxy_path, matriz_entrada.sondar_cor(original_path))
+                meta = meta_saida if meta_saida else matriz_entrada.sondar_cor(original_path)
+                r = etiqueta_proxy.etiquetar_arquivo(proxy_path, meta)
                 if r["estado"] not in ("etiquetado", "ja_etiquetado"):
                     print(f"[FFmpeg] Proxy de {original_path.name} sem etiqueta de cor: "
                           f"{r['estado']} ({r['motivo']})")
