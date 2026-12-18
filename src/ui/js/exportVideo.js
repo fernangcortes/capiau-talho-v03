@@ -1505,7 +1505,7 @@ function _avaliarDesatualizacao(pf) {
     _el.desatualizada.style.display = "";
 }
 
-/** Salva a timeline da tela como nova versão e passa a exportar ela. */
+/** Salva a sequência da aba ativa (como Ctrl+S) e passa a exportar ela; sem abas, cria versão nova. */
 async function salvarTimelineDaTela() {
     const btn = _el.btnSalvarTimeline;
     if (btn) {
@@ -1539,7 +1539,7 @@ async function salvarTimelineDaTela() {
             novoId = r && (r.timeline_id || r.id);
         }
         if (!novoId) throw new Error("o servidor não devolveu o id da timeline salva");
-        _toast("Timeline salva. A exportação vai usar esta versão.", "success");
+        _toast("Sequência salva. A exportação vai usar o que está na tela.", "success");
         // Recarrega a lista e seleciona a nova versão: o usuário pediu para
         // exportar o que está na tela, e agora ela existe no banco.
         await _carregarTimelines();
@@ -1551,7 +1551,7 @@ async function salvarTimelineDaTela() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Salvar e usar esta versão';
+            btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Salvar';
         }
     }
 }
