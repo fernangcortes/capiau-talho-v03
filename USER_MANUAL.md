@@ -38,6 +38,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Medidor estéreo, volume por pontos e Auto-Ducking** | O player ganhou medidor VU com pico e LED de clip; o volume pode variar por keyframes; a música abaixa sozinha sob a voz. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
 | **Recuperação de voz por IA local** | Limpeza de ruído com força, limite e mistura ajustáveis, sem mandar o áudio para a internet. | [6.10](#610-recuperação-de-voz-por-ia-local) |
 | **Cor técnica (HDR→SDR e fotos RAW)** | Vídeos HDR (`HLG`/`PQ`) saem convertidos para SDR Rec.709 no proxy e no master, fotos `.CR2` preservam a exposição real e o Índice mostra selos de cor com ação direta. | [16](#cor-técnica-na-prévia-e-no-master-hdrsdr-e-fotos-raw), [19](#19-índice-de-sequência) |
+| **Parakeet local, realinhamento de falas e fala sobreposta** | Novo motor local rápido (`nvidia_parakeet`, 670 MB, CPU, 25 idiomas), realinhamento automático ao editar falas (`LCS` + energia acústica) e selo **`FALA SOBREPOSTA`** no Índice de Sequência. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [19](#19-índice-de-sequência) |
 | **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
 | **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
 
@@ -142,7 +143,7 @@ Para a IA classificar seus clipes logo na ingestão:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
 
-> **Atenção:** a transcrição local (sem nuvem) é experimental e pode ser bem lenta em máquinas modestas. A nuvem segue como caminho recomendado.
+> **Atenção:** a transcrição local conta agora com o **NVIDIA Parakeet TDT 0.6B v3** (`nvidia_parakeet`, 670 MB em *Configurações > Modelos locais*, ~13–15× tempo real na CPU em entrevistas limpas, sem separar falantes por conta própria). Para bastidor muito ruidoso ou com vozes sobrepostas, a **AssemblyAI** (nuvem, padrão) e o Whisper `large-v3-turbo` têm menor taxa de perda. Ao editar uma fala no texto, o Talho preserva os tempos das palavras inalteradas e refina bordas pela energia do áudio (com opção neural PT-BR sob demanda em Modelos locais).
 
 ### 2.3 Decupagem visual de B-rolls e fotos
 
@@ -1255,7 +1256,7 @@ Em resumo:
 
 O **Índice** é uma aba do painel direito com uma tabela de tudo o que está na timeline ativa: clipes, lacunas e marcadores, com entrada, saída, duração, fonte e cor. Clicar numa linha leva a agulha até o item; ler a tabela não muda nada na timeline.
 
-- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia) e selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**), com botões diretos para **Refazer proxy**, **Converter** ou desligar.
+- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia), **`FALA SOBREPOSTA`** (quando o corte intercepta trechos com vozes simultâneas registrados em `dialogue_utterance`) e selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**), com botões diretos para **Refazer proxy**, **Converter** ou desligar.
 - **Filtros e busca:** chips filtram por tipo de alerta; a busca procura por nome.
 - **Seleção:** clique, `Ctrl`+clique e `Shift`+clique. Na tabela, `↑`/`↓` andam, `Enter` salta, `T` vai ao próximo To-Do e `Espaço` conclui ou reabre um To-Do.
 - **Lote:** com linhas marcadas ou um filtro ativo, aparece a barra de lote: aplicar cor, ativar ou desativar, remover flash frames, unir cortes inúteis, fechar micro-gaps, concluir To-Dos e remover. Cada ação é **um único** `Ctrl+Z`.

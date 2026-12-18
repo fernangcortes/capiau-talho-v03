@@ -120,7 +120,8 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Ingestão | Biblioteca em árvore, modo galeria, scroll peeker e smart bins | Estável |
 | Transcrição | Transcrição na nuvem (AssemblyAI; Deepgram Nova-3 como alternativa) com diarização | Estável |
 | Transcrição | Edição por texto e assistente de diarização com waveform e desambiguação facial | Beta |
-| Transcrição | ASR local (Whisper, NVIDIA Canary, SenseVoice): lento em máquinas fracas | Experimental |
+| Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
+| Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Rostos locais (YuNet + SFace + DBSCAN), desambiguação em massa e autocura | Estável |
 | Visão e rostos | Camada de detecção facial no Source Player (`Ctrl+Alt+B`; segurar `Alt` espia as caixas) | Beta |
@@ -244,9 +245,9 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
 - **Concluído:** a Suíte NLE Clássico; a fundação da timeline por sequência (Estágio 1); o Índice de
   Sequência (2A); o bloco de áudio completo com ducking e recuperação por IA local (2B); o servidor
   MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
-  múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A).
+  múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A); **Parakeet TDT 0.6B v3 local, alinhamento forçado PT-BR, `dialogue_utterance` e selo `FALA SOBREPOSTA` no Índice (4C)**.
 - **Em andamento:** a calibração da triagem automática.
-- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); legendas profissionais e ASR local Parakeet (Estágio 4); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
+- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); legendas profissionais (4B) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
 
 <a id="testes"></a>
 ## Testes

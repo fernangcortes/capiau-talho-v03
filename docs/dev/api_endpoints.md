@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 212 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 213 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -650,10 +650,11 @@ Total: 212 rotas em 12 grupos. A documentação interativa completa (parâmetros
 | POST | `/api/timeline/{timeline_id}/render/preflight` | Diagnóstico do modal de exportação: NÃO renderiza nada. |
 | GET | `/api/timeline/{timeline_id}/render/ultimo` | Resultado do último render, para o modal reabrir com estado. |
 | GET | `/api/video/{video_id}/diarization-clues` | Calcula e retorna pistas de diarização baseadas em silêncios, perguntas e rostos. |
-| POST | `/api/video/{video_id}/edit-dialogue` | Atualiza o diálogo em um trecho específico e re-indexa no Qdrant. |
+| POST | `/api/video/{video_id}/edit-dialogue` | Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant. |
 | POST | `/api/video/{video_id}/rename-speaker` | Renomeia um falante local ou globalmente e atualiza o índice semântico. |
 | POST | `/api/video/{video_id}/split-transcript` | Divide a fala em um timestamp específico e atualiza falantes subsequentes. |
 | GET | `/api/video/{video_id}/transcript` | Retorna a transcrição interativa agrupada por blocos de diálogos e palavras individuais. |
+| POST | `/api/video/{video_id}/transcript/realign` | Realinha timestamps das palavras de um trecho ou do vídeo inteiro usando alinhamento forçado. |
 | GET | `/api/video/{video_id}/vision` | Retorna descrições de frames de B-roll enriquecidas com rostos/objetos do banco de dados (tolerância 5.0s). |
 
 ### Projects
