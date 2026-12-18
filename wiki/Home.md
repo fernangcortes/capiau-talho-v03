@@ -1,97 +1,93 @@
-# 🎬 Bem-vindo à Wiki Oficial do CapIAu-Talho
+# CapIAu-Talho: wiki
 
 <div align="center">
 
-**Ilha de pré-edição, decupagem e assistência inteligente por IA para grandes acervos e documentários**
+**Ilha de pré-edição e decupagem com IA para documentários e grandes acervos**
 
+[![Site](https://img.shields.io/badge/Site-fernangcortes.github.io-2ea44f)](https://fernangcortes.github.io/capiau-talho-v03/)
 [![Licença: GPL v3](https://img.shields.io/badge/Licen%C3%A7a-GPL%20v3-blue.svg)](https://github.com/fernangcortes/capiau-talho-v03/blob/main/LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12%20(%3C%203.14)-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-Track--Based%20NLE-orange.svg)](https://github.com/fernangcortes/capiau-talho-v03)
-[![CPU First](https://img.shields.io/badge/Arquitetura-CPU--First%20Local-success.svg)](01.-Visao-Geral-e-Conceito)
+[![Roda local](https://img.shields.io/badge/Roda-local%2C%20sem%20GPU-success.svg)](01.-Visao-Geral-e-Conceito)
+
+[Site](https://fernangcortes.github.io/capiau-talho-v03/) · [README](https://github.com/fernangcortes/capiau-talho-v03#readme) · [Manual do usuário](https://github.com/fernangcortes/capiau-talho-v03/blob/main/USER_MANUAL.md) · [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano.html)
 
 </div>
 
 ---
 
-## 🌟 O que é o CapIAu-Talho?
+## O que é
 
-O **CapIAu-Talho** é uma plataforma profissional de **pré-edição, decupagem e logging inteligente** projetada especificamente para documentaristas, editores de making-of e gestores de grandes acervos audiovisuais.
+O **CapIAu-Talho** é uma ilha de **pré-edição, decupagem e logging** para documentaristas, editores de making-of e quem cuida de grandes acervos audiovisuais. Ele junta transcrição, busca por significado, reconhecimento de rostos e tratamento de áudio a uma **timeline multipista** própria, e entrega o corte para o seu editor de vídeo.
 
-Diferente de plugins convencionais ou ferramentas que tratam IA como uma caixa preta isolada, o CapIAu-Talho integra modelos de **visão computacional**, **transcrição fonética (ASR)**, **biometria facial local** e **processamento de linguagem natural** diretamente a uma **timeline multipista baseada em Canvas 2D (Track-Based NLE)**.
+### Os três pilares
 
-### 🏛️ Os Três Pilares do Sistema
-
-1. **Privacidade e CPU-First Local:** Indexação vetorial, embeddings visuais CLIP e biometria facial com clustering DBSCAN rodam **100% na máquina do usuário sem exigir placa de vídeo dedicada (GPU)**. O módulo facial local não envia recortes ou embeddings biométricos; fluxos opcionais de nuvem podem enviar áudio, keyframes e textos, conforme a configuração.
-2. **Edição Guiada por Texto e Visão:** Depoimentos transcritos palavra por palavra são navegáveis e inseríveis na timeline com precisão atômica (`Shift+E`), enquanto a busca semântica em linguagem natural localiza planos visuais em milissegundos.
-3. **Zero Aprisionamento Tecnológico (Interoperabilidade NLE):** Monte o rough cut no Talho e exporte instantaneamente para **Kdenlive (OpenTimelineIO nativo)**, **Adobe Premiere Pro**, **DaVinci Resolve** e **Final Cut Pro (XML FCP7 / EDL)** com precisão de frames e conformação de originais.
+1. **Local e sem GPU.** Banco, busca vetorial, embeddings visuais e reconhecimento facial rodam na sua máquina, na CPU. Rostos e embeddings faciais não saem do computador. Recursos de nuvem são opcionais e avisam o que enviam (áudio para transcrição, quadros para descrição de cena, textos para o chat).
+2. **Edição guiada por texto e por imagem.** Depoimentos transcritos palavra por palavra viram clipes pelo botão **Inserir na Timeline**; a busca em linguagem natural acha falas e planos.
+3. **Sem prisão a um programa.** Monte o primeiro corte no Talho e exporte para **Kdenlive** (OpenTimelineIO), **Premiere** e **DaVinci Resolve** (XML FCP7), **EDL**, ou renderize o MP4 direto.
 
 ---
 
-## 👉 Comece aqui
+## Comece aqui
 
-1. Instale em 5 minutos: [[02. Instalação e Configuração|02.-Instalacao-e-Configuracao]] (Python 3.12 recomendado; versões abaixo de 3.14).
-2. Faça o roteiro de [[19. Primeiros 15 Minutos e Receitas|19.-Primeiros-15-Minutos-e-Receitas]]: ingerir, transcrever, buscar, montar e exportar.
-3. Problemas? [[16. Solução de Problemas e FAQ|16.-Solucao-de-Problemas-e-FAQ]]. Termo desconhecido? [[Glossário|18.-Glossario-Visual-e-Terminologia]].
+1. Instale: [02. Instalação e Configuração](02.-Instalacao-e-Configuracao) (Python 3.12; versões abaixo de 3.14; ou Docker).
+2. Faça o roteiro de [19. Primeiros 15 Minutos e Receitas](19.-Primeiros-15-Minutos-e-Receitas): ingerir, transcrever, buscar, montar e exportar.
+3. Problemas? [16. Solução de Problemas e FAQ](16.-Solucao-de-Problemas-e-FAQ). Termo desconhecido? [18. Glossário](18.-Glossario-Visual-e-Terminologia).
 
 > [!WARNING]
-> O servidor ainda não tem autenticação e aceita qualquer origem. Use apenas em máquina ou rede confiável.
+> O servidor escuta só a própria máquina (`127.0.0.1`) e aceita só a origem local. As ações sensíveis pedem um token local, que a interface busca sozinha; a cobertura do token ainda é parcial e não há login de usuário. Não exponha a porta na rede. Detalhes em [02. Instalação e Configuração](02.-Instalacao-e-Configuracao).
 
 ---
 
-## 🗺️ Mapa de Navegação da Wiki
+## Mapa da wiki
 
-Explore a documentação completa através dos módulos abaixo:
-
-| Seção | Título | Conteúdo Principal |
+| Seção | Página | O que tem |
 | :--- | :--- | :--- |
-| 🚀 **Início** | [[01. Visão Geral e Conceito\|01.-Visao-Geral-e-Conceito]] | Filosofia, desafios em documentários, acervos e arquitetura híbrida. |
-| 🛠️ **Setup** | [[02. Instalação e Configuração\|02.-Instalacao-e-Configuracao]] | Requisitos, Docker, instalação no Windows e Linux/macOS, `.env` e segurança. |
-| 🎨 **Interface** | [[03. Design System e Interface NLE\|03.-Design-System-e-Interface-NLE]] | Layout seamless sem gaps, sidebars adaptativas, linhas restauradoras de 4px. |
-| 📂 **Acervo** | [[04. Ingestão e Gestão de Acervos\|04.-Ingestao-e-Gestao-de-Acervos]] | Ingestão in-place sem cópia, watch folder, proxies 720p/360p, RAW CR2 e MTS. |
-| ✂️ **Edição** | [[05. Timeline e Edição Multipista\|05.-Timeline-e-Edicao-Multipista]] | Canvas 2D NLE, pistas V/A, Sync Lock, Magnetismo, J/L-Cuts e ferramentas de Trim. |
-| 🎞️ **Visão** | [[06. Decupagem e Visão Computacional\|06.-Decupagem-Inteligente-e-Visao]] | PySceneDetect (shots/beats), decupagem cromática, chips minimalistas, títulos de IA e CLIP local. |
-| 🎙️ **Texto** | [[07. Transcrição e Edição por Texto\|07.-Transcricao-ASR-e-Edicao-por-Texto]] | AssemblyAI/Deepgram (Whisper local experimental), diarização, gaveta de pistas, waveform e inserção rápida. |
-| 🔍 **Busca** | [[08. Busca Híbrida e Semântica\|08.-Busca-Hibrida-e-Semantica]] | Busca semântica RAG, similares visuais, filtros avançados e explicações de IA. |
-| 👥 **Faces** | [[09. Reconhecimento Facial e Elenco\|09.-Reconhecimento-Facial-e-Elenco]] | SCRFD + ArcFace ONNX (CPU), DBSCAN local, rotulação, fusão de clusters e caixas manuais. |
-| 🔊 **Áudio** | [[10. Diagnóstico e Restauração de Áudio\|10.-Audio-Diagnostico-e-Restauracao]] | Medição LUFS EBU R128, denoise local (DPDFNet/GTCRN), Auphonic e EQ 3 bandas. |
-| 🌈 **Cor & FX** | [[11. Cor e Viewport NLE\|11.-Cor-Grading-e-Transformacoes-Visuais]] | Perfil de cor das câmeras, ajustes de cor, camada de ajuste, Viewport NLE, Transform e Crop. |
-| 📝 **Titler** | [[12. Titler NLE, Legendas e Animação\|12.-Titler-NLE-Legendas-e-Animacao]] | Gerador de títulos, Lower Thirds, legendas queimadas/SRT e animação com keyframes. |
-| 🎬 **Export** | [[13. Exportação e Interoperabilidade NLE\|13.-Exportacao-e-Interoperabilidade-NLE]] | Formatos OTIO, XML FCP7, EDL, Render MP4 e integração com Kdenlive/Premiere/Resolve. |
-| 🎹 **Atalhos** | [[14. Guia Completo de Atalhos\|14.-Guia-Completo-de-Atalhos]] | Tabela completa de atalhos de teclado (JKL, I/O/E, Shift+E, A, Ferramentas). |
-| 🔌 **API** | [[15. Arquitetura Técnica e API REST\|15.-Arquitetura-Tecnica-e-API-REST]] | Camadas, fluxo de dados, SQLite + Qdrant, filas e endpoints REST. |
-| 🩺 **Suporte** | [[16. Solução de Problemas e FAQ\|16.-Solucao-de-Problemas-e-FAQ]] | Resolução de problemas comuns, diagnóstico de erros, logs e FAQ. |
-| 🗺️ **Futuro** | [[17. Roadmap e Guia de Contribuição\|17.-Roadmap-e-Guia-de-Contribuicao]] | Roadmap, testes e como contribuir. |
-| 🧭 **Comece aqui** | [[19. Primeiros 15 Minutos e Receitas\|19.-Primeiros-15-Minutos-e-Receitas]] | Caminho único do primeiro clipe ao arquivo exportado, mais receitas prontas. |
-| 📖 **Glossário** | [[18. Glossário Visual e Terminologia\|18.-Glossario-Visual-e-Terminologia]] | Dicionário visual de termos NLE, IA, biometria facial, acústica e intercâmbio com 91 verbetes didáticos e diagramas. |
-
-
----
-
-## ⚡ Guia de Inicialização Rápida
-
-![Fluxo Quickstart do CapIAu-Talho](images/quickstart-workflow.svg)
-
-1. **Ingestão:** coloque vídeos, áudios ou fotos na pasta `watch/` ou aponte um HD externo na interface.
-2. **Indexação:** no menu **Importar**, clique em **Escanear a pasta watch/**. O backend extrai metadados, gera proxies leves e indexa os vetores visuais.
-3. **Transcrição:** abra uma entrevista e, no Inspetor, clique em **Transcrever Áudio (ASR)**. As falas aparecem separadas por falante, palavra a palavra.
-4. **Montagem:** selecione trechos de texto e tecle `Shift+E`, ou use `I`, `O` e os botões de inserir e sobrescrever.
-5. **Exportação:** clique em **Exportar Timeline** e escolha `.otio` (Kdenlive 25.04+) ou `.xml` (Premiere / Resolve / Final Cut).
-
-Passo a passo completo em [[19. Primeiros 15 Minutos e Receitas|19.-Primeiros-15-Minutos-e-Receitas]].
+| Início | [01. Visão Geral e Conceito](01.-Visao-Geral-e-Conceito) | Para quem é, como funciona por dentro, status de cada recurso. |
+| Instalação | [02. Instalação e Configuração](02.-Instalacao-e-Configuracao) | Requisitos, Docker, Windows e Linux/macOS, `.env`, modelos e segurança local. |
+| Interface | [03. Design System e Interface NLE](03.-Design-System-e-Interface-NLE) | Layout, painéis, docks, janelas destacadas e regras visuais. |
+| Acervo | [04. Ingestão e Gestão de Acervos](04.-Ingestao-e-Gestao-de-Acervos) | Ingestão sem cópia, pasta `watch/`, proxies, fotos e formatos de câmera. |
+| Edição | [05. Timeline e Edição Multipista](05.-Timeline-e-Edicao-Multipista) | Pistas, ferramentas, montagem de 3 pontos, transições, sequências em abas e clone isolado (IA). |
+| Visão | [06. Decupagem Inteligente e Visão](06.-Decupagem-Inteligente-e-Visao) | Detecção de planos, descrição de cena, títulos e embeddings visuais. |
+| Texto | [07. Transcrição e Edição por Texto](07.-Transcricao-ASR-e-Edicao-por-Texto) | Transcrição, diarização, edição por texto e inserção de falas. |
+| Busca | [08. Busca Híbrida e Semântica](08.-Busca-Hibrida-e-Semantica) | Busca por significado e por palavra, similares visuais e filtros. |
+| Rostos | [09. Reconhecimento Facial e Elenco](09.-Reconhecimento-Facial-e-Elenco) | Detecção e agrupamento local, rotulação, fusão e caixas manuais. |
+| Áudio | [10. Áudio: Diagnóstico e Restauração](10.-Audio-Diagnostico-e-Restauracao) | Diagnóstico, cadeia ao vivo, presets, IA local (DPDFNet), Auphonic, volume por pontos e Auto-Ducking. |
+| Cor | [11. Cor, Grading e Transformações](11.-Cor-Grading-e-Transformacoes-Visuais) | Perfil de câmera, ajustes de cor, camada de ajuste, transformação e recorte. |
+| Títulos | [12. Titler, Legendas e Animação](12.-Titler-NLE-Legendas-e-Animacao) | Títulos, lower thirds, legendas e keyframes. |
+| Exportação | [13. Exportação e Interoperabilidade](13.-Exportacao-e-Interoperabilidade-NLE) | OTIO, XML FCP7, EDL, render MP4 e recibo de exportação. |
+| Atalhos | [14. Guia Completo de Atalhos](14.-Guia-Completo-de-Atalhos) | Todos os atalhos por perfil (CapIAu, Premiere, Resolve, Final Cut, Kdenlive). |
+| Técnica | [15. Arquitetura Técnica e API REST](15.-Arquitetura-Tecnica-e-API-REST) | Camadas, banco, filas e as rotas da API. |
+| Suporte | [16. Solução de Problemas e FAQ](16.-Solucao-de-Problemas-e-FAQ) | Sintomas comuns, logs e perguntas frequentes. |
+| Futuro | [17. Roadmap e Guia de Contribuição](17.-Roadmap-e-Guia-de-Contribuicao) | O que está pronto, o que vem e como contribuir. |
+| Glossário | [18. Glossário Visual e Terminologia](18.-Glossario-Visual-e-Terminologia) | Termos de edição, IA, rostos, áudio e intercâmbio. |
+| Comece aqui | [19. Primeiros 15 Minutos e Receitas](19.-Primeiros-15-Minutos-e-Receitas) | Do primeiro clipe ao arquivo exportado, mais receitas prontas. |
+| Triagem | [20. Triagem Automática e Sistema 1](20.-Triagem-Automatica-e-Sistema-1) | Como as mídias recebem um papel no projeto; em calibração. |
+| Índice | [21. Índice de Sequência](21.-Indice-de-Sequencia) | Tabela da timeline com alertas, filtros, lote, To-Do e CSV. |
+| Agentes | [22. Agente de IA, MCP e WebMCP](22.-Agente-IA-MCP-e-WebMCP) | Chat do editor e como ligar Claude Code, Cursor ou Gemini CLI ao Talho. |
 
 ---
 
-## 🔄 Matriz de Interoperabilidade NLE
+## Fluxo rápido
 
-| Software de Destino | Formato Recomendado | Mídias Conformadas | Suporte a Pistas / Cortes | Guia Dedicado |
-| :--- | :--- | :--- | :--- | :--- |
-| **Kdenlive (25.04+)** | `.otio` (OpenTimelineIO) | Sim (Original / Proxy) | Multitrack V1-V3 / A1-A4 | [[Ver Guia\|13.-Exportacao-e-Interoperabilidade-NLE]] |
-| **Adobe Premiere Pro** | `.xml` (Final Cut Pro 7 XML) | Sim (Relink automático) | Multitrack + Áudio Estéreo | [[Ver Guia\|13.-Exportacao-e-Interoperabilidade-NLE]] |
-| **DaVinci Resolve** | `.xml` ou `.otio` | Sim (Timecode nativo) | Multitrack + Sincronia de Áudio | [[Ver Guia\|13.-Exportacao-e-Interoperabilidade-NLE]] |
-| **Final Cut Pro X** | `.xml` / FCPXML via OTIO | Sim | Multitrack | [[Ver Guia\|13.-Exportacao-e-Interoperabilidade-NLE]] |
-| **Render Direto (Master)** | `.mp4` (H.264 / AAC) | Sim (Render local FFmpeg) | Timeline completa com títulos e áudio | [[Ver Guia\|13.-Exportacao-e-Interoperabilidade-NLE]] |
+![Fluxo rápido do CapIAu-Talho](images/quickstart-workflow.svg)
+
+1. **Ingestão:** coloque vídeos, áudios ou fotos na pasta `watch/` ou aponte uma pasta na interface.
+2. **Indexação:** no menu **Importar**, clique em **Escanear a pasta watch/**. O Talho lê os metadados, gera proxies leves e indexa as imagens.
+3. **Transcrição:** selecione uma entrevista e clique em **Transcrever Áudio (ASR)**. As falas aparecem separadas por pessoa, palavra a palavra.
+4. **Montagem:** selecione trechos do texto e use **Inserir na Timeline**, ou marque `I` e `O` no Source e use os botões de inserir e sobrescrever.
+5. **Exportação:** clique em **Exportar Timeline** e escolha `.otio` (Kdenlive 25.04+), `.xml` (Premiere e Resolve) ou `.edl`.
+
+Passo a passo completo em [19. Primeiros 15 Minutos e Receitas](19.-Primeiros-15-Minutos-e-Receitas).
 
 ---
 
-> [!TIP]
-> Para navegar rapidamente entre as páginas, utilize a barra de navegação à direita no GitHub Wiki ou os links no índice acima.
+## Para onde exportar
+
+| Programa | Formato | Mídias | Guia |
+| :--- | :--- | :--- | :--- |
+| **Kdenlive (25.04+)** | `.otio` (OpenTimelineIO) | Originais ou proxies | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **Adobe Premiere Pro** | `.xml` (Final Cut Pro 7 XML) | Religa pelos caminhos | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **DaVinci Resolve** | `.xml` ou `.otio` | Religa pelo timecode | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **Final Cut Pro X** | Não há FCPXML; o `.xml` é FCP7 e precisa de conversor, ou use a EDL | Manual | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **Qualquer editor** | `.edl` (CMX 3600), só uma pista de vídeo (as pistas são achatadas) | Manual | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **Render direto** | `.mp4` (H.264 e AAC), com recibo `.receipt.json` | Render local com FFmpeg | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
