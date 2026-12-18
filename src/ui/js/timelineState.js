@@ -925,18 +925,25 @@ export class CapiauTimelineState {
         return this.revision;
     }
 
-    markSaved(dbId = undefined, { silent = false } = {}) {
+    /**
+     * Marca a sequência como salva no banco.
+     * `upToRevision`: revisão capturada ANTES do request assíncrono. Se o usuário editou
+     * durante o save (revision > upToRevision), a aba continua suja e nada se perde no reload.
+     */
+    markSaved(dbId = undefined, { silent = false, upToRevision = null } = {}) {
         if (dbId !== undefined && dbId !== null && Number.isFinite(Number(dbId))) {
             this.dbId = Number(dbId);
         }
-        this.savedRevision = this.revision;
-        this.isDirty = false;
+        const hasTarget = upToRevision !== null && upToRevision !== undefined && Number.isFinite(Number(upToRevision));
+        const target = hasTarget ? Number(upToRevision) : this.revision;
+        this.savedRevision = Math.min(target, this.revision);
+        this.isDirty = this.revision > this.savedRevision;
         this.updatedAt = new Date().toISOString();
         if (!silent) {
             this._emit("sequenceDirtyChanged", {
                 sequenceId: this.id,
                 dbId: this.dbId,
-                isDirty: false,
+                isDirty: this.isDirty,
                 revision: this.revision,
             });
             if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && !this.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
@@ -10305,7 +10312,7 @@ export class TimelineSequenceManager {
      * Copia os clipes selecionados da sequência informada para o clipboard compartilhado entre abas.
      * Inclui pares A/V vinculados (link_id) e transições internas cujo par A/B esteja todo selecionado.
      */
-    copyClips(sequenceId = this._activeSequenceId, { includeLinked = true } = {}) {
+    copyClips(sequenceId = this._activeSequenceId, { includeLinked = true, excludeLocked = false } = {}) {
         const seq = this.getSequence(sequenceId) || this.getActiveSequence();
         if (!seq) return { count: 0, clips: [] };
         const cuts = seq._getCuts() || [];
@@ -10331,6 +10338,13 @@ export class TimelineSequenceManager {
             }
         }
 
+        // Recorte: só entra no clipboard o que o liftDelete realmente remove (pistas travadas ficam de fora).
+        if (excludeLocked) {
+            for (const c of cuts) {
+                if (baseIds.has(String(c.id)) && seq.isTrackLocked(c.track)) baseIds.delete(String(c.id));
+            }
+        }
+
         const picked = cuts
             .filter(c => baseIds.has(String(c.id)))
             .sort((a, b) => (a.timelineStartFrame || 0) - (b.timelineStartFrame || 0));
@@ -10341,9 +10355,10 @@ export class TimelineSequenceManager {
         const trackKinds = {};
         for (const c of picked) {
             const tr = seq.getTrack ? seq.getTrack(c.track) : null;
+            const prefix = String(c.track || "").charAt(0);
+            // Tipos reais das pistas: "video" | "audio" | "text" (pistas T*).
             trackKinds[c.track] = (tr && tr.kind)
-                || (String(c.track || "").startsWith("A") ? "audio"
-                    : (String(c.track || "").startsWith("T") ? "title" : "video"));
+                || (prefix === "A" ? "audio" : (prefix === "T" ? "text" : "video"));
         }
 
         const copiedClips = picked.map(c => {
@@ -10376,6 +10391,8 @@ export class TimelineSequenceManager {
             copiedAt: Date.now(),
             items: copiedClips,
             transitions: copiedTransitions,
+            // Ordem vertical das pistas na origem (topo -> base), usada para preservar camadas ao colar.
+            sourceTrackOrder: (seq.tracks || []).map(t => t.id),
         };
 
         if (!seq.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
@@ -10393,7 +10410,7 @@ export class TimelineSequenceManager {
     cutClips(sequenceId = this._activeSequenceId, options = {}) {
         const seq = this.getSequence(sequenceId) || this.getActiveSequence();
         if (!seq) return { count: 0, clips: [] };
-        const res = this.copyClips(seq.id, options);
+        const res = this.copyClips(seq.id, { ...options, excludeLocked: true });
         if (res.count === 0) return res;
         if (typeof seq.liftDeleteSelectedClips === "function") {
             seq.liftDeleteSelectedClips();
@@ -10422,42 +10439,92 @@ export class TimelineSequenceManager {
         const stamp = `${Date.now().toString(36)}_${Math.floor(Math.random() * 10000)}`;
         const idMap = new Map();
         const linkMap = new Map();
-        const resolvedTrackMap = new Map();
+        const normKind = (k) => (k === "title" ? "text" : (k || "video"));
 
-        const resolveTargetTrack = (origTrackId, kindHint) => {
-            const key = `${origTrackId}::${kindHint}`;
-            if (resolvedTrackMap.has(key)) return resolvedTrackMap.get(key);
-            const exact = seq.getTrack ? seq.getTrack(origTrackId) : null;
-            if (exact && !seq.isTrackLocked(exact.id)) {
-                resolvedTrackMap.set(key, exact.id);
-                return exact.id;
+        // Mapeia cada pista de ORIGEM distinta para uma pista de DESTINO distinta (nunca duas para a mesma),
+        // preservando a ordem vertical entre as pistas do mesmo tipo.
+        const planTrackMap = () => {
+            const result = new Map(); // origTrackId -> destTrackId | null
+            const kindOfSrc = new Map();
+            for (const item of cb.items) {
+                if (!kindOfSrc.has(item.clip.track)) kindOfSrc.set(item.clip.track, normKind(item.trackKind));
             }
-            const kind = kindHint || "video";
-            const sameKindUnlocked = (seq.tracks || []).find(t =>
-                t && t.kind === kind && !seq.isTrackLocked(t.id)
-            );
-            if (sameKindUnlocked) {
-                resolvedTrackMap.set(key, sameKindUnlocked.id);
-                return sameKindUnlocked.id;
+            const srcOrder = Array.isArray(cb.sourceTrackOrder) ? cb.sourceTrackOrder : [];
+            const srcIdx = (id) => { const i = srcOrder.indexOf(id); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+            const destIdx = (id) => (seq.tracks || []).findIndex(t => t && t.id === id);
+            const claimed = new Set();
+            const usable = (t, kind) => t && t.kind === kind && !seq.isTrackLocked(t.id) && !claimed.has(t.id);
+
+            for (const kind of ["video", "audio", "text"]) {
+                // Origens do tipo, do topo para a base.
+                const srcTracks = Array.from(kindOfSrc.keys())
+                    .filter(id => kindOfSrc.get(id) === kind)
+                    .sort((a, b) => srcIdx(a) - srcIdx(b));
+                if (srcTracks.length === 0) continue;
+
+                // 1) Pista exata (mesmo id) quando existe, está destravada e do mesmo tipo.
+                for (const sid of srcTracks) {
+                    const exact = seq.getTrack ? seq.getTrack(sid) : null;
+                    if (usable(exact, kind)) {
+                        result.set(sid, exact.id);
+                        claimed.add(exact.id);
+                    }
+                }
+                // 2) Demais: próxima pista destravada livre do mesmo tipo respeitando a ordem vertical.
+                const toCreate = [];
+                srcTracks.forEach((sid, i) => {
+                    if (result.has(sid)) return;
+                    let lo = -1, hi = Number.MAX_SAFE_INTEGER;
+                    for (let j = 0; j < srcTracks.length; j++) {
+                        const other = result.get(srcTracks[j]);
+                        if (!other) continue;
+                        if (j < i) lo = Math.max(lo, destIdx(other));
+                        else if (j > i) hi = Math.min(hi, destIdx(other));
+                    }
+                    const cand = (seq.tracks || []).find(t => usable(t, kind) && destIdx(t.id) > lo && destIdx(t.id) < hi);
+                    if (cand) {
+                        result.set(sid, cand.id);
+                        claimed.add(cand.id);
+                    } else {
+                        toCreate.push(sid);
+                    }
+                });
+                // 3) Sem candidata: cria pista. addVideoTrack insere no topo, então cria da base para o topo.
+                if (kind === "video") toCreate.reverse();
+                for (const sid of toCreate) {
+                    let created = null;
+                    if (kind === "video" && typeof seq.addVideoTrack === "function") created = seq.addVideoTrack();
+                    else if (kind === "audio" && typeof seq.addAudioTrack === "function") created = seq.addAudioTrack();
+                    else if (kind === "text" && typeof seq.addTextTrack === "function") created = seq.addTextTrack();
+                    if (created) {
+                        result.set(sid, created.id);
+                        claimed.add(created.id);
+                    } else {
+                        result.set(sid, null);
+                    }
+                }
             }
-            // Tenta criar pista compatível se não houver nenhuma livre
-            let created = null;
-            if (kind === "video" && typeof seq.addVideoTrack === "function") created = seq.addVideoTrack();
-            else if (kind === "audio" && typeof seq.addAudioTrack === "function") created = seq.addAudioTrack();
-            else if (kind === "title" && typeof seq.addTextTrack === "function") created = seq.addTextTrack();
-            const chosen = created ? created.id : null;
-            resolvedTrackMap.set(key, chosen);
-            return chosen;
+            return result;
         };
 
         let pasted = [];
         seq.history.record(() => {
             const existingCuts = seq._getCuts() || [];
             const staged = [];
+            const trackPlan = planTrackMap();
+
+            // Vínculos A/V cujo parceiro não veio junto no clipboard (ex.: recorte com parceiro travado) são desfeitos.
+            const linkCounts = new Map();
+            for (const item of cb.items) {
+                if (item.clip.link_id) {
+                    const k = String(item.clip.link_id);
+                    linkCounts.set(k, (linkCounts.get(k) || 0) + 1);
+                }
+            }
 
             cb.items.forEach((item, idx) => {
                 const orig = item.clip;
-                const destTrack = resolveTargetTrack(orig.track, item.trackKind);
+                const destTrack = trackPlan.get(orig.track);
                 if (!destTrack) return;
 
                 const nextClip = deepCloneSequenceValue(orig, { ...orig });
@@ -10468,18 +10535,24 @@ export class TimelineSequenceManager {
 
                 if (orig.link_id) {
                     const origLink = String(orig.link_id);
-                    if (!linkMap.has(origLink)) {
-                        linkMap.set(origLink, `link_paste_${stamp}_${linkMap.size}`);
+                    if ((linkCounts.get(origLink) || 0) < 2) {
+                        nextClip.link_id = null;
+                    } else {
+                        if (!linkMap.has(origLink)) {
+                            linkMap.set(origLink, `link_paste_${stamp}_${linkMap.size}`);
+                        }
+                        nextClip.link_id = linkMap.get(origLink);
                     }
-                    nextClip.link_id = linkMap.get(origLink);
                 }
 
+                // Cross-FPS: início e fim são arredondados separadamente, de modo que clipes contíguos
+                // na origem continuem exatamente contíguos (sem 1 quadro de sobreposição).
                 const relFrames = sameFps
                     ? Math.round(item.relStartFrame)
                     : Math.round(item.relStartSec * targetFps);
                 const durFrames = sameFps
                     ? Math.max(1, Math.round(item.durationFrames))
-                    : Math.max(1, Math.round(item.durationSec * targetFps));
+                    : Math.max(1, Math.round((item.relStartSec + item.durationSec) * targetFps) - relFrames);
 
                 if (sameFps) {
                     const inF = Number.isFinite(Number(orig.inFrame))
@@ -10502,6 +10575,7 @@ export class TimelineSequenceManager {
                 }
 
                 staged.push({
+                    origId: String(orig.id),
                     clip: nextClip,
                     baseStart: anchorFrame + relFrames,
                     dur: durFrames,
@@ -10509,6 +10583,48 @@ export class TimelineSequenceManager {
             });
 
             if (staged.length === 0) return;
+
+            // Remapeia transitionId dos efeitos de crossfade: transição copiada (com os DOIS clipes colados)
+            // ganha id novo; efeitos cujo par não veio junto (metade órfã) são removidos.
+            const stagedByOrig = new Map(staged.map(st => [st.origId, st]));
+            const trPlan = new Map(); // id antigo -> { newId, halfA, halfB, trItem, tIdx }
+            (cb.transitions || []).forEach((trItem, tIdx) => {
+                const t = trItem && trItem.transition;
+                if (!t || !t.id) return;
+                const stA = stagedByOrig.get(String(t.clipAId));
+                const stB = stagedByOrig.get(String(t.clipBId));
+                if (!stA || !stB) return;
+                let halfA = Math.round(Number(t.halfAFrames));
+                let halfB = Math.round(Number(t.halfBFrames));
+                if (!Number.isFinite(halfA) || halfA < 1 || !Number.isFinite(halfB) || halfB < 1) {
+                    const total = Math.max(2, Math.round(Number(t.durationFrames) || (Number(t.duration_s) || 0) * srcFps) || 2);
+                    halfA = Math.floor(total / 2);
+                    halfB = total - halfA;
+                }
+                if (!sameFps) {
+                    halfA = Math.max(1, Math.round(halfA / srcFps * targetFps));
+                    halfB = Math.max(1, Math.round(halfB / srcFps * targetFps));
+                }
+                // Clamp de segurança: meia-janela nunca excede a duração de cada clipe (rule NLE 1.4).
+                halfA = Math.max(1, Math.min(halfA, stA.dur, stB.dur));
+                halfB = Math.max(1, Math.min(halfB, stA.dur, stB.dur));
+                trPlan.set(String(t.id), { newId: `tr_paste_${stamp}_${tIdx}`, halfA, halfB, trItem, tIdx });
+            });
+            for (const st of staged) {
+                if (!Array.isArray(st.clip.effects)) continue;
+                st.clip.effects = st.clip.effects.filter(e => {
+                    if (!e || e.transitionId === undefined || e.transitionId === null) return true;
+                    const plan = trPlan.get(String(e.transitionId));
+                    if (!plan) return false; // metade órfã
+                    const t = plan.trItem.transition;
+                    const isA = st.origId === String(t.clipAId) && e.side === "out";
+                    const isB = st.origId === String(t.clipBId) && e.side === "in";
+                    if (!isA && !isB) return false; // lado incoerente com a transição
+                    e.transitionId = plan.newId;
+                    if (!sameFps) e.duration_s = (isA ? plan.halfA : plan.halfB) / targetFps;
+                    return true;
+                });
+            }
 
             // Encontra o menor deslocamento >= 0 que elimina qualquer colisão nas pistas de destino
             // preservando integralmente os offsets relativos e o sync A/V do grupo colado.
@@ -10546,23 +10662,25 @@ export class TimelineSequenceManager {
                 const remappedTr = [];
                 cb.transitions.forEach((trItem, tIdx) => {
                     const tr = deepCloneSequenceValue(trItem.transition, { ...trItem.transition });
+                    const plan = trPlan.get(String(tr.id));
                     const newA = idMap.get(String(tr.clipAId));
                     const newB = idMap.get(String(tr.clipBId));
-                    if (!newA || !newB) return;
+                    if (!plan || !newA || !newB) return;
                     const clipA = (seq._getCuts() || []).find(c => String(c.id) === String(newA));
                     if (!clipA) return;
                     const relCut = sameFps
                         ? Math.round(trItem.relCutFrame)
                         : Math.round(trItem.relCutSec * targetFps);
-                    tr.id = `tr_paste_${stamp}_${tIdx}`;
+                    tr.id = plan.newId;
                     tr.clipAId = newA;
                     tr.clipBId = newB;
                     tr.track = clipA.track;
                     tr.cutFrame = Math.max(0, anchorFrame + relCut + groupShift);
-                    if (!sameFps && Number(tr.duration_s) > 0) {
-                        tr.durationFrames = Math.max(2, Math.round(Number(tr.duration_s) * targetFps));
-                        tr.halfAFrames = Math.floor(tr.durationFrames / 2);
-                        tr.halfBFrames = tr.durationFrames - tr.halfAFrames;
+                    if (!sameFps) {
+                        tr.halfAFrames = plan.halfA;
+                        tr.halfBFrames = plan.halfB;
+                        tr.durationFrames = plan.halfA + plan.halfB;
+                        tr.duration_s = tr.durationFrames / targetFps;
                     }
                     remappedTr.push(tr);
                 });

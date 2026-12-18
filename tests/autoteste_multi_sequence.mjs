@@ -129,9 +129,9 @@ STATE.activeTimelineCuts = [
     { id: "v_main_2", track: "V1", video_id: 102, inFrame: 0, outFrame: 48, timelineStartFrame: 72, link_id: "L_main_2" },
     { id: "a_main_2", track: "A1", video_id: 102, inFrame: 0, outFrame: 48, timelineStartFrame: 72, link_id: "L_main_2" },
 ];
-TIMELINE_STATE.transitions = [
-    { id: "tr_1", kind: "video", type: "cross_dissolve", track: "V1", cutFrame: 72, clipAId: "v_main_1", clipBId: "v_main_2", durationFrames: 12, duration_s: 0.5, halfAFrames: 6, halfBFrames: 6 }
-];
+// Transição REAL (com efeitos crossfade out/in nos clipes), como o app cria.
+const mainTrRes = TIMELINE_STATE.addVideoTransition({ clipAId: "v_main_1", clipBId: "v_main_2", durationFrames: 12, id: "tr_1" });
+assert.ok(mainTrRes && mainTrRes.transition.id === "tr_1", "fixture deve criar transição real tr_1");
 TIMELINE_STATE.setPlayheadFrame(30);
 TIMELINE_STATE.setZoom(1.5);
 TIMELINE_STATE.setInPoint(12);
@@ -193,6 +193,20 @@ const pastedV1 = pasted1.find(c => c.track === "V1" && c.timelineStartFrame === 
 const pastedA1 = pasted1.find(c => c.track === "A1" && c.timelineStartFrame === 24);
 assert.ok(pastedV1 && pastedA1, "Par A/V deve ter sido colado alinhado no frame 24");
 assert.equal(pastedV1.link_id, pastedA1.link_id, "Par A/V colado deve permanecer vinculado entre si");
+// Efeitos crossfade dos clipes colados devem apontar para a transição NOVA (não a original)
+const pastedTr = TIMELINE_STATE.transitions[0];
+assert.notEqual(pastedTr.id, "tr_1", "Transição colada deve ter id novo");
+const pastedVideos = pasted1.filter(c => c.track === "V1");
+const pOut = pastedVideos.flatMap(c => c.effects || []).filter(e => e.transitionId && e.side === "out");
+const pIn = pastedVideos.flatMap(c => c.effects || []).filter(e => e.transitionId && e.side === "in");
+assert.equal(pOut.length, 1);
+assert.equal(pIn.length, 1);
+assert.equal(pOut[0].transitionId, pastedTr.id, "Efeito out colado deve referenciar a transição remapeada");
+assert.equal(pIn[0].transitionId, pastedTr.id, "Efeito in colado deve referenciar a transição remapeada");
+assert.ok(!pastedVideos.some(c => (c.effects || []).some(e => e.transitionId === "tr_1")), "Nenhum efeito colado pode manter o transitionId original");
+// Origem intacta
+const origEffs = mainSeq.cuts.flatMap(c => c.effects || []).filter(e => e.transitionId);
+assert.ok(origEffs.length === 2 && origEffs.every(e => e.transitionId === "tr_1"), "Efeitos da sequência de origem permanecem em tr_1");
 
 // Colar novamente na MESMA agulha 24 -> deve deslocar automaticamente sem sobreposição (Task 3.5)
 const pasted2 = TIMELINE_STATE.pasteClipsAtPlayhead();
