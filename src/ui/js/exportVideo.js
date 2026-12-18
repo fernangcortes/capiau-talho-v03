@@ -7,11 +7,12 @@
 //
 // ── MODO DE DEMONSTRAÇÃO ─────────────────────────────────────────────────────
 // As rotas do motor de render (POST /api/timeline/{id}/render[/preflight] e
-// GET /api/timeline/{id}/render/ultimo) são entregues pelo Pacote D. Enquanto elas
-// não existem, o painel inteiro pode ser visto e testado SEM backend:
+// GET /api/timeline/{id}/render/ultimo) JÁ EXISTEM (Pacote D entregue), e
+// MODO_DEMONSTRACAO está `false` (linha da constante, abaixo). O roteiro a seguir é
+// histórico: serve para ver o painel SEM backend, ligando a constante só localmente:
 //
 //     1. Abra src/ui/index.html no navegador (file:// ou servidor estático).
-//     2. MODO_DEMONSTRACAO abaixo está `true`: preflight, render, progresso,
+//     2. Com MODO_DEMONSTRACAO = `true`: preflight, render, progresso,
 //        ETA e cancelamento são simulados com dados falsos (5 pistas com nomes
 //        reais de produção, avisos de fidelidade com lista de clipes etc.).
 //     3. Um selo âmbar "MODO DEMONSTRAÇÃO" fica visível no cabeçalho do modal

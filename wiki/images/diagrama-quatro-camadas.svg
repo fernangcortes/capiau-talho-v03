@@ -97,7 +97,7 @@
     <text x="290" y="58" fill="#e2e8f0" font-family="sans-serif" font-size="12">🤖 Agente Conversacional (RAG)</text>
 
     <rect x="535" y="38" width="245" height="30" rx="6" fill="#1e1e2f" stroke="#065f46"/>
-    <text x="545" y="58" fill="#e2e8f0" font-family="sans-serif" font-size="12">🔊 LUFS &amp; DeepFilterNet / Auphonic</text>
+    <text x="545" y="58" fill="#e2e8f0" font-family="sans-serif" font-size="12">🔊 LUFS &amp; DPDFNet / Auphonic</text>
   </g>
 
   <!-- CAMADA 4 -->

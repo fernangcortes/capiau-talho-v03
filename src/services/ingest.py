@@ -454,6 +454,7 @@ class IngestService:
             proxy_path = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
             ok = IngestService._gerar_proxy_com_cor(
                 video_id, original, proxy_path, duracao,
+                on_start=lambda proc: TASK_MANAGER.register_process(video_id, proc),
                 on_prog=lambda pct: TASK_MANAGER.update_progress(chave, pct, "running",
                                                                  task_type="proxy_cor"))
             if not ok:
@@ -471,6 +472,8 @@ class IngestService:
         except Exception as e:  # noqa: BLE001
             print(f"[Cor] regeneracao do proxy {video_id} falhou: {e}")
             TASK_MANAGER.update_progress(chave, 0.0, "failed", task_type="proxy_cor")
+        finally:
+            TASK_MANAGER.unregister_process(video_id)
 
     @staticmethod
     def _generate_photo_proxy_task(project_id: int, photo_id: int, original_path: Path) -> None:

@@ -31,7 +31,7 @@ CONHECIMENTO COMPLETO DA ARQUITETURA E RECURSOS DO CAPIAU-TALHO:
    - Triagem em dois eixos. O que o material é: cena, bastidor, depoimento, convívio, evento, teste, documento, terceiros (vídeo misto ganha categorias secundárias). E se é fora do projeto (uma marca, não categoria). O objetivo do projeto (ex.: making of de um longa) entra como contexto: quem decide é a triagem por visão (LLM olhando quadros do vídeo). A Laya (modelo local na CPU, sem custo) roda junto em modo sombra: registra a categoria que daria, para comparar e treinar. Ainda não decide sozinha, porque no primeiro teste acertou pouco. O Jev (TypeSafe, nuvem) pode ser ligado para comparar com ela.
    - Visão e objetos: a descrição dos quadros vem do modelo de visão escolhido (Gemini pela OpenRouter). A detecção de objetos é opcional e vem desligada: Gemini, YOLO-World v2, OWLv2, Grounding DINO ou Florence-2 (estes quatro locais, na CPU); DINO-X ainda sem chave. As caixas ficam no formato [ymin, xmin, ymax, xmax] de 0 a 1000 na tabela detected_object.
    - Click-to-Search Grounding no Player: O montador pode pausar o vídeo e clicar em qualquer ator ou adereço/objeto detectado no monitor para buscar instantaneamente todas as cenas do projeto onde aquele elemento aparece.
-   - Biometria Facial 512-d: Unificação exclusiva com SCRFD + ArcFace (MobileNet Buffalo_sc ONNX CPU em 512 dimensões), descontinuando o antigo SFace 128-d.
+   - Rostos: detecção e reconhecimento locais na CPU (YuNet + SFace 128-d). A troca por SCRFD + ArcFace 512-d está planejada, ainda não feita.
    - Transcrição e falantes: padrão AssemblyAI Universal-3.5 Pro (nuvem, separa falantes e acha nomes e lugares falados). Também dá para escolher Deepgram Nova-3 (nuvem), Whisper Turbo ou NVIDIA Canary 1B v2 (locais, na CPU, mais lentos; o Canary pode repetir frases em áudio ruidoso, e o programa avisa). Para separar falantes há a do próprio motor ou o NVIDIA Nemotron 3 Diarization local (até 8 vozes, inclusive fala sobreposta).
    - Agente de Edição NLE (Copilot de Montagem):
      * Text-Based Editing: O montador seleciona trechos na transcrição e insere cirurgicamente na timeline. Falas sobrepostas de dois locutores são separadas automaticamente em pistas A1 e A2 sem colisão destrutiva.
@@ -122,8 +122,9 @@ class OnboardingAgentService:
                 "O **CapIAu-Talho** é uma ilha de edição de vídeo (NLE) profissional desenhada sob medida para documentários "
                 "e produções autorais. Em vez de você gastar dias assistindo a centenas de horas de gravações brutas manualmente, "
                 "o Talho conta com agentes de inteligência artificial que trabalham em conjunto com você:\n\n"
-                "• **⚡ Triagem Instantânea (Sistema 1):** Classifica seus cartões de câmera em material de cena, making of, entrevistas "
-                "e bastidores em menos de 20 milissegundos por arquivo sem nenhum custo de API.\n"
+                "• **⚡ Triagem automática:** separa o material em cena, bastidor, depoimento, convívio e outras categorias. "
+                "Hoje quem decide é a triagem por visão (IA olhando quadros do vídeo); o Sistema 1 local (Laya, na CPU, sem custo) "
+                "roda junto em calibração, sem decidir sozinho.\n"
                 "• **🎙️ Transcrição com Fala Sobreposta:** Identifica automaticamente quem está falando mesmo quando duas pessoas falam "
                 "ao mesmo tempo (usando o modelo *NVIDIA Nemotron 3 Diarization*), permitindo montar direto pelo texto da fala.\n"
                 "• **👁️ Reconhecimento e Busca Visual:** Encontra atores, personagens, figurinos e objetos de cena pelo monitor do player.\n"
@@ -195,8 +196,9 @@ class OnboardingAgentService:
             chosen_profile = "doc_offline_eco"
             reply = (
                 "Excelente escolha! O perfil **🍃 Documentário Econômico** foi selecionado.\n\n"
-                "Ele opera 100% de forma local na sua CPU com ONNX Runtime (custo $0.00 de API), utilizando o Sistema 1 Laya, "
-                "reconhecimento facial ArcFace 512-d e diarização local. Perfeito para acervos extensos com privacidade total.\n\n"
+                "Ele usa os modelos mais baratos na nuvem (texto e visão) e analisa um quadro a cada 20 s. O reconhecimento facial "
+                "roda local, na CPU. Para custo zero, escolha nas Configurações os modelos locais (transcrição, diarização e "
+                "detectores); a descrição visual continua precisando de um modelo na nuvem.\n\n"
                 "Agora, **arraste sua pasta de mídias brutas ou cartões de câmera** para a área ao lado, ou clique em pular se quiser importar depois no editor."
             )
             return {

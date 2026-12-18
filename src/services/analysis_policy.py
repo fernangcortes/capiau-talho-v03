@@ -2,8 +2,9 @@
 
 A triagem (Eixo A) já diz o que o material é antes da varredura cara. Este módulo
 traduz essa categoria em quanto esforço de visão o vídeo merece: material que vai
-ao corte recebe a análise completa; teste de câmera e registro pessoal recebem o
-mínimo para continuar buscável.
+ao corte recebe a análise completa; teste de câmera, terceiros e documento filmado
+recebem esforço reduzido; convívio e material fora do projeto recebem só a triagem,
+o bastante para continuar buscável (ver o mapa abaixo).
 
 Sem viés de conteúdo: o mapa fala de categorias da taxonomia, nunca de "making of".
 O usuário pode redefinir qualquer categoria pelo setting `analysis.effort_overrides`

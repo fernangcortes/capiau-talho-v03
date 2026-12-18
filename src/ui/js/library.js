@@ -2288,7 +2288,7 @@ export function showImportChoicesMenu(anchorEl, targetFolderPath = "root") {
         const input = targetDoc.createElement("input");
         input.type = "file";
         input.multiple = true;
-        input.accept = "video/*,audio/*,image/*,.mp4,.mov,.mxf,.mts,.mkv,.avi,.wav,.mp3,.m4a,.bwf,.flac,.aac,.jpg,.jpeg,.png,.tiff,.webp,.arw,.cr2,.cr3,.nef,.dng,.pef,.raf,.orf,.rw2,.raw";
+        input.accept = "video/*,audio/*,image/*,.mp4,.mov,.mxf,.mts,.mkv,.avi,.wav,.mp3,.m4a,.bwf,.jpg,.jpeg,.png,.tiff,.arw,.cr2,.nef,.dng,.pef,.raf,.orf,.rw2,.raw";
         input.style.display = "none";
         targetDoc.body.appendChild(input);
         input.addEventListener("change", async () => {

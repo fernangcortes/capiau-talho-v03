@@ -24,6 +24,8 @@ console.log("--- PARTE 1: detectColorStatus (puro) ---");
 
     s = detectColorStatus({ ...hlg, input_transform: JSON.stringify({ tipo: "nenhum" }) });
     assert.deepEqual([s.text, s.tone, s.action], ["HDR SEM CONVERSÃO", "amber", "cor-hdr-ligar"]);
+    s = detectColorStatus({ ...hlg, input_transform: JSON.stringify({ tipo: "nenhum" }), cor_estado_proxy: "desatualizado" });
+    assert.ok(s.tooltip.includes("proxy convertido anteriormente"));
 
     s = detectColorStatus({ color_transfer: "smpte2084", cor_estado_proxy: "em_dia" });
     assert.ok(s.tooltip.includes("PQ"), "PQ também é HDR");

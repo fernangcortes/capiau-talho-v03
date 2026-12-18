@@ -203,3 +203,32 @@ def test_hdr_desligado_pelo_usuario_avisa(tmp_path):
     # midia SDR nunca recebe esse aviso
     g = midia._decidir_cor_entrada(_fonte("original"), {**SDR}, None, True, master=True)
     assert g.aviso_cor is None
+
+
+def test_list_videos_preserva_proxy_path_sdr_e_expoe_cor_estado(monkeypatch):
+    from src.api.routes import media as media_routes
+    from src.db.repositories.media import MediaRepository
+    from src.services.s3_service import S3Service
+
+    spec_hlg, _ = tr.especificacao(HLG)
+    hash_hlg = tr.hash_spec(spec_hlg)
+    videos_fake = [
+        {"id": 1, "title": "SDR local", "color_transfer": "bt709", "color_profile": "rec709"},
+        {"id": 2, "title": "HDR local", "color_transfer": "arib-std-b67", "proxy_transform_hash": hash_hlg},
+        {"id": 3, "title": "HDR sem proxy", "color_transfer": "arib-std-b67"},
+    ]
+    monkeypatch.setattr(MediaRepository, "list_videos", lambda _conn, _pid: [dict(v) for v in videos_fake])
+    monkeypatch.setattr(media_routes, "_scan_dir_names", lambda _d: {"proxy_vid_1.mp4", "proxy_vid_2.mp4"})
+
+    class _S3Off:
+        enabled = False
+
+    monkeypatch.setattr(S3Service, "get_instance", lambda: _S3Off())
+    res = media_routes.list_videos(project_id=2, conn=None)
+
+    assert res[0]["proxy_path"] == "/proxies/proxy_vid_1.mp4"
+    assert "cor_estado_proxy" not in res[0]
+    assert res[1]["proxy_path"] == f"/proxies/proxy_vid_2.mp4?v={hash_hlg[:8]}"
+    assert res[1]["cor_estado_proxy"] == "em_dia"
+    assert res[2]["proxy_path"] is None
+    assert res[2]["cor_estado_proxy"] == "cru"

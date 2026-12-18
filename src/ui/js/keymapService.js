@@ -677,7 +677,7 @@ export const COMMANDS_CATALOG = [
         id: "workspace.numpad_2",
         category: "workspace_numpad",
         label: "Timeline: Alternar Centro ↔ Faixa Total",
-        description: "Alterna a timeline entre entre menus (center) e largura total na base (bottom-full)"
+        description: "Alterna a timeline entre os menus (center) e largura total na base (bottom-full)"
     },
     {
         id: "workspace.alt_numpad_2",
@@ -815,13 +815,13 @@ export const COMMANDS_CATALOG = [
         id: "workspace.numpad_add",
         category: "workspace_numpad",
         label: "Timeline: Aumentar Altura das Pistas",
-        description: "Aumenta a altura das faixas de áudio e vídeo na timeline (+10px)"
+        description: "Aumenta a altura das faixas de áudio e vídeo na timeline (+10 pontos percentuais, até 170%)"
     },
     {
         id: "workspace.numpad_subtract",
         category: "workspace_numpad",
         label: "Timeline: Diminuir Altura das Pistas",
-        description: "Diminui a altura das faixas de áudio e vídeo na timeline (-10px)"
+        description: "Diminui a altura das faixas de áudio e vídeo na timeline (-10 pontos percentuais, até 50%)"
     },
     {
         id: "workspace.numpad_divide",

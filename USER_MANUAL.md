@@ -29,6 +29,17 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 ---
 
+## Novidades (12/2026)
+
+| Novidade | O que muda para você | Onde ler |
+|---|---|---|
+| **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
+| **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
+| **Medidor estéreo, volume por pontos e Auto-Ducking** | O player ganhou medidor VU com pico e LED de clip; o volume pode variar por keyframes; a música abaixa sozinha sob a voz. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
+| **Recuperação de voz por IA local** | Limpeza de ruído com força, limite e mistura ajustáveis, sem mandar o áudio para a internet. | [6.10](#610-recuperação-de-voz-por-ia-local) |
+| **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
+| **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
+
 ## Novidades (10/2026)
 
 | Novidade | O que muda para você | Onde ler |
@@ -84,7 +95,9 @@ O caminho completo, do material bruto ao arquivo final:
 16. [Exportar vídeo: render da timeline em MP4](#16-exportar-vídeo-render-da-timeline-em-mp4)
 17. [Gerador e editor de títulos, legendas e cartelas](#17-gerador-e-editor-de-títulos-legendas-e-cartelas)
 18. [Instalação e inicialização (resumo)](#18-instalação-e-inicialização-resumo)
-19. [Problemas comuns por sintoma](#problemas-comuns-por-sintoma)
+19. [Índice de Sequência](#19-índice-de-sequência)
+20. [Agentes externos (MCP e WebMCP)](#20-agentes-externos-mcp-e-webmcp)
+21. [Problemas comuns por sintoma](#problemas-comuns-por-sintoma)
 
 ---
 
@@ -123,7 +136,7 @@ Para a IA classificar seus clipes logo na ingestão:
 2. No menu lateral direito, clique em **Transcrever Vídeo Atual**.
 3. A transcrição roda na nuvem (AssemblyAI, usando a sua chave) e o texto completo aparece no painel direito, dividido por falantes (ex.: *Speaker A*, *Speaker B*) com marcas de tempo.
 4. **Dica de ouro:** clique em qualquer palavra ou frase e o player pula exatamente para aquele ponto da fala.
-5. **Assistente de diarização.** Na parte superior direita da transcrição está a **Gaveta de Pistas**, que aponta possíveis erros de atribuição de falante (falas muito longas com silêncio no meio, ou um rosto diferente do falante indicado).
+5. **Assistente de diarização.** Na parte superior direita da transcrição está o **Assistente de Falas & Pistas**, que aponta possíveis erros de atribuição de falante (falas muito longas com silêncio no meio, ou um rosto diferente do falante indicado).
 6. **Inspetor de Balão (waveform).** Clique com o botão direito sobre o nome de um falante em um balão de transcrição. Uma gaveta lateral mostra o **Inspetor de Fala**, com uma forma de onda interativa:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
@@ -567,6 +580,30 @@ O plano gratuito oferece **2 horas por mês**. O painel mostra quanto resta e av
 Em **Ajustes da nuvem** você vê o que a medição decidiu campo a campo e pode discordar de qualquer um; só o que você alterar vai como manual. Uma coisa não é negociável nem ali: **corte automático de silêncio e de hesitação fica sempre desligado**. Para o guia detalhado do Auphonic, consulte [docs/dev/AUPHONIC_AUDIO_RESTORATION_GUIDE.md](docs/dev/AUPHONIC_AUDIO_RESTORATION_GUIDE.md).
 
 ---
+
+### 6.9 Medidor, volume por pontos e Auto-Ducking
+
+- **Medidor estéreo.** No player, o medidor mostra VU e pico de -60 a 0 dBFS, com retenção de pico. O LED **CLIP** acende acima de -0,1 dB; clique nele para limpar. O medidor pode ser recolhido.
+- **Volume por pontos (keyframes).** A linha de volume da faixa aceita pontos (até 256 por faixa), com interpolação linear ou "hold". Ao arrastar a linha: `Ctrl` dá passo fino de 0,1 dB, `Shift` trava no eixo dominante (só dB ou só tempo) e `Alt` solta o encaixe.
+- **Papel da pista.** O cabeçalho de cada pista de áudio mostra o papel: **Voz**, **Música**, **SFX** ou **Automático**. Clique no selo para alternar; o botão direito abre a escolha direta.
+- **Auto-Ducking.** Marque a pista da fala como **Voz** e a da trilha como **Música**. Clique com o botão direito no clipe de música e escolha **Abaixar … sob …** (ou use **Abaixar sob a voz** no painel do clipe). O Talho cria pontos de volume que baixam a música 12 dB nos trechos de fala. Com transcrição, usa as palavras (preciso); sem ela, usa detecção de silêncio (aproximado, com aviso).
+- **Nivelar falas.** No painel do clipe, **Nivelar falas** cria uma curva que equilibra trechos altos e baixos de uma entrevista (modo baixar os altos ou subir os baixos, até +12 dB).
+
+> **Atenção:** os pontos do ducking são volume normal da faixa; se você mudar a montagem da voz depois, o Talho avisa que o ducking ficou desatualizado. Gere de novo.
+
+Detalhes e parâmetros: wiki [Áudio: Diagnóstico e Restauração](https://github.com/fernangcortes/capiau-talho-v03/wiki/10.-Audio-Diagnostico-e-Restauracao).
+
+### 6.10 Recuperação de voz por IA local
+
+Na seção **Limpeza de ruído por IA** do painel de tratamento, o modelo DPDFNet (48 kHz) remove vento, trânsito e ar-condicionado sem mandar o áudio para a internet. Roda na CPU e é lento: uma entrevista de 22 min leva cerca de 15 min.
+
+| Controle | Padrão | O que faz |
+|---|---|---|
+| Força da limpeza | 12 dB (6 a 18) | Quanto mais alta, mais ruído sai, com mais risco de levar ambiência e voz junto |
+| Remover limite | desligado | Libera o teto de 18 dB. Pode apagar a ambiência do lugar; use só em caso extremo |
+| Mistura (Original ↔ IA) | 100% | Devolve parte do som original para soar mais natural |
+
+O modelo precisa ser baixado uma vez (`python scripts/baixar_modelo_denoise.py`). Trilhas, efeitos, ambiente e room tone não recebem a limpeza automática. Use **Prever 15 s** antes de processar o clipe inteiro.
 
 ## 7. Carrossel de alternativas da IA
 
@@ -1023,7 +1060,7 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Ctrl + Alt + Shift + Z` | Refazer Mudança de Layout | Refaz a mudança de layout desfeita anteriormente |
 | `Num 1` | Timeline: Expansão Direcional Esquerda | Alterna a expansão da timeline sob a sidebar esquerda (bottom-left ↔ center) |
 | `Alt + Num 1` | Timeline: Toggle Cabeçalho de Pistas | Oculta ou exibe a área de faixas e timecode da timeline (Track Headers) |
-| `Num 2` | Timeline: Alternar Centro ↔ Faixa Total | Alterna a timeline entre entre menus (center) e largura total na base (bottom-full) |
+| `Num 2` | Timeline: Alternar Centro ↔ Faixa Total | Alterna a timeline entre os menus (center) e largura total na base (bottom-full) |
 | `Alt + Num 2` | Timeline: Recolher / Restaurar Verticalmente | Recolhe ou expande o painel da timeline para a linha restauradora na base |
 | `Ctrl + Num 2` | Timeline: Destacar / Reanexar Janela | Abre a timeline em janela flutuante para o segundo monitor ou a reanexa |
 | `Num 3` | Timeline: Expansão Direcional Direita | Alterna a expansão da timeline sob a sidebar direita (bottom-right ↔ center) |
@@ -1046,8 +1083,8 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Ctrl + Num 9` | Program Player: Destacar / Reanexar Janela | Abre o monitor de programa em janela flutuante externa ou o reanexa |
 | `Num 0` | Modo Foco / Cinema / Zen | Macro global: recolhe ou restaura Header e todas as Sidebars simultaneamente |
 | `Num .` | Timeline: Toggle Cabeçalho Superior | Recolhe ou restaura a barra superior de nome, zoom e sequência da timeline |
-| `Num +` | Timeline: Aumentar Altura das Pistas | Aumenta a altura das faixas de áudio e vídeo na timeline (+10px)<br>**Atalho compartilhado, depende do contexto:** Aumentar Zoom na Linha do Tempo (Num +). |
-| `Num -` | Timeline: Diminuir Altura das Pistas | Diminui a altura das faixas de áudio e vídeo na timeline (-10px)<br>**Atalho compartilhado, depende do contexto:** Diminuir Zoom na Linha do Tempo (Num -). |
+| `Num +` | Timeline: Aumentar Altura das Pistas | Aumenta a altura das faixas de áudio e vídeo na timeline (+10 pontos percentuais, até 170%)<br>**Atalho compartilhado, depende do contexto:** Aumentar Zoom na Linha do Tempo (Num +). |
+| `Num -` | Timeline: Diminuir Altura das Pistas | Diminui a altura das faixas de áudio e vídeo na timeline (-10 pontos percentuais, até 50%)<br>**Atalho compartilhado, depende do contexto:** Diminuir Zoom na Linha do Tempo (Num -). |
 | `Num /` | Monitores: Alternar Lado a Lado / Empilhados | Alterna a disposição dos monitores entre horizontal e vertical |
 | `Num *` | Monitores: Swap / Alternar Foco | Alterna o foco ativo entre o Monitor Source e o Monitor Program |
 | `Num Enter` | Maximizar / Restaurar Painel sob Foco | Maximiza ou restaura o painel ativo ou sob o cursor |
@@ -1204,6 +1241,34 @@ Em resumo:
 - **Servidor que não fecha com o terminal (Windows):** `python scripts/launch_detached.py` inicia o servidor desvinculado do terminal; ele continua rodando mesmo que a janela seja fechada.
 
 > **Atenção:** o Talho foi feito para um usuário, na própria máquina. O servidor só aceita a origem local (`127.0.0.1` ou `localhost`), o Docker publica a porta apenas em `127.0.0.1`, e as ações mais sensíveis (importar pastas do disco, relink, configurações e chaves, chat, MCP) pedem um token local que a interface obtém sozinha. Não há contas nem login: não exponha o Talho à internet nem a redes compartilhadas. Se aparecer "Autenticação local obrigatória ou token inválido", recarregue a página; veja a [Solução de Problemas](https://github.com/fernangcortes/capiau-talho-v03/wiki/16.-Solucao-de-Problemas-e-FAQ).
+
+---
+
+## 19. Índice de Sequência
+
+O **Índice** é uma aba do painel direito com uma tabela de tudo o que está na timeline ativa: clipes, lacunas e marcadores, com entrada, saída, duração, fonte e cor. Clicar numa linha leva a agulha até o item; ler a tabela não muda nada na timeline.
+
+- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.** e **SYNC** (vídeo e áudio fora de sincronia).
+- **Filtros e busca:** chips filtram por tipo de alerta; a busca procura por nome.
+- **Seleção:** clique, `Ctrl`+clique e `Shift`+clique. Na tabela, `↑`/`↓` andam, `Enter` salta, `T` vai ao próximo To-Do e `Espaço` conclui ou reabre um To-Do.
+- **Lote:** com linhas marcadas ou um filtro ativo, aparece a barra de lote: aplicar cor, ativar ou desativar, remover flash frames, unir cortes inúteis, fechar micro-gaps, concluir To-Dos e remover. Cada ação é **um único** `Ctrl+Z`.
+- **To-Do:** o botão **Novo marcador To-Do** cria uma pendência na agulha, que aparece na régua e na tabela.
+- **Acompanhar a agulha:** ligado por padrão, destaca a linha sob a agulha durante a reprodução.
+- **CSV:** exporta a tabela (ou só o que está filtrado) para planilha.
+
+Tudo em detalhe: wiki [Índice de Sequência](https://github.com/fernangcortes/capiau-talho-v03/wiki/21.-Indice-de-Sequencia).
+
+---
+
+## 20. Agentes externos (MCP e WebMCP)
+
+O Talho expõe suas ferramentas pelo protocolo **MCP**, para que agentes de IA de fora (Claude Code, Cursor, Gemini CLI e outros) consultem o acervo, a transcrição e a timeline, e proponham edições.
+
+1. Com o Talho rodando, use a ponte `python -m src.mcp.stdio_bridge` no cliente MCP. Configurações prontas para cada cliente estão em `src/mcp/configs/`, e `--print-config` mostra a do seu.
+2. A ponte busca o token local sozinha. Ela só funciona na mesma máquina.
+3. A ponte ao vivo leva as ações do agente para uma aba aberta do editor, que confirma cada comando. Se a aba fechar antes de confirmar, o comando falha com aviso.
+
+No Chrome com suporte a **WebMCP**, a própria página do editor oferece algumas ferramentas ao navegador. Por segurança, o agente não aprova nada sozinho: edições propostas aparecem para você aceitar. Passo a passo, ferramentas disponíveis e limites: wiki [Agente IA, MCP e WebMCP](https://github.com/fernangcortes/capiau-talho-v03/wiki/22.-Agente-IA-MCP-e-WebMCP).
 
 ---
 

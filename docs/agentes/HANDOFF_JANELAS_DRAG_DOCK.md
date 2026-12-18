@@ -39,6 +39,7 @@ As decisões da F2c estão todas implementadas. Falta acabamento:
 5. Destacar e voltar monitor ou aba que está numa faixa/coluna (janela real) não foi verificado.
 6. Menores: setinha do canto recriada a cada `renderBands`; seletor escondido
    `select-timeline-position` vazio com a timeline numa faixa sem nome antigo.
+   (Nota de 18/12/2026: `select-timeline-position` não existe mais em `src/ui/`; este item caducou.)
 
 **Regra aprendida na parte 1:** nunca recolocar no DOM um painel que já está no lugar durante um
 arrasto (a alça perde a captura do ponteiro e o arrasto trava). Usar `placeInOrder` e deixar

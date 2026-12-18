@@ -2769,6 +2769,10 @@ export class PanelsManager {
                 if (currentTask.status === "finished") {
                     level = "INFO";
                     msg = `Tarefa concluída com sucesso - ID: ${key} (${taskType.toUpperCase()})`;
+                    if (currentTask.type === "proxy_cor") {
+                        Promise.resolve(window.libraryInstance?.reloadData?.())
+                            .finally(() => window.SEQUENCE_INDEX?.render?.({ force: true }));
+                    }
                 } else if (currentTask.status === "failed") {
                     level = "ERROR";
                     msg = `Tarefa falhou - ID: ${key} (${taskType.toUpperCase()})`;
@@ -3154,7 +3158,7 @@ export class PanelsManager {
                     });
                     if (ok) {
                         try {
-                            const videoId = Number(key.replace("vision-", "").replace("proxy-", ""));
+                            const videoId = Number(key.replace("vision-", "").replace("proxy-cor-", "").replace("proxy-", ""));
                             await CapIAuAPI.cancelConversion(videoId);
                             if (window.showToast) window.showToast(`Análise do vídeo #${videoId} cancelada!`, "info", cancelBtn);
                             if (window.libraryInstance) window.libraryInstance.reloadData();
@@ -5095,7 +5099,7 @@ export class PanelsManager {
             if (conflicts.length > 0) {
                 const confNames = conflicts.map(c => c.label || c.name || c.id).join(", ");
                 if (conflictBox && conflictMsg) {
-                    conflictMsg.textContent = `Atenção: Combinação já usada por: ${confNames}. Se salvar, o atalho será reatribuído para este comando.`;
+                    conflictMsg.textContent = `Atenção: Combinação já usada por: ${confNames}. Se salvar, os dois comandos ficarão com esta combinação e o que vale depende do contexto; mude o outro se quiser evitar o conflito.`;
                     conflictBox.style.display = "block";
                 }
             } else {

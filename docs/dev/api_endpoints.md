@@ -7,7 +7,7 @@ O backend é um servidor FastAPI (`uvicorn src.api.server:app`). Com ele em exec
 | URL base | `http://localhost:8000` (as rotas da API começam com `/api`) |
 | Documentação interativa (Swagger) | `http://localhost:8000/docs` |
 | Esquema OpenAPI | `http://localhost:8000/openapi.json` |
-| Autenticação | Nenhuma por enquanto. O CORS aceita qualquer origem; use apenas em máquina ou rede confiável. |
+| Autenticação | Token local nas rotas sensíveis (`Authorization: Bearer <token>`), lido de `data/.local_token` ou de `CAPIAU_LOCAL_TOKEN`; a interface o obtém em `GET /api/auth/local-token`, que só responde à própria máquina. A cobertura é parcial: muitas rotas ainda não exigem token. O CORS aceita só `http://127.0.0.1:<PORT>` e `http://localhost:<PORT>`. Não há login de usuário. |
 
 A tabela completa de rotas, no fim desta página, é gerada automaticamente a partir do código. Antes dela há exemplos comentados dos fluxos mais usados (rostos, busca visual, áudio, waveforms, render e ingestão). Para parâmetros e esquemas exatos, consulte sempre o `/docs`.
 
@@ -323,7 +323,7 @@ publica progresso no TASK_MANAGER.
 ## 9. Render de Vídeo e Exportação da Timeline
 
 ### GET /api/timeline/{timeline_id}/export/{formato}
-Gera e baixa o arquivo de intercâmbio de timeline nos formatos suportados (`otio`, `xml`, `edl`, `fcpxml`, etc.).
+Gera e baixa o arquivo de intercâmbio de timeline nos formatos suportados: `otio` (OpenTimelineIO), `xml` (Final Cut Pro 7 XML) e `edl` (CMX 3600, uma só pista de vídeo). Não há FCPXML.
 
 **Query params:**
 - `use_proxies` (bool, default `false`): Quando `true`, as referências de mídia no arquivo gerado apontam para os proxies leves locais (`data/proxies/...`) com o sufixo `_proxy` no nome do arquivo, permitindo edição remota/offline em outros NLEs.
@@ -451,10 +451,10 @@ Total: 212 rotas em 12 grupos. A documentação interativa completa (parâmetros
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
-| GET | `/api/cor/capacidades` |  |
-| GET | `/api/video/{video_id}/cor` |  |
-| PUT | `/api/video/{video_id}/cor/transformacao` |  |
-| POST | `/api/video/{video_id}/proxy/regenerar` |  |
+| GET | `/api/cor/capacidades` | Lista os filtros e bibliotecas de cor disponíveis no FFmpeg instalado. |
+| GET | `/api/video/{video_id}/cor` | Retorna o perfil de cor, a transformação técnica desejada e o estado do proxy do vídeo. |
+| PUT | `/api/video/{video_id}/cor/transformacao` | Define a transformação técnica de entrada do vídeo (auto, nenhum ou hdr_sdr). |
+| POST | `/api/video/{video_id}/proxy/regenerar` | Agenda a regeneração do proxy de apenas uma mídia com a transformação de cor atual. |
 
 ### Entities
 

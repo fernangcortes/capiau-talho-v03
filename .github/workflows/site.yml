@@ -40,6 +40,24 @@ jobs:
         with:
           path: _site
 
+      # O GitHub às vezes ainda não enxerga o pacote recém-enviado e a publicação
+      # falha com "No artifacts named github-pages". A 1ª tentativa não derruba o
+      # job; se falhar, espera 30 s e tenta de novo na MESMA execução (um só pacote).
+      # Não use "Re-run failed jobs": ele cria um 2º pacote e falha por duplicidade.
       - name: Publica
-        id: deployment
+        id: tentativa1
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+
+      - name: Espera antes da segunda tentativa
+        if: steps.tentativa1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publica (segunda tentativa)
+        id: tentativa2
+        if: steps.tentativa1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - name: Endereço publicado
+        id: deployment
+        run: echo "page_url=${{ steps.tentativa1.outputs.page_url || steps.tentativa2.outputs.page_url }}" >> "$GITHUB_OUTPUT"

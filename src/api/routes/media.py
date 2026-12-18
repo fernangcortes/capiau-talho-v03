@@ -118,10 +118,6 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
             # transformacao assada ganham ?v= (as demais seguem identicas).
             if v.get('proxy_transform_hash'):
                 v['proxy_path'] += f"?v={str(v['proxy_transform_hash'])[:8]}"
-        # Frente G2b: estado do proxy frente a transformacao desejada, so para
-        # midias que tem (ou tiveram) transformacao -- o Indice acende o selo.
-        if v.get('input_transform') or v.get('proxy_transform_hash') or _transformacao.transfer_hdr(v):
-            v['cor_estado_proxy'] = _transformacao.estado_proxy(v)['estado']
         else:
             from src.services.s3_service import S3Service
             s3_service = S3Service.get_instance()
@@ -134,6 +130,11 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
                     v['proxy_path'] = None
             else:
                 v['proxy_path'] = None
+
+        # Frente G2b: estado do proxy frente a transformacao desejada, so para
+        # midias que tem (ou tiveram) transformacao -- o Indice acende o selo.
+        if v.get('input_transform') or v.get('proxy_transform_hash') or _transformacao.transfer_hdr(v):
+            v['cor_estado_proxy'] = _transformacao.estado_proxy(v)['estado']
 
         # Dados do Modo Galeria Clean
         raw_crucial = v.get('crucial_moments')

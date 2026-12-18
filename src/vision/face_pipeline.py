@@ -4,7 +4,8 @@ Implementa a arquitetura em camadas onde resultados rapidos e 'bons o suficiente
 sao obtidos no inicio, com refinamento progressivo ate precisao maxima.
 
 Pipeline:
-  Tier 0: SCRFD + ArcFace 512-d (Buffalo_sc ONNX local, CPU) - rapido, offline, gratuito
+  Tier 0: backend local (ver src/vision/backends/local_backend.py: YuNet + ArcFace 512-d
+          so com w600k_mbf.onnx presente; o pipeline principal segue em YuNet + SFace 128-d)
   Tier 1: Azure Face API (cloud, free tier) - refina deteccoes duvidosas
   Tier 2: AWS Rekognition (cloud, pago) - material critico, Face Collections
   Tier 3: InsightFace + GPU (local) - maxima precisao, arquivos especificos

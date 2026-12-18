@@ -137,11 +137,14 @@ export function detectColorStatus(video) {
     const hdr = perfil === "hlg" ? "HLG" : perfil === "pq" ? "PQ" : (HDR_TRANSFERS[transfer] || null);
     const pedido = parseInputTransform(video.input_transform);
     if (hdr) {
-        if (pedido && pedido.tipo === "nenhum") {
-            return { kind: "cor", text: "HDR SEM CONVERSÃO", tone: "amber", action: "cor-hdr-ligar",
-                     tooltip: `Mídia ${hdr} com a conversão para SDR desligada: a tela e o arquivo mostram o HDR cru (lavado ou estourado).` };
-        }
         const estado = String(video.cor_estado_proxy || "");
+        if (pedido && pedido.tipo === "nenhum") {
+            const extra = estado === "desatualizado"
+                ? " A prévia ainda mostra o proxy convertido anteriormente até ser refeito."
+                : "";
+            return { kind: "cor", text: "HDR SEM CONVERSÃO", tone: "amber", action: "cor-hdr-ligar",
+                     tooltip: `Mídia ${hdr} com a conversão para SDR desligada: a tela e o arquivo mostram o HDR cru (lavado ou estourado).${extra}` };
+        }
         if (estado === "cru" || estado === "desatualizado") {
             return { kind: "cor", text: "HDR→SDR · PROXY ANTIGO", tone: "amber", action: "cor-regenerar",
                      tooltip: `Mídia ${hdr}: o arquivo final já sai convertido, mas a prévia ainda usa um proxy feito antes da conversão. Refaça o proxy para a tela bater com o arquivo.` };
