@@ -75,6 +75,9 @@ export class TitlesTabManager {
                 <button id="btn-quick-add-default-text" class="btn-primary" style="height: 32px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #000; border-radius: 4px; box-shadow: 0 4px 12px rgba(245,158,11,0.25);">
                     <i class="fa-solid fa-plus"></i> Inserir Título na Agulha (Ctrl+T)
                 </button>
+                <button id="btn-open-subtitle-generator" class="lib-action-btn" title="Gerar legendas profissionais da sequência a partir da transcrição (Alt+Shift+C)" style="height: 28px; font-size: 10.5px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--accent); border-color: rgba(6,182,212,0.35); background: rgba(6,182,212,0.08);">
+                    <i class="fa-solid fa-closed-captioning"></i> Legendas da Transcrição (Alt+Shift+C)
+                </button>
 
                 <!-- Filtros da Biblioteca de Presets -->
                 <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 4px;">
@@ -251,6 +254,15 @@ export class TitlesTabManager {
                     subtitle: "Subtítulo / Função",
                     startFrame: TIMELINE_STATE.playheadFrame || 0
                 });
+            };
+        }
+
+        const btnSubGen = this.containerEl.querySelector("#btn-open-subtitle-generator");
+        if (btnSubGen) {
+            btnSubGen.onclick = () => {
+                if (typeof window !== "undefined" && window.LEGENDAS_UI && typeof window.LEGENDAS_UI.open === "function") {
+                    window.LEGENDAS_UI.open();
+                }
             };
         }
     }

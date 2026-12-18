@@ -2,7 +2,7 @@
 import { STATE } from "./state.js";
 import { TIMELINE_STATE, TIMELINE_HISTORY } from "./timelineState.js";
 import { evaluateClipTransform, evaluateClipProperty, hasKeyframes, addOrUpdateKeyframe } from "./keyframeEngine.js";
-import { montarElementoTitulo, estiloTitulo } from "./tituloRender.js";
+import { montarElementoTitulo, estiloTitulo, estadoTitulo } from "./tituloRender.js";
 import { ensureFontLoaded } from "./fontManager.js";
 import { getActiveElement } from "./workspaceManager.js";
 
@@ -15,6 +15,7 @@ export class PlayerTextOverlayManager {
         this.textLayer = null;
         this.interactiveLayer = null;
         this.safeAreasLayer = null;
+        this._lastRenderKey = null;
     }
 
     el(id) {
@@ -25,6 +26,7 @@ export class PlayerTextOverlayManager {
         this.ensureLayers();
 
         STATE.on("timelineCutsUpdated", () => {
+            this._lastRenderKey = null;
             if (!this.isDragging) this.sync();
         });
         STATE.on("timelinePlayheadChanged", () => {
@@ -35,13 +37,16 @@ export class PlayerTextOverlayManager {
             if (!this.isDragging) this.sync();
         });
         STATE.on("previewZoomChanged", () => {
+            this._lastRenderKey = null;
             if (!this.isDragging) this.sync();
         });
         STATE.on("timelinePropertiesChanged", () => {
+            this._lastRenderKey = null;
             if (!this.isDragging) this.sync();
         });
         // O tamanho dos títulos acompanha o do monitor: redesenhar quando ele muda.
         STATE.on("programViewportResized", () => {
+            this._lastRenderKey = null;
             if (!this.isDragging) this.sync();
         });
     }
@@ -97,15 +102,46 @@ export class PlayerTextOverlayManager {
         const textTracks = TIMELINE_STATE.getTextTracks ? TIMELINE_STATE.getTextTracks().filter(t => !TIMELINE_STATE.muteHiddenTracksPlayback || !t.hidden) : [];
         const textTrackIds = new Set(textTracks.map(t => t.id));
 
-        // Clipes de texto visíveis no playhead atual
+        // Clipes de texto visíveis no playhead atual (ignora notas CC/som — paridade com titulos.py)
         const visibleTextClips = cuts.filter(c =>
             c.type === "text" &&
+            c.legenda?.tipo !== "som" &&
             (textTrackIds.size === 0 || textTrackIds.has(c.track)) &&
             currentFrame >= c.timelineStartFrame &&
             currentFrame < (c.timelineStartFrame + (c.outFrame - c.inFrame))
         );
 
-        this.renderTextLayer(visibleTextClips, currentFrame, fps);
+        const viewport = this.el("program-player-viewport");
+        const larguraQuadro = TIMELINE_STATE.width || 1920;
+        const larguraMonitor = viewport ? (viewport.clientWidth || larguraQuadro) : larguraQuadro;
+        const escala = larguraMonitor / larguraQuadro;
+
+        if (visibleTextClips.length === 0) {
+            if (this.textLayer.childElementCount > 0) {
+                this.textLayer.innerHTML = "";
+            }
+            this._lastRenderKey = null;
+        } else {
+            const renderKey = JSON.stringify([
+                Number(escala.toFixed(4)),
+                visibleTextClips.map(c => {
+                    const clipStart = c.timelineStartFrame !== undefined ? c.timelineStartFrame : Math.round((c.timeline_start || 0) * fps);
+                    const relTimeS = Math.max(0, (currentFrame - clipStart) / fps);
+                    return [
+                        c.id,
+                        c.text,
+                        c.subtext,
+                        c.legenda?.posicao,
+                        c.legenda?.ancora,
+                        estadoTitulo(c, relTimeS),
+                    ];
+                }),
+            ]);
+            if (renderKey !== this._lastRenderKey || this.textLayer.childElementCount !== visibleTextClips.length) {
+                this.renderTextLayer(visibleTextClips, currentFrame, fps, escala);
+                this._lastRenderKey = renderKey;
+            }
+        }
 
         // Se o clipe selecionado for de texto e estiver visível, renderiza a bounding box interativa
         const selectedId = TIMELINE_STATE.selectedClipId;
@@ -115,22 +151,25 @@ export class PlayerTextOverlayManager {
             const clipStart = selectedClip.timelineStartFrame !== undefined ? selectedClip.timelineStartFrame : Math.round((selectedClip.timeline_start || 0) * fps);
             const relTimeS = Math.max(0, (currentFrame - clipStart) / fps);
             this.renderBoundingBox(selectedClip, relTimeS);
-        } else {
+        } else if (this.interactiveLayer.childElementCount > 0 || this.interactiveLayer.style.pointerEvents !== "none") {
             this.interactiveLayer.innerHTML = "";
             this.interactiveLayer.style.pointerEvents = "none";
         }
     }
 
-    renderTextLayer(visibleClips, currentFrame, fps) {
+    renderTextLayer(visibleClips, currentFrame, fps, escalaPrecalc = null) {
         if (!this.textLayer) return;
         this.textLayer.innerHTML = "";
 
         // Tamanhos do título são pixels do QUADRO da sequência; o monitor mostra o quadro
         // reduzido/ampliado, então o título escala junto (preview = arquivo exportado).
-        const viewport = this.el("program-player-viewport");
-        const larguraQuadro = TIMELINE_STATE.width || 1920;
-        const larguraMonitor = viewport ? (viewport.clientWidth || larguraQuadro) : larguraQuadro;
-        const escala = larguraMonitor / larguraQuadro;
+        let escala = escalaPrecalc;
+        if (!Number.isFinite(escala) || escala <= 0) {
+            const viewport = this.el("program-player-viewport");
+            const larguraQuadro = TIMELINE_STATE.width || 1920;
+            const larguraMonitor = viewport ? (viewport.clientWidth || larguraQuadro) : larguraQuadro;
+            escala = larguraMonitor / larguraQuadro;
+        }
 
         visibleClips.forEach(clip => {
             const clipStart = clip.timelineStartFrame !== undefined ? clip.timelineStartFrame : Math.round((clip.timeline_start || 0) * fps);
@@ -395,6 +434,7 @@ export class PlayerTextOverlayManager {
 
             const onMouseUp = () => {
                 this.isDragging = false;
+                this._lastRenderKey = null;
                 document.removeEventListener("mousemove", onMouseMove);
                 document.removeEventListener("mouseup", onMouseUp);
                 this.showSafeAreas(false);
@@ -479,6 +519,7 @@ export class PlayerTextOverlayManager {
     startInlineEdit(clip, textElement, relTimeS) {
         if (this.isInlineEditing) return;
         this.isInlineEditing = true;
+        this._lastRenderKey = null;
 
         if (this.interactiveLayer) {
             this.interactiveLayer.innerHTML = "";
@@ -547,10 +588,14 @@ export class PlayerTextOverlayManager {
         const commitChanges = () => {
             if (!this.isInlineEditing) return;
             this.isInlineEditing = false;
+            this._lastRenderKey = null;
 
             const cuts = [...STATE.activeTimelineCuts];
             const targetClip = cuts.find(c => String(c.id) === String(clip.id));
             if (targetClip) {
+                if (targetClip.text !== textarea.value && targetClip.legenda) {
+                    targetClip.legenda = { ...targetClip.legenda, editada: true };
+                }
                 targetClip.text = textarea.value;
                 if (subInput) {
                     targetClip.subtext = subInput.value;
@@ -568,6 +613,7 @@ export class PlayerTextOverlayManager {
         const cancelChanges = () => {
             if (!this.isInlineEditing) return;
             this.isInlineEditing = false;
+            this._lastRenderKey = null;
             if (inputContainer.parentNode) {
                 inputContainer.parentNode.removeChild(inputContainer);
             }

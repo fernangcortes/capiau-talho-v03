@@ -508,3 +508,43 @@ class NleLiveTransportAndViewArgs(_StrictToolArgs):
     project_id: Optional[int] = Field(None, ge=1, description="Opcional: seleciona projeto na UI via focus_ui.")
     dismiss_welcome_hub: bool = Field(False, description="Se true em focus_ui, fecha o Welcome Hub Overlay.")
     hud_label: Optional[str] = Field(None, description="Legenda exibida no HUD ao vivo do editor.")
+
+
+# ── Ponte MCP de Legendas (Estágio 4B / integração skill legendas-youtube) ───
+
+
+class GetSequenceSubtitlesArgs(_StrictToolArgs):
+    timeline_id: int = Field(..., ge=1, description="ID da timeline salva no SQLite.")
+    incluir_cc: bool = Field(True, description="Se true, inclui eventos de som CC/LSE (tipo='som').")
+    somente_pendentes: bool = Field(False, description="Se true, retorna apenas legendas com revisao.status != 'revisado'.")
+
+
+class SubtitleUpdateItem(_StrictToolArgs):
+    clip_id: Optional[str] = Field(None, description="ID do clipe de legenda existente (omitir para criar novo som CC/LSE).")
+    text: Optional[str] = Field(None, description="Novo texto da legenda (quebra com \\n).")
+    falante_tag: Optional[str] = Field(None, description="Tag CC/LSE de falante, ex.: '[Thiago]'.")
+    posicao: Optional[Literal["centro", "dir", "esq", "topo"]] = Field(None, description="Posição na tela (desvio de GC/Libras).")
+    tipo: Optional[Literal["fala", "som"]] = Field(None, description="fala (padrão) ou som (exclusivo CC/LSE).")
+    revisao_status: Optional[Literal["pendente", "revisado"]] = Field(None, description="Status editorial de revisão.")
+    revisao_tag: Optional[Literal["", "ESCUTAR", "CONFIRMAR", "AJUSTE"]] = Field(None, description="Etiqueta de revisão.")
+    revisao_nota: Optional[str] = Field(None, description="Nota da lista de revisão.")
+    start_s: Optional[float] = Field(None, ge=0.0, description="Início na timeline (segundos) ao criar evento CC/LSE ou ajustar tempo.")
+    duration_s: Optional[float] = Field(None, gt=0.0, description="Duração (segundos) ao criar evento CC/LSE ou ajustar tempo.")
+
+
+class UpdateSequenceSubtitlesArgs(_StrictToolArgs):
+    timeline_id: int = Field(..., ge=1, description="ID da timeline salva no SQLite.")
+    updates: List[SubtitleUpdateItem] = Field(..., min_length=1, description="Lista de alterações ou novos eventos CC/LSE.")
+
+
+class ExportSequenceSubtitlesArgs(_StrictToolArgs):
+    timeline_id: int = Field(..., ge=1, description="ID da timeline salva no SQLite.")
+    formats: List[Literal["srt", "vtt", "ass", "srv3", "dcp_srt", "smpte_xml", "interop_xml", "revisao_md"]] = Field(
+        default_factory=lambda: ["srt", "srv3", "revisao_md"],
+        description="Lista de formatos a exportar.",
+    )
+    cc: bool = Field(False, description="Se true, inclui versão acessível CC/LSE ([Nome] e sons).")
+    somente_legendas: bool = Field(True, description="Se true, ignora GCs e cartelas sem bloco legenda.")
+    por_palavra: bool = Field(False, description="Se true, emite VTT com tempos por palavra no modo dinâmico.")
+    fps_destino: int = Field(24, ge=1, le=120, description="FPS destino para retemporização DCP (padrão 24).")
+    idioma: str = Field("pt-BR", min_length=2, max_length=16, description="Código de idioma para o nome/cabeçalho do arquivo.")

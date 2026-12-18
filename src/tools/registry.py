@@ -413,5 +413,33 @@ TOOL_REGISTRY = ToolRegistry(
             profiles=_FULL_ONLY,
             read_only=False,
         ),
+        # ── Ponte MCP de Legendas (Estágio 4B / skill legendas-youtube) ──────
+        ToolSpec(
+            name="get_sequence_subtitles",
+            description="Lista legendas da timeline salva com tempos, texto, posição, tag de falante e status de revisão.",
+            args_model=schemas.GetSequenceSubtitlesArgs,
+            handler=handlers.handle_get_sequence_subtitles,
+            scopes=_MCP_ONLY,
+            profiles=_LITE_AND_FULL,
+            read_only=True,
+        ),
+        ToolSpec(
+            name="update_sequence_subtitles",
+            description="Atualiza em lote texto, revisão, posição ou falante de legendas na timeline salva, ou cria eventos de som CC/LSE.",
+            args_model=schemas.UpdateSequenceSubtitlesArgs,
+            handler=handlers.handle_update_sequence_subtitles,
+            scopes=_MCP_ONLY,
+            profiles=_FULL_ONLY,
+            read_only=False,
+        ),
+        ToolSpec(
+            name="export_sequence_subtitles",
+            description="Exporta legendas da timeline salva (srt, vtt, ass, srv3, dcp_srt, smpte_xml, interop_xml, revisao_md).",
+            args_model=schemas.ExportSequenceSubtitlesArgs,
+            handler=handlers.handle_export_sequence_subtitles,
+            scopes=_MCP_ONLY,
+            profiles=_FULL_ONLY,
+            read_only=True,
+        ),
     ]
 )

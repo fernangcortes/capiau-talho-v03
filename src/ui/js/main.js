@@ -24,6 +24,7 @@ import { PanelRail } from "./panelRail.js";
 import { AppearanceWindow } from "./appearanceWindow.js";
 import { TEXT_AI_ENGINE } from "./textAIEngine.js";
 import { TITLES_TAB } from "./titlesTab.js";
+import { LEGENDAS_UI } from "./legendasUI.js";
 import { carregarFontesDoProjeto } from "./fontManager.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { showPromptDialog, showConfirmModal } from "./dialogs.js";
@@ -1910,6 +1911,8 @@ window.addEventListener("DOMContentLoaded", () => {
     TEXT_AI_ENGINE.init();
     window.TITLES_TAB = TITLES_TAB;
     TITLES_TAB.init();
+    window.LEGENDAS_UI = LEGENDAS_UI;
+    LEGENDAS_UI.init();
     initSequenceIndex();
     initWebMCP();
 

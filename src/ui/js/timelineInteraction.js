@@ -3823,6 +3823,14 @@ export class CapiauTimelineInteraction {
             if (typeof window.showToast === "function") window.showToast("Extract (Ripple Delete) executado no intervalo IN-OUT", "info");
         }, hasAny);
 
+        addDivider();
+
+        addItem("fa-solid fa-closed-captioning", "Gerar legendas da sequência...", "Alt+Shift+C", () => {
+            if (typeof window !== "undefined" && window.LEGENDAS_UI && typeof window.LEGENDAS_UI.open === "function") {
+                window.LEGENDAS_UI.open();
+            }
+        }, true);
+
         this._uiDoc().body.appendChild(menu);
 
         // Ajusta posição para não vazar da tela
@@ -11893,6 +11901,9 @@ export class CapiauTimelineInteraction {
                             disp.textContent = `${val}px`;
                         }
                     }
+                    if (prop === "text" && targetClip.text !== val && targetClip.legenda) {
+                        targetClip.legenda = { ...targetClip.legenda, editada: true };
+                    }
                     targetClip[prop] = val;
 
                     if (hasKeyframes(targetClip, prop)) {
@@ -13144,6 +13155,16 @@ export class CapiauTimelineInteraction {
             }
             this.refreshClipInspector();
             if (this.renderer) this.renderer.requestRedraw();
+            return;
+        }
+
+        // Gerar Legendas da Sequência (Alt+Shift+C)
+        if (KEYMAP_SERVICE.matches(e, "legendas.gerar")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof window !== "undefined" && window.LEGENDAS_UI && typeof window.LEGENDAS_UI.open === "function") {
+                window.LEGENDAS_UI.open();
+            }
             return;
         }
 

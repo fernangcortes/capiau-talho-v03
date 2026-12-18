@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional, List, Tuple
+from typing import Any, Dict, Optional, List, Tuple
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, BackgroundTasks, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -61,6 +61,31 @@ def get_transcript(video_id: int, conn: sqlite3.Connection = Depends(get_db_conn
     dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
     words = NarrativeRepository.get_transcript_words(conn, video_id)
     return {"video_id": video_id, "dialogues": dialogues, "words": words}
+
+
+class LegendasFontePayload(BaseModel):
+    video_ids: List[int]
+    filtrar_alucinacao: bool = True
+    auditar_voz: bool = True
+    silencio_db: float = -35.0
+    silencio_min_s: float = 0.6
+    ranges_by_video: Optional[Dict[str, List[List[float]]]] = None
+
+
+@router.post("/api/legendas/fonte")
+def post_legendas_fonte(payload: LegendasFontePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Retorna palavras, sobreposições (4C), suspeitas de alucinação e auditoria de voz (Estágio 4B)."""
+    from src.services.legendas_fonte import carregar_fontes_legendas
+
+    return carregar_fontes_legendas(
+        conn,
+        payload.video_ids,
+        filtrar_alucinacao=payload.filtrar_alucinacao,
+        auditar_voz=payload.auditar_voz,
+        silencio_db=payload.silencio_db,
+        silencio_min_s=payload.silencio_min_s,
+        ranges_by_video=payload.ranges_by_video,
+    )
 
 @router.get("/api/video/{video_id}/vision")
 def get_video_vision(video_id: int, project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):
@@ -665,14 +690,57 @@ def _tem_efeito_tipo_a(sequencia: dict) -> bool:
     return False
 
 
+FORMATOS_LEGENDA = {
+    "srt", "vtt", "ass", "srv3", "dcp_srt", "smpte_xml", "interop_xml", "revisao_md",
+}
+
+
 @router.get("/api/timeline/{timeline_id}/export/{export_format}")
-def export_timeline(timeline_id: int, export_format: str, use_proxies: bool = False):
-    """Exporta a timeline em formato XML/EDL/OTIO e retorna o arquivo para download."""
-    if export_format not in ["otio", "xml", "edl"]:
-        raise HTTPException(status_code=400, detail="Formato inválido. Use 'otio', 'xml' ou 'edl'.")
+def export_timeline(
+    timeline_id: int,
+    export_format: str,
+    use_proxies: bool = False,
+    somente_legendas: bool = True,
+    cc: bool = False,
+    por_palavra: bool = False,
+    fps_destino: int = 24,
+    idioma: str = "pt-BR",
+):
+    """Exporta a timeline em OTIO/XML/EDL ou legendas (SRT/VTT/ASS/SRV3/DCP/REVISAO.md)."""
+    fmt = str(export_format or "").lower().strip()
+    if fmt in FORMATOS_LEGENDA:
+        from src.export.subtitles_export import exportar_formato_legenda
+        from src.export.video_render.comando import sanear_nome
+
+        with get_db() as conn:
+            tl = ProjectRepository.get_timeline_by_id(conn, timeline_id)
+        if not tl:
+            raise HTTPException(status_code=404, detail="Timeline não encontrada.")
+        seq = _carregar_sequencia_para_relatorio(timeline_id)
+        titulo = str(tl.get("name") or f"timeline_{timeline_id}")
+        conteudo, sufixo, media_type = exportar_formato_legenda(
+            seq,
+            fmt,
+            titulo=titulo,
+            somente_legendas=somente_legendas,
+            incluir_cc=cc,
+            por_palavra=por_palavra,
+            fps_destino=fps_destino,
+            idioma=idioma,
+        )
+        CONFIG.EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        out_path = CONFIG.EXPORTS_DIR / f"{sanear_nome(titulo)}{sufixo}"
+        out_path.write_text(conteudo, encoding="utf-8")
+        return FileResponse(path=str(out_path), filename=out_path.name, media_type=media_type)
+
+    if fmt not in ["otio", "xml", "edl"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato inválido. Use otio, xml, edl, srt, vtt, ass, srv3, dcp_srt, smpte_xml, interop_xml ou revisao_md.",
+        )
 
     try:
-        file_path = export_timeline_file(timeline_id, export_format, use_proxies=use_proxies)
+        file_path = export_timeline_file(timeline_id, fmt, use_proxies=use_proxies)
         if not file_path.exists():
             raise HTTPException(status_code=500, detail="O arquivo de timeline não pôde ser gerado.")
 
@@ -681,6 +749,7 @@ def export_timeline(timeline_id: int, export_format: str, use_proxies: bool = Fa
         # falha ESPERADA aqui (dado invalido, disco cheio, banco travado) vira log e
         # a resposta segue intacta; bug inesperado sobe para o handler de 500.
         relatorio_path: Optional[Path] = None
+        legendas_srt_path: Optional[Path] = None
         try:
             sequencia = _carregar_sequencia_para_relatorio(timeline_id)
             if _tem_efeito_tipo_a(sequencia):
@@ -691,14 +760,33 @@ def export_timeline(timeline_id: int, export_format: str, use_proxies: bool = Fa
                     fps=sequencia.get("fps"),
                     nome_arquivo=f"{file_path.stem}_efeitos_audio.txt",
                 )
-        except (TypeError, ValueError, OSError, sqlite3.Error) as e:
-            print(f"[EXPORT] Aviso: relatorio de efeitos de audio nao gerado "
-                  f"({type(e).__name__}: {e})")
+            # Estágio 4B: SRT ao lado do OTIO/XML quando legendas.srt_ao_lado estiver ativo.
+            if fmt in ("otio", "xml"):
+                from src.export.subtitles_export import generate_srt, selecionar_clipes_legenda
+                from src.services.settings_service import get_setting
 
-        media_type = "application/xml" if export_format == "xml" else "text/plain"
-        headers = {"X-Capiau-Relatorio-Efeitos": relatorio_path.name} if relatorio_path else None
+                with get_db() as conn:
+                    srt_ao_lado = bool(get_setting(conn, "legendas.srt_ao_lado", True))
+                tem_legenda = any(
+                    isinstance(c.get("legenda"), dict)
+                    for c in selecionar_clipes_legenda(sequencia, somente_legendas=True)
+                )
+                if srt_ao_lado and tem_legenda:
+                    srt_txt = generate_srt(sequencia, float(sequencia.get("fps") or 24.0), somente_legendas=True)
+                    if srt_txt.strip():
+                        legendas_srt_path = file_path.with_name(f"{file_path.stem}_legendas.srt")
+                        legendas_srt_path.write_text(srt_txt, encoding="utf-8")
+        except (TypeError, ValueError, OSError, sqlite3.Error) as e:
+            print(f"[EXPORT] Aviso: acompanhante nao gerado ({type(e).__name__}: {e})")
+
+        media_type = "application/xml" if fmt == "xml" else "text/plain"
+        headers: dict[str, str] = {}
+        if relatorio_path:
+            headers["X-Capiau-Relatorio-Efeitos"] = relatorio_path.name
+        if legendas_srt_path:
+            headers["X-Capiau-Legendas-Srt"] = legendas_srt_path.name
         return FileResponse(path=str(file_path), filename=file_path.name,
-                            media_type=media_type, headers=headers)
+                            media_type=media_type, headers=headers or None)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

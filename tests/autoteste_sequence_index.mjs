@@ -286,7 +286,10 @@ console.log("\n--- PARTE 2: Construção de linhas e diagnósticos ---");
         foraDoProjeto: 0,
         todoPending: 0,
         todoTotal: 0,
-        titles: 1
+        titles: 1,
+        // Estágio 4B (4B-idx): cenário 2A não tem legendas
+        subtitles: 0,
+        subtitleAlerts: 0
     });
     console.log("✔ 2 passou: linhas, flags diagnósticas (offline, flash <=5f, mutado/desativado, sync A/V), transições, marcadores e resumo.");
 

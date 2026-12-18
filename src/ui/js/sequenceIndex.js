@@ -17,6 +17,7 @@ import {
     resolveClipColorLabel,
     CLIP_COLOR_LABELS
 } from "./timelineState.js";
+import { avaliarCue, metricasCue } from "./legendaAvisos.js";
 
 export const FLASH_FRAME_MAX_FRAMES = 5;
 export const MICRO_GAP_MAX_FRAMES = FLASH_FRAME_MAX_FRAMES;
@@ -157,6 +158,104 @@ export function detectColorStatus(video) {
                  tooltip: "Gravação em perfil log sem LUT técnica: aparece lavada na tela e no arquivo final." };
     }
     return null;
+}
+
+/**
+ * Diagnóstico de legenda (Estágio 4B, gancho 4B-idx): avalia CPS, quebras 42×2,
+ * pisca perto de corte, posição topo/GC, CC/som e status de revisão (ESCUTAR/CONFIRMAR/REVISADO).
+ */
+export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24) {
+    if (!cut || cut.type !== "text" || !cut.legenda) return null;
+    const leg = cut.legenda;
+    const safeFps = Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 24;
+    const ini = Number.isFinite(cut.timelineStartFrame) ? cut.timelineStartFrame / safeFps : Number(cut.timeline_start || 0);
+    const dur = (Number.isFinite(cut.outFrame) && Number.isFinite(cut.inFrame) && cut.outFrame > cut.inFrame)
+        ? (cut.outFrame - cut.inFrame) / safeFps
+        : Math.max(0, Number(cut.out || 0) - Number(cut.in || 0));
+    const cue = {
+        ini,
+        fim: ini + dur,
+        texto: cut.text || "",
+        falante_tag: leg.falante_tag || "",
+    };
+    let proxCue = null;
+    if (nextSubtitleCut && nextSubtitleCut.track === cut.track) {
+        const pIni = Number.isFinite(nextSubtitleCut.timelineStartFrame)
+            ? nextSubtitleCut.timelineStartFrame / safeFps
+            : Number(nextSubtitleCut.timeline_start || 0);
+        proxCue = { ini: pIni };
+    }
+    const regras = { ...(leg.regras || {}), fps: safeFps };
+    const avisos = avaliarCue(cue, proxCue, regras);
+    const m = metricasCue(cue);
+    const rev = leg.revisao || {};
+    const statusRev = rev.status === "revisado" ? "revisado" : "pendente";
+    const tagRev = String(rev.tag || "").toUpperCase();
+    const badges = [];
+
+    if (m.cps > (regras.cps || 17) + 0.5) {
+        badges.push({ kind: "subtitle", text: `CPS ${m.cps.toFixed(1)}`, tone: m.cps > 20 ? "rose" : "amber" });
+    }
+    if (avisos.some(a => a.codigo === "CPL" || a.codigo === "LINHAS")) {
+        badges.push({ kind: "subtitle", text: `>${regras.cpl || 42}×${regras.linhas || 2}`, tone: "rose" });
+    }
+    if (avisos.some(a => a.codigo === "PISCA_CORTE")) {
+        badges.push({ kind: "subtitle", text: "PISCA CORTE", tone: "amber" });
+    }
+    if (leg.posicao === "topo") badges.push({ kind: "subtitle", text: "TOPO/GC", tone: "info" });
+    if (leg.tipo === "som") badges.push({ kind: "subtitle", text: "CC/SOM", tone: "info" });
+    if (leg.orfa) badges.push({ kind: "subtitle", text: "ÓRFÃ", tone: "rose" });
+
+    if (statusRev === "revisado") {
+        badges.push({ kind: "subtitle", text: "REVISADO", tone: "info" });
+    } else if (tagRev === "ESCUTAR") {
+        badges.push({ kind: "subtitle", text: "ESCUTAR", tone: "rose" });
+    } else if (tagRev === "CONFIRMAR") {
+        badges.push({ kind: "subtitle", text: "CONFIRMAR", tone: "amber" });
+    }
+
+    const temAlerta = avisos.length > 0 || Boolean(leg.orfa) || (statusRev !== "revisado" && (tagRev === "ESCUTAR" || tagRev === "CONFIRMAR"));
+    return {
+        isSubtitle: true,
+        statusRev,
+        tagRev,
+        cps: m.cps,
+        avisos,
+        badges,
+        hasAlert: temAlerta,
+        nota: rev.nota || avisos.map(a => a.mensagem).join(" · "),
+    };
+}
+
+/**
+ * Alterna o status de revisão (`revisado` / `pendente`) de um clipe de legenda numa transação de Undo.
+ */
+export function markSubtitleReviewed(cutId, status = "revisado") {
+    const idStr = String(cutId);
+    const cuts = Array.isArray(STATE.activeTimelineCuts) ? STATE.activeTimelineCuts : [];
+    const target = cuts.find(c => String(c?.id) === idStr && c?.legenda);
+    if (!target) return false;
+    const nextStatus = status === "pendente" ? "pendente" : "revisado";
+    const apply = () => {
+        const updated = cuts.map(c => {
+            if (String(c?.id) !== idStr || !c?.legenda) return c;
+            return {
+                ...c,
+                legenda: {
+                    ...c.legenda,
+                    revisao: { ...(c.legenda.revisao || {}), status: nextStatus },
+                },
+            };
+        });
+        STATE.activeTimelineCuts = updated;
+        if (typeof STATE.emit === "function") STATE.emit("timelineCutsUpdated", updated);
+    };
+    if (TIMELINE_STATE.history && typeof TIMELINE_STATE.history.record === "function") {
+        TIMELINE_STATE.history.record(apply);
+    } else {
+        apply();
+    }
+    return true;
 }
 
 /**
@@ -513,6 +612,20 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
 
     const cutById = new Map();
     const cutNameById = new Map();
+    const subsByTrack = new Map();
+    for (const c of cuts) {
+        if (c && c.type === "text" && c.legenda) {
+            const tid = c.track || "V1";
+            if (!subsByTrack.has(tid)) subsByTrack.set(tid, []);
+            subsByTrack.get(tid).push(c);
+        }
+    }
+    const nextSubtitleByCut = new Map();
+    for (const list of subsByTrack.values()) {
+        for (let i = 0; i + 1 < list.length; i++) {
+            nextSubtitleByCut.set(list[i], list[i + 1]);
+        }
+    }
     const rows = [];
 
     // 1. Clipes
@@ -601,7 +714,11 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
             ? detectOverlappingSpeech(cut, video, fps)
             : null;
         const overlappingSpeech = Boolean(overlapStatus);
-        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert || overlappingSpeech;
+        const nextSubCut = cut.legenda ? (nextSubtitleByCut.get(cut) || null) : null;
+        const subtitleStatus = cut.legenda ? detectSubtitleStatus(cut, nextSubCut, fps) : null;
+        const isSubtitle = Boolean(subtitleStatus);
+        const subtitleAlert = Boolean(subtitleStatus && subtitleStatus.hasAlert);
+        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert || overlappingSpeech || subtitleAlert;
 
         const badges = [];
         if (offline) badges.push({ kind: "offline", text: "OFFLINE", tone: "rose" });
@@ -610,6 +727,9 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         if (mismatch.resolution) badges.push({ kind: "mismatch", text: `RES ${mismatch.videoWidth}×${mismatch.videoHeight}`, tone: "amber" });
         if (colorStatus) badges.push({ kind: colorStatus.kind, text: colorStatus.text, tone: colorStatus.tone });
         if (overlapStatus) badges.push({ kind: overlapStatus.kind, text: overlapStatus.text, tone: overlapStatus.tone, tooltip: overlapStatus.tooltip });
+        if (subtitleStatus) {
+            for (const sb of subtitleStatus.badges) badges.push(sb);
+        }
         if (flashFrame) badges.push({ kind: "flash", text: `FLASH ${durationFrames}f`, tone: "amber" });
         if (mutedTrack) badges.push({ kind: "muted", text: trackObj?.hidden ? "OCULTA" : "MUTADO", tone: "amber" });
         if (disabledClip) badges.push({ kind: "disabled", text: "DESAT.", tone: "amber" });
@@ -627,6 +747,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         if (mismatch.fps) noteParts.push(`Mídia a ${formatFps(mismatch.videoFps)} fps numa sequência a ${formatFps(fps)} fps`);
         if (mismatch.resolution) noteParts.push(`Proporção ${mismatch.videoWidth}×${mismatch.videoHeight} difere da sequência`);
         if (overlapStatus) noteParts.push(overlapStatus.tooltip);
+        if (subtitleStatus && subtitleStatus.nota) noteParts.push(subtitleStatus.nota);
 
         const cutIdStr = String(cut.id);
         cutById.set(cutIdStr, cut);
@@ -676,6 +797,8 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
                 resolutionMismatch: Boolean(mismatch.resolution),
                 colorAlert,
                 overlappingSpeech,
+                isSubtitle,
+                subtitleAlert,
                 throughEdit: false,
                 duplicate: false,
                 hasAlert
@@ -971,7 +1094,9 @@ export function computeSequenceIndexSummary(rows = []) {
         foraDoProjeto: 0,
         todoPending: 0,
         todoTotal: 0,
-        titles: 0
+        titles: 0,
+        subtitles: 0,
+        subtitleAlerts: 0
     };
 
     for (const row of rows || []) {
@@ -984,6 +1109,8 @@ export function computeSequenceIndexSummary(rows = []) {
         if (row.entryType === "clip" && row.mediaKind === "text") summary.titles += 1;
 
         const flags = row.flags || {};
+        if (flags.isSubtitle) summary.subtitles += 1;
+        if (flags.subtitleAlert) summary.subtitleAlerts += 1;
         if (flags.hasAlert) summary.alerts += 1;
         if (flags.offline) summary.offline += 1;
         if (flags.flashFrame) summary.flashFrames += 1;
@@ -1058,6 +1185,8 @@ export function filterSequenceIndexRows(
         if (activeFilter === "fora" && !flags.foraDoProjeto) return false;
         if (activeFilter === "todo" && !flags.todoPending) return false;
         if (activeFilter === "titles" && !(row.entryType === "clip" && row.mediaKind === "text")) return false;
+        if (activeFilter === "subtitles" && !flags.isSubtitle) return false;
+        if (activeFilter === "subtitle_alerts" && !flags.subtitleAlert) return false;
 
         if (activeTrack !== "all" && row.trackId !== activeTrack) return false;
 
@@ -1479,6 +1608,8 @@ const FILTER_DEFS = [
     { id: "transitions", label: "Transições", countKey: "transitions" },
     { id: "markers", label: "Marcadores", countKey: "markers" },
     { id: "titles", label: "Títulos", countKey: "titles", hideWhenZero: true },
+    { id: "subtitles", label: "Legendas", countKey: "subtitles", hideWhenZero: true },
+    { id: "subtitle_alerts", label: "Leg. c/ aviso", countKey: "subtitleAlerts", alertChip: true, hideWhenZero: true },
     { id: "todo", label: "To-Do", countKey: "todoPending", alertChip: true, hideWhenZero: true },
     { id: "alerts", label: "Alertas", countKey: "alerts", alertChip: true },
     { id: "offline", label: "Offline", countKey: "offline", alertChip: true },

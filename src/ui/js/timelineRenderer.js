@@ -1969,7 +1969,14 @@ export class CapiauTimelineRenderer {
                 else if (cat === "chapter" || cat === "title") tag = "🅃🄸🅃";
                 const txt = cut.text || "Texto";
                 const sub = cut.subtext ? ` • ${cut.subtext}` : "";
-                label = `${tag} "${txt}"${sub}`;
+                let legPrefix = "";
+                if (cut.legenda) {
+                    const pos = cut.legenda.posicao === "topo" ? "↑" : "";
+                    const cc = cut.legenda.tipo === "som" ? "[CC]" : "";
+                    const rev = cut.legenda.revisao?.status === "revisado" ? "✓" : (cut.legenda.revisao?.tag ? "!" : "");
+                    legPrefix = `${pos}${cc}${rev} `.replace(/^\s+/, "");
+                }
+                label = `${tag} ${legPrefix}"${txt}"${sub}`;
             } else if (isPhoto) {
                 const name = photo ? (photo.title || photo.filename) : `Foto ${cut.photo_id}`;
                 const durS = framesToSeconds(cut.outFrame - cut.inFrame, TIMELINE_STATE.fps);

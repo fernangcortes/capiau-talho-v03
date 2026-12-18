@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "23_legenda_sincronia",
+  "descricao": "Legenda sincronizada com clipe 2x e J-cut (640x360, requires browser)",
+  "marcadores": ["needs_browser", "paridade"],
+  "fps": 24,
+  "resolucao": [640, 360],
+  "fontes": {"1": "barras_a.mp4", "2": "barras_b.mp4"},
+  "sequencia": {
+    "version": 2,
+    "fps": 24,
+    "width": 640,
+    "height": 360,
+    "tracks": [
+      {"id": "T1", "name": "Legendas", "kind": "text", "order": 0},
+      {"id": "V1", "kind": "video", "order": 1},
+      {"id": "A1", "kind": "audio", "order": 2}
+    ],
+    "clips": [
+      {"id": "v1", "type": "video", "track": "V1", "timeline_start": 0.0, "in": 0.0, "out": 2.0, "speed": 2.0, "video_id": 1},
+      {"id": "a1", "type": "video", "track": "A1", "timeline_start": 0.5, "in": 0.0, "out": 1.5, "video_id": 2},
+      {
+        "id": "leg_sync",
+        "type": "text",
+        "textCategory": "subtitle",
+        "track": "T1",
+        "timeline_start": 0.458333,
+        "in": 0.0,
+        "out": 1.5,
+        "text": "Entrada 1 quadro antes da fala.",
+        "fontFamily": "Inter",
+        "fontSize": 20,
+        "fontWeight": "600",
+        "color": "#ffffff",
+        "strokeWidth": 2,
+        "strokeColor": "#000000",
+        "posX": 0,
+        "posY": 42,
+        "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "ancora": "baixo", "posicao": "centro"}
+      }
+    ]
+  },
+  "pedido": {"kind": "master", "faixa": null, "overrides": {"mute_audio": false}},
+  "quadros_chave": [6, 12, 24],
+  "limiares": {
+    "estrito": {"psnr_min": 50.0, "max_abs": 2, "ssim_min": 0.995},
+    "deriva": {"psnr_min": 42.0, "max_abs": 6, "ssim_min": 0.985}
+  }
+}

@@ -105,6 +105,21 @@ def test_ordem_das_pistas_de_texto_e_escopo(tmp_path):
     assert [e["clipe_id"] for e in res2["entradas"]] == ["baixo"]
 
 
+def test_clipe_visual_ignora_posicao_e_metadados_de_legenda():
+    a = _titulo("leg_1", 1.0, 2.0, text="Olá", legenda={"v": 1, "modo": "classica", "ancora": "baixo", "fonte": {"video_id": 1}, "chave": "a", "editada": False, "revisao": {"status": "pendente"}})
+    b = _titulo("leg_9", 15.5, 2.0, pista="T2", text="Olá", legenda={"v": 1, "modo": "classica", "ancora": "baixo", "fonte": {"video_id": 9}, "chave": "b", "editada": True, "revisao": {"status": "revisado"}})
+    assert titulos._hash(titulos._clipe_visual(a)) == titulos._hash(titulos._clipe_visual(b))
+    c = _titulo("leg_9", 15.5, 2.0, pista="T2", text="Mudou", legenda={"v": 1, "modo": "classica", "ancora": "baixo"})
+    assert titulos._hash(titulos._clipe_visual(a)) != titulos._hash(titulos._clipe_visual(c))
+
+
+def test_legenda_som_cc_nao_e_queimada_no_video(tmp_path):
+    g = _Falso(tmp_path)
+    seq = _seq(_titulo("som", 0, 2, text="[risos]", legenda={"v": 1, "modo": "classica", "tipo": "som"}))
+    res = titulos.preparar_titulos(seq, modelo.Escopo(), 0, 2, g, tmp_path)
+    assert res["entradas"] == []
+
+
 def test_titulo_desativado_nao_entra(tmp_path):
     g = _Falso(tmp_path)
     seq = _seq(_titulo("gc", 0, 2, disabled=True))

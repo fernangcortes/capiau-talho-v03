@@ -6444,6 +6444,86 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Adiciona um lote de clipes de texto/legenda em UMA única transação de histórico (1 Ctrl+Z).
+     * Cria a pista `trackName` ("Legendas") se não existir e `trackName + " 2"` apenas quando
+     * algum item trouxer `pistaIndice === 1`.
+     */
+    addTextClips(lote = [], { trackName = "Legendas", replaceIds = [], updateOrfasIds = [] } = {}) {
+        const fps = this.fps || 24;
+        const itens = Array.isArray(lote) ? lote : [];
+        const removerSet = new Set((replaceIds || []).map(String));
+        const orfasSet = new Set((updateOrfasIds || []).map(String));
+        if (itens.length === 0 && removerSet.size === 0 && orfasSet.size === 0) return [];
+
+        const garantirPistaTexto = (nome) => {
+            const existentes = this.getTextTracks();
+            const achada = existentes.find(t => String(t.name || "").trim().toLowerCase() === nome.toLowerCase());
+            if (achada) return achada;
+            const nova = this.addTextTrack(nome);
+            if (nova && nova.name !== nome) nova.name = nome;
+            return nova;
+        };
+
+        const inseridos = [];
+        this.history.begin();
+        try {
+            const pista1 = itens.some(it => (it.pistaIndice || 0) === 0) ? garantirPistaTexto(trackName) : null;
+            const pista2 = itens.some(it => (it.pistaIndice || 0) === 1) ? garantirPistaTexto(`${trackName} 2`) : null;
+
+            const currentCuts = this.conformCuts(this._getCuts() || [])
+                .filter(c => !removerSet.has(String(c.id)))
+                .map(c => {
+                    if (c.legenda && orfasSet.has(String(c.id))) {
+                        return { ...c, legenda: { ...c.legenda, orfa: true } };
+                    }
+                    if (c.legenda && c.legenda.editada) {
+                        return { ...c, legenda: { ...c.legenda, orfa: false } };
+                    }
+                    return c;
+                });
+
+            const stamp = Date.now();
+            itens.forEach((raw, idx) => {
+                const { pistaIndice, ...dados } = raw || {};
+                const trackObj = (pistaIndice === 1 && pista2) ? pista2 : (pista1 || garantirPistaTexto(trackName));
+                const sFrame = Number.isFinite(dados.timelineStartFrame)
+                    ? Math.max(0, Math.round(dados.timelineStartFrame))
+                    : Math.max(0, Math.round((Number(dados.timeline_start) || 0) * fps));
+                const durFrames = Number.isFinite(dados.outFrame) && Number.isFinite(dados.inFrame) && dados.outFrame > dados.inFrame
+                    ? Math.round(dados.outFrame - dados.inFrame)
+                    : Math.max(1, Math.round(((Number(dados.out) || 1) - (Number(dados.in) || 0)) * fps));
+                const clip = {
+                    ...dados,
+                    id: dados.id || `leg_${stamp}_${idx}`,
+                    type: "text",
+                    track: dados.track || trackObj.id,
+                    inFrame: 0,
+                    outFrame: durFrames,
+                    in: 0,
+                    out: durFrames / fps,
+                    timelineStartFrame: sFrame,
+                    timeline_start: sFrame / fps,
+                    link_id: null,
+                };
+                currentCuts.push(clip);
+                inseridos.push(clip);
+            });
+
+            this._setCuts(currentCuts);
+            if (inseridos.length > 0) {
+                this.selectedClipId = inseridos[0].id;
+                this.selectedClipIds.clear();
+                this.selectedClipIds.add(inseridos[0].id);
+                this._emit("timelineSelectedClipChanged", inseridos[0].id);
+            }
+        } finally {
+            this.history.commit();
+        }
+
+        return inseridos;
+    }
+
+    /**
      * Adiciona um corte de Cor Sólida (Color Matte - Task 18) à timeline.
      * Utilizável em qualquer pista de vídeo (V1, V2, V3...).
      */

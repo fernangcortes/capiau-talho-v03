@@ -1460,3 +1460,223 @@ def handle_nle_live_transport_and_view(args: Dict[str, Any], ctx: ToolExecutionC
     dur_ms = int(args.get("duration_ms") or 1200)
     timeout = max(25.0, (dur_ms / 1000.0) + 15.0)
     return _dispatch_live_ui("nle_live_transport_and_view", args, timeout=timeout)
+
+
+# ── Ponte MCP de Legendas (Estágio 4B) ───────────────────────────────────────
+
+
+def _ler_sequence_json_timeline(conn: Any, timeline_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    row = conn.execute(
+        "SELECT id, project_id, name, sequence_json FROM timeline WHERE id = ?",
+        (int(timeline_id),),
+    ).fetchone()
+    if not row:
+        return None, None
+    raw = row["sequence_json"] or "{}"
+    seq = json.loads(raw) if isinstance(raw, str) else dict(raw)
+    if isinstance(seq, list):
+        seq = {"version": 2, "fps": 24, "width": 1920, "height": 1080, "tracks": [], "clips": seq}
+    return dict(row), seq
+
+
+def handle_get_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    from src.export.subtitles_export import selecionar_clipes_legenda
+
+    tl_id = int(args["timeline_id"])
+    incluir_cc = bool(args.get("incluir_cc", True))
+    somente_pendentes = bool(args.get("somente_pendentes", False))
+    with get_db() as conn:
+        tl, seq = _ler_sequence_json_timeline(conn, tl_id)
+    if not tl or seq is None:
+        return json.dumps({"ok": False, "error": f"Timeline {tl_id} não encontrada."}, ensure_ascii=False)
+
+    fps = float(seq.get("fps") or 24.0)
+    clipes = [
+        c for c in selecionar_clipes_legenda(seq, somente_legendas=True, incluir_cc=incluir_cc, fps=fps)
+        if isinstance(c.get("legenda"), dict)
+    ]
+    itens = []
+    pendentes = 0
+    for c in clipes:
+        leg = c["legenda"]
+        rev = leg.get("revisao") if isinstance(leg.get("revisao"), dict) else {}
+        status = rev.get("status") or "pendente"
+        if status != "revisado":
+            pendentes += 1
+        if somente_pendentes and status == "revisado":
+            continue
+        ini = float(c.get("timeline_start", 0.0) or 0.0)
+        dur = max(0.0, float(c.get("out", 0.0) or 0.0) - float(c.get("in", 0.0) or 0.0))
+        itens.append({
+            "clip_id": str(c.get("id")),
+            "track": c.get("track"),
+            "start_s": round(ini, 3),
+            "end_s": round(ini + dur, 3),
+            "text": c.get("text", ""),
+            "modo": leg.get("modo", "classica"),
+            "tipo": leg.get("tipo", "fala"),
+            "posicao": leg.get("posicao", "centro"),
+            "falante_tag": leg.get("falante_tag", ""),
+            "revisao": {
+                "status": status,
+                "tag": rev.get("tag", ""),
+                "nota": rev.get("nota", ""),
+            },
+        })
+    return json.dumps(
+        {
+            "ok": True,
+            "timeline_id": tl_id,
+            "name": tl.get("name"),
+            "fps": fps,
+            "total": len(clipes),
+            "pendentes": pendentes,
+            "subtitles": itens,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    import time
+
+    tl_id = int(args["timeline_id"])
+    updates = list(args.get("updates") or [])
+    with get_db() as conn:
+        tl, seq = _ler_sequence_json_timeline(conn, tl_id)
+        if not tl or seq is None:
+            return json.dumps({"ok": False, "error": f"Timeline {tl_id} não encontrada."}, ensure_ascii=False)
+
+        clips = list(seq.get("clips") or seq.get("cuts") or [])
+        tracks = list(seq.get("tracks") or [])
+        by_id = {str(c.get("id")): c for c in clips if isinstance(c, dict) and c.get("id") is not None}
+
+        atualizados = 0
+        criados = 0
+        nao_encontrados = []
+
+        for idx, upd in enumerate(updates):
+            cid = upd.get("clip_id")
+            if cid and str(cid) in by_id:
+                c = by_id[str(cid)]
+                leg = dict(c.get("legenda") or {"v": 1, "modo": "classica", "tipo": "fala"})
+                rev = dict(leg.get("revisao") or {"status": "pendente", "tag": "", "nota": ""})
+                if upd.get("text") is not None:
+                    c["text"] = str(upd["text"])
+                    leg["editada"] = True
+                if upd.get("falante_tag") is not None:
+                    leg["falante_tag"] = str(upd["falante_tag"])
+                if upd.get("posicao") is not None:
+                    leg["posicao"] = str(upd["posicao"])
+                    leg["ancora"] = "topo" if leg["posicao"] == "topo" else "baixo"
+                if upd.get("tipo") is not None:
+                    leg["tipo"] = str(upd["tipo"])
+                if upd.get("revisao_status") is not None:
+                    rev["status"] = str(upd["revisao_status"])
+                if upd.get("revisao_tag") is not None:
+                    rev["tag"] = str(upd["revisao_tag"])
+                if upd.get("revisao_nota") is not None:
+                    rev["nota"] = str(upd["revisao_nota"])
+                if upd.get("start_s") is not None:
+                    c["timeline_start"] = max(0.0, float(upd["start_s"]))
+                if upd.get("duration_s") is not None:
+                    c["in"] = 0.0
+                    c["out"] = max(0.1, float(upd["duration_s"]))
+                leg["revisao"] = rev
+                c["legenda"] = leg
+                atualizados += 1
+            elif not cid and upd.get("text"):
+                pista_txt = next((t["id"] for t in tracks if t.get("kind") == "text"), "T1")
+                if not any(t.get("id") == pista_txt for t in tracks):
+                    tracks.append({"id": pista_txt, "name": "Legendas", "kind": "text", "muted": False, "hidden": False, "locked": False})
+                dur_s = max(0.5, float(upd.get("duration_s") or 2.0))
+                pos = str(upd.get("posicao") or "centro")
+                novo = {
+                    "id": f"leg_mcp_{int(time.time() * 1000)}_{idx}",
+                    "type": "text",
+                    "textCategory": "subtitle",
+                    "presetId": "subtitle_documentario",
+                    "text": str(upd["text"]),
+                    "subtext": "",
+                    "track": pista_txt,
+                    "timeline_start": max(0.0, float(upd.get("start_s") or 0.0)),
+                    "in": 0.0,
+                    "out": dur_s,
+                    "fontFamily": "Inter",
+                    "fontSize": 44,
+                    "fontWeight": "600",
+                    "color": "#ffffff",
+                    "backgroundColor": "transparent",
+                    "strokeWidth": 3,
+                    "strokeColor": "#000000",
+                    "legenda": {
+                        "v": 1,
+                        "modo": "classica",
+                        "tipo": str(upd.get("tipo") or "som"),
+                        "ancora": "topo" if pos == "topo" else "baixo",
+                        "posicao": pos,
+                        "falante_tag": str(upd.get("falante_tag") or ""),
+                        "editada": True,
+                        "revisao": {
+                            "status": str(upd.get("revisao_status") or "pendente"),
+                            "tag": str(upd.get("revisao_tag") or "CONFIRMAR"),
+                            "nota": str(upd.get("revisao_nota") or ""),
+                        },
+                    },
+                }
+                clips.append(novo)
+                criados += 1
+            else:
+                nao_encontrados.append(cid)
+
+        seq["tracks"] = tracks
+        seq["clips"] = clips
+        conn.execute(
+            "UPDATE timeline SET sequence_json = ? WHERE id = ?",
+            (json.dumps(seq, ensure_ascii=False), tl_id),
+        )
+        conn.commit()
+
+    return json.dumps(
+        {
+            "ok": True,
+            "timeline_id": tl_id,
+            "atualizados": atualizados,
+            "criados": criados,
+            "nao_encontrados": nao_encontrados,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_export_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    from src.config import CONFIG
+    from src.export.subtitles_export import exportar_formato_legenda
+    from src.export.video_render.comando import sanear_nome
+
+    tl_id = int(args["timeline_id"])
+    with get_db() as conn:
+        tl, seq = _ler_sequence_json_timeline(conn, tl_id)
+    if not tl or seq is None:
+        return json.dumps({"ok": False, "error": f"Timeline {tl_id} não encontrada."}, ensure_ascii=False)
+
+    titulo = str(tl.get("name") or f"timeline_{tl_id}")
+    pasta = CONFIG.EXPORTS_DIR / "legendas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    arquivos = []
+    for fmt in args.get("formats") or ["srt", "srv3", "revisao_md"]:
+        conteudo, sufixo, _ = exportar_formato_legenda(
+            seq,
+            fmt,
+            titulo=titulo,
+            somente_legendas=bool(args.get("somente_legendas", True)),
+            incluir_cc=bool(args.get("cc", False)),
+            por_palavra=bool(args.get("por_palavra", False)),
+            fps_destino=int(args.get("fps_destino", 24)),
+            idioma=str(args.get("idioma", "pt-BR")),
+        )
+        out_path = pasta / f"{sanear_nome(titulo)}{sufixo}"
+        out_path.write_text(conteudo, encoding="utf-8")
+        arquivos.append({"format": fmt, "path": str(out_path), "bytes": len(conteudo.encode("utf-8"))})
+
+    return json.dumps({"ok": True, "timeline_id": tl_id, "files": arquivos}, ensure_ascii=False)

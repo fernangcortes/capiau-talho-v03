@@ -1,10 +1,26 @@
-"""Exportador de Legendas e Títulos para SRT, VTT, ASS e Composição FFmpeg Burn-in (CapIAu-Talho)."""
+"""Exportador profissional de legendas e acessibilidade (Estágio 4B / Frente C + legendas-youtube).
+
+Formatos suportados (stdlib pura, zero dependências externas):
+- SRT (`.srt`) limpo e acessível (`_CC.srt` / `_LSE.srt` com `[Nome]` e eventos de som)
+- WebVTT (`.vtt`) com escapes e opção `por_palavra` (`<HH:MM:SS.mmm>`) no modo dinâmico
+- ASS (`.ass`) com `PlayRes` da sequência, `Alignment 2/8`, sem `\\fad` automático e `{\\k<cs>}`
+- SRV3 (`.srv3`, YouTube timedtext format 3) com `<wp>` desviando de Libras e GCs e `<pen>`
+- DCP SRT (`_DCP24.srt`), SMPTE ST 428-7 (`_SMPTE.xml`) e CineCanvas Interop (`_Interop.xml`)
+  com retemporização quadro a quadro (ex.: 23,976 -> 24 fps)
+- Relatório de revisão pendente (`_REVISAO.md`, omitindo itens `status == "revisado"`)
+"""
+from __future__ import annotations
+
+import datetime
 import re
-from pathlib import Path
+import uuid
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+from xml.sax.saxutils import escape
+
+IDIOMAS_INTEROP = {"pt": "Portuguese", "en": "English", "es": "Spanish"}
 
 
 def _format_srt_time(seconds: float) -> str:
-    """Converte segundos para o formato SRT HH:MM:SS,mmm."""
     if seconds < 0:
         seconds = 0.0
     total_ms = int(round(seconds * 1000))
@@ -18,7 +34,6 @@ def _format_srt_time(seconds: float) -> str:
 
 
 def _format_vtt_time(seconds: float) -> str:
-    """Converte segundos para o formato WebVTT HH:MM:SS.mmm."""
     if seconds < 0:
         seconds = 0.0
     total_ms = int(round(seconds * 1000))
@@ -32,7 +47,6 @@ def _format_vtt_time(seconds: float) -> str:
 
 
 def _format_ass_time(seconds: float) -> str:
-    """Converte segundos para o formato ASS H:MM:SS.cc (centésimos de segundo)."""
     if seconds < 0:
         seconds = 0.0
     total_cs = int(round(seconds * 100))
@@ -45,126 +59,636 @@ def _format_ass_time(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def generate_srt(timeline_cuts: list, fps: float = 24.0) -> str:
-    """Gera conteúdo SRT a partir dos clipes de texto da timeline."""
-    text_clips = [c for c in timeline_cuts if c.get("type") == "text" and not c.get("disabled")]
-    text_clips.sort(key=lambda c: float(c.get("timeline_start", 0.0) or 0.0))
+def _escape_vtt_text(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("-->", "--&gt;")
+    )
 
-    srt_entries = []
-    idx = 1
-    for clip in text_clips:
-        start_s = float(clip.get("timeline_start", 0.0) or 0.0)
-        in_s = float(clip.get("in", 0.0) or 0.0)
-        out_s = float(clip.get("out", 0.0) or 0.0)
-        dur_s = max(0.1, out_s - in_s)
-        end_s = start_s + dur_s
 
-        main_text = str(clip.get("text", "")).strip()
-        sub_text = str(clip.get("subtext", "")).strip()
+def _format_mmss(seconds: float) -> str:
+    s = max(0.0, float(seconds))
+    return f"{int(s // 60):02d}:{s % 60:05.2f}"
 
-        full_text = main_text
-        if sub_text:
-            full_text = f"{main_text}\n{sub_text}"
 
-        if not full_text:
+def _requebrar(texto: str, max_cpl: int = 42) -> List[str]:
+    limpo = re.sub(r"\s+", " ", str(texto or "")).strip()
+    if len(limpo) <= max_cpl:
+        return [limpo] if limpo else [""]
+    palavras = limpo.split(" ")
+    melhor: Optional[Tuple[int, List[str]]] = None
+    for i in range(1, len(palavras)):
+        a = " ".join(palavras[:i])
+        b = " ".join(palavras[i:])
+        if len(a) > max_cpl or len(b) > max_cpl:
             continue
+        custo = abs(len(a) - len(b))
+        if a and a[-1] in ",.:;?!":
+            custo -= 12
+        if a.endswith("]"):
+            custo += 20
+        if melhor is None or custo < melhor[0]:
+            melhor = (custo, [a, b])
+    if melhor is not None:
+        return melhor[1]
+    return [limpo]
 
-        start_tc = _format_srt_time(start_s)
-        end_tc = _format_srt_time(end_s)
 
-        srt_entries.append(f"{idx}\n{start_tc} --> {end_tc}\n{full_text}\n")
+def _extrair_clipes_e_meta(
+    sequence_or_cuts: Any,
+    fps_fallback: float = 24.0,
+    video_w_fallback: int = 1920,
+    video_h_fallback: int = 1080,
+) -> Tuple[List[Dict[str, Any]], float, int, int, Dict[str, Dict[str, Any]]]:
+    if isinstance(sequence_or_cuts, dict):
+        cuts = list(sequence_or_cuts.get("clips") or sequence_or_cuts.get("cuts") or [])
+        fps = float(sequence_or_cuts.get("fps") or fps_fallback)
+        w = int(sequence_or_cuts.get("width") or video_w_fallback)
+        h = int(sequence_or_cuts.get("height") or video_h_fallback)
+        tracks = {str(t.get("id")): t for t in (sequence_or_cuts.get("tracks") or []) if isinstance(t, dict)}
+    else:
+        cuts = list(sequence_or_cuts or [])
+        fps = float(fps_fallback)
+        w = int(video_w_fallback)
+        h = int(video_h_fallback)
+        tracks = {}
+    return cuts, (fps if fps > 0 else 24.0), w, h, tracks
+
+
+def selecionar_clipes_legenda(
+    sequence_or_cuts: Any,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    fps: float = 24.0,
+) -> List[Dict[str, Any]]:
+    """Seleciona e ordena clipes de texto/legenda ativos (ignora `disabled` e pista `hidden`)."""
+    cuts, _, _, _, tracks = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps)
+    ativos: List[Dict[str, Any]] = []
+    for c in cuts:
+        if not isinstance(c, dict) or c.get("type") != "text" or c.get("disabled"):
+            continue
+        pista = tracks.get(str(c.get("track", "")))
+        if pista and pista.get("hidden"):
+            continue
+        ativos.append(c)
+
+    com_legenda = [c for c in ativos if isinstance(c.get("legenda"), dict)]
+    if somente_legendas and com_legenda:
+        base = com_legenda
+    else:
+        base = ativos
+
+    filtrados: List[Dict[str, Any]] = []
+    for c in base:
+        leg = c.get("legenda") if isinstance(c.get("legenda"), dict) else {}
+        if leg.get("tipo") == "som" and not incluir_cc:
+            continue
+        filtrados.append(c)
+
+    filtrados.sort(key=lambda c: (float(c.get("timeline_start", 0.0) or 0.0), str(c.get("id", ""))))
+    return filtrados
+
+
+def _janela_clipe(clip: Dict[str, Any]) -> Tuple[float, float]:
+    start_s = max(0.0, float(clip.get("timeline_start", 0.0) or 0.0))
+    in_s = float(clip.get("in", 0.0) or 0.0)
+    out_s = float(clip.get("out", 0.0) or 0.0)
+    dur_s = max(0.05, out_s - in_s)
+    return start_s, start_s + dur_s
+
+
+def _linhas_clipe(clip: Dict[str, Any], *, incluir_cc: bool = False, max_cpl: int = 42) -> List[str]:
+    main_text = str(clip.get("text", "")).strip()
+    sub_text = str(clip.get("subtext", "")).strip()
+    full_text = f"{main_text}\n{sub_text}" if (main_text and sub_text) else (main_text or sub_text)
+    if not full_text:
+        return []
+    linhas = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+    leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+    tag = str(leg.get("falante_tag") or "").strip()
+    if incluir_cc and tag and leg.get("tipo") != "som" and not linhas[0].startswith("["):
+        primeira_com_tag = f"{tag} {linhas[0]}"
+        if len(primeira_com_tag) <= max_cpl:
+            linhas[0] = primeira_com_tag
+        else:
+            linhas = _requebrar(f"{tag} {' '.join(linhas)}", max_cpl=max_cpl)
+    return linhas
+
+
+def _color_hex_to_ass(hex_color: str, fallback: str = "&H00FFFFFF") -> str:
+    h = str(hex_color or "").strip().lstrip("#")
+    if len(h) == 6:
+        r, g, b = h[0:2], h[2:4], h[4:6]
+        return f"&H00{b.upper()}{g.upper()}{r.upper()}"
+    if len(h) == 8:
+        r, g, b, a = h[0:2], h[2:4], h[4:6], h[6:8]
+        ass_alpha = 255 - int(a, 16)
+        return f"&H{ass_alpha:02X}{b.upper()}{g.upper()}{r.upper()}"
+    return fallback
+
+
+def generate_srt(
+    sequence_or_cuts: Any,
+    fps: float = 24.0,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """Gera conteúdo SRT (limpo ou acessível CC/LSE)."""
+    clipes = selecionar_clipes_legenda(
+        sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps
+    )
+    entries = []
+    idx = 1
+    for clip in clipes:
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        if not linhas:
+            continue
+        start_s, end_s = _janela_clipe(clip)
+        texto = "\n".join(linhas)
+        entries.append(f"{idx}\n{_format_srt_time(start_s)} --> {_format_srt_time(end_s)}\n{texto}\n")
         idx += 1
+    return "\n".join(entries)
 
-    return "\n".join(srt_entries)
 
-
-def generate_vtt(timeline_cuts: list, fps: float = 24.0) -> str:
-    """Gera conteúdo WebVTT a partir dos clipes de texto da timeline."""
-    text_clips = [c for c in timeline_cuts if c.get("type") == "text" and not c.get("disabled")]
-    text_clips.sort(key=lambda c: float(c.get("timeline_start", 0.0) or 0.0))
-
+def generate_vtt(
+    sequence_or_cuts: Any,
+    fps: float = 24.0,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    por_palavra: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """Gera conteúdo WebVTT com escapes seguros e opção `por_palavra` para karaokê."""
+    clipes = selecionar_clipes_legenda(
+        sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps
+    )
     vtt_lines = ["WEBVTT\n"]
     idx = 1
-    for clip in text_clips:
-        start_s = float(clip.get("timeline_start", 0.0) or 0.0)
-        in_s = float(clip.get("in", 0.0) or 0.0)
-        out_s = float(clip.get("out", 0.0) or 0.0)
-        dur_s = max(0.1, out_s - in_s)
-        end_s = start_s + dur_s
-
-        main_text = str(clip.get("text", "")).strip()
-        sub_text = str(clip.get("subtext", "")).strip()
-
-        full_text = main_text
-        if sub_text:
-            full_text = f"{main_text}\n{sub_text}"
-
-        if not full_text:
+    for clip in clipes:
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        if not linhas:
             continue
+        start_s, end_s = _janela_clipe(clip)
+        leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+        palavras = leg.get("palavras") if (por_palavra and leg.get("modo") == "dinamica") else None
 
-        start_tc = _format_vtt_time(start_s)
-        end_tc = _format_vtt_time(end_s)
+        if isinstance(palavras, list) and palavras:
+            partes = []
+            for p_idx, p in enumerate(palavras):
+                t_rel = float(p.get("i", 0.0) or 0.0)
+                w_txt = _escape_vtt_text(p.get("t", ""))
+                if p_idx == 0:
+                    partes.append(w_txt)
+                else:
+                    partes.append(f"<{_format_vtt_time(start_s + t_rel)}>{w_txt}")
+            texto = " ".join(partes)
+        else:
+            texto = "\n".join(_escape_vtt_text(ln) for ln in linhas)
 
-        vtt_lines.append(f"{idx}\n{start_tc} --> {end_tc}\n{full_text}\n")
+        vtt_lines.append(f"{idx}\n{_format_vtt_time(start_s)} --> {_format_vtt_time(end_s)}\n{texto}\n")
         idx += 1
-
     return "\n".join(vtt_lines)
 
 
-def generate_ass(timeline_cuts: list, fps: float = 24.0, video_w: int = 1920, video_h: int = 1080) -> str:
-    """Gera arquivo Advanced SubStation Alpha (.ass) estilizado com posicionamento e keyframes."""
-    header = f"""[Script Info]
-Title: CapIAu Talho Subtitles & Titles
-ScriptType: v4.00+
-WrapStyle: 0
-ScaledBorderAndShadow: yes
-YCbCr Matrix: TV.709
-PlayResX: {video_w}
-PlayResY: {video_h}
+def generate_ass(
+    sequence_or_cuts: Any,
+    fps: float = 24.0,
+    video_w: int = 1920,
+    video_h: int = 1080,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """Gera arquivo ASS sem fade automático, com estilos por preset, Alignment 2/8 e tags `{\\k<cs>}`."""
+    _, _, w, h, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps, video_w, video_h)
+    clipes = selecionar_clipes_legenda(
+        sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps
+    )
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Outfit,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,2,2,40,40,40,1
-Style: LowerThird,Cinzel,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,1,0,1,1,2,1,120,40,90,1
-Style: Chapter,Playfair Display,56,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,1,3,5,40,40,40,1
-Style: Quote,Cormorant Garamond,46,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,1,0,0,100,100,1,0,1,1,2,5,80,80,40,1
+    margin_v = max(20, int(round(h * 0.08)))
+    styles = {
+        "LegendaBase": f"Style: LegendaBase,Inter,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,40,40,{margin_v},1",
+        "LegendaTopo": f"Style: LegendaTopo,Inter,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,1,8,40,40,{margin_v},1",
+        "LegendaDinamica": f"Style: LegendaDinamica,Montserrat,72,&H0015CCFA,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,4,1,2,40,40,{margin_v},1",
+        "Default": f"Style: Default,Outfit,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,2,2,40,40,{margin_v},1",
+        "LowerThird": "Style: LowerThird,Cinzel,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,1,0,1,1,2,1,120,40,90,1",
+        "Chapter": "Style: Chapter,Playfair Display,56,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,1,3,5,40,40,40,1",
+        "Quote": "Style: Quote,Cormorant Garamond,46,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,1,0,0,100,100,1,0,1,1,2,5,80,80,40,1",
+    }
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    events = []
-    text_clips = [c for c in timeline_cuts if c.get("type") == "text" and not c.get("disabled")]
-    text_clips.sort(key=lambda c: float(c.get("timeline_start", 0.0) or 0.0))
+    events: List[str] = []
+    for clip in clipes:
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        if not linhas:
+            continue
+        start_s, end_s = _janela_clipe(clip)
+        dur_cs = max(1, int(round((end_s - start_s) * 100)))
+        leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+        categoria = clip.get("textCategory", "subtitle")
 
-    for clip in text_clips:
-        start_s = float(clip.get("timeline_start", 0.0) or 0.0)
-        in_s = float(clip.get("in", 0.0) or 0.0)
-        out_s = float(clip.get("out", 0.0) or 0.0)
-        dur_s = max(0.1, out_s - in_s)
-        end_s = start_s + dur_s
-
-        category = clip.get("textCategory", "lower_third")
-        style_name = "Default"
-        if category == "lower_third":
+        if leg:
+            if leg.get("modo") == "dinamica":
+                style_name = "LegendaDinamica"
+                cores = leg.get("cores") or {}
+                prim = _color_hex_to_ass(cores.get("ativa", "#facc15"), "&H0015CCFA")
+                sec = _color_hex_to_ass(cores.get("apagada", "#ffffff"), "&H00FFFFFF")
+                styles["LegendaDinamica"] = (
+                    f"Style: LegendaDinamica,{clip.get('fontFamily') or 'Montserrat'},"
+                    f"{int(round(float(clip.get('fontSize') or 72)))},"
+                    f"{prim},{sec},&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,4,1,2,40,40,{margin_v},1"
+                )
+            elif leg.get("posicao") == "topo":
+                style_name = "LegendaTopo"
+            else:
+                style_name = "LegendaBase"
+        elif categoria == "lower_third":
             style_name = "LowerThird"
-        elif category == "chapter":
+        elif categoria == "chapter":
             style_name = "Chapter"
-        elif category == "quote":
+        elif categoria == "quote":
             style_name = "Quote"
+        else:
+            style_name = "Default"
 
-        main_text = str(clip.get("text", "")).replace("\n", "\\N").strip()
-        sub_text = str(clip.get("subtext", "")).replace("\n", "\\N").strip()
+        palavras = leg.get("palavras") if leg.get("modo") == "dinamica" else None
+        if isinstance(palavras, list) and palavras:
+            # Soma dos \k garante exatamente dur_cs (±1 cs).
+            ks: List[int] = []
+            for idx_p, p in enumerate(palavras):
+                ini_p = float(p.get("i", 0.0) or 0.0)
+                if idx_p + 1 < len(palavras):
+                    fim_p = float(palavras[idx_p + 1].get("i", ini_p) or ini_p)
+                else:
+                    fim_p = max(ini_p, end_s - start_s)
+                k_val = max(1, int(round((fim_p - ini_p) * 100)))
+                ks.append(k_val)
+            diff_cs = dur_cs - sum(ks)
+            if ks:
+                ks[-1] = max(1, ks[-1] + diff_cs)
+            line_content = " ".join(f"{{\\k{k}}}{p.get('t', '')}" for k, p in zip(ks, palavras))
+        else:
+            line_content = "\\N".join(linhas)
 
-        line_content = main_text
-        if sub_text:
-            line_content = f"{main_text}\\N{{\\fs28\\c&H06B6D4&}}{sub_text}"
+        pos_prefix = ""
+        if leg and leg.get("posicao") == "dir":
+            pos_prefix = f"{{\\pos({int(round(w * 0.42))},{h - margin_v})}}"
+        elif leg and leg.get("posicao") == "esq":
+            pos_prefix = f"{{\\pos({int(round(w * 0.58))},{h - margin_v})}}"
 
-        start_tc = _format_ass_time(start_s)
-        end_tc = _format_ass_time(end_s)
+        events.append(
+            f"Dialogue: 0,{_format_ass_time(start_s)},{_format_ass_time(end_s)},{style_name},,0,0,0,,{pos_prefix}{line_content}"
+        )
 
-        # Efeitos de fade suave
-        fade_tag = "{\\fad(300,300)}"
-
-        events.append(f"Dialogue: 0,{start_tc},{end_tc},{style_name},,0,0,0,,{fade_tag}{line_content}")
-
+    header = (
+        "[Script Info]\n"
+        "Title: CapIAu Talho Subtitles\n"
+        "ScriptType: v4.00+\n"
+        "WrapStyle: 0\n"
+        "ScaledBorderAndShadow: yes\n"
+        "YCbCr Matrix: TV.709\n"
+        f"PlayResX: {w}\n"
+        f"PlayResY: {h}\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        + "\n".join(styles.values())
+        + "\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
     return header + "\n".join(events) + "\n"
+
+
+def generate_srv3(
+    sequence_or_cuts: Any,
+    fps: float = 24.0,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    cor: str = "#FFFFFF",
+    opacidade_tarja: int = 150,
+    max_cpl: int = 42,
+) -> str:
+    """Gera timedtext format 3 (.srv3) para YouTube com desvio de Libras e GCs."""
+    clipes = selecionar_clipes_legenda(
+        sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps
+    )
+    wps = {
+        "dir": (7, 42, 90),
+        "esq": (7, 58, 90),
+        "centro": (7, 50, 90),
+        "topo": (1, 50, 8),
+    }
+    ids = {k: i for i, k in enumerate(wps)}
+    head = [
+        f'<pen id="1" fc="{escape(cor)}" fo="254" bc="#000000" bo="{int(opacidade_tarja)}" et="3" ec="#000000"/>'
+    ]
+    head += [f'<wp id="{ids[k]}" ap="{a}" ah="{h}" av="{v}"/>' for k, (a, h, v) in wps.items()]
+    head += ['<ws id="1" ju="2"/>']
+
+    body = []
+    for clip in clipes:
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        if not linhas:
+            continue
+        start_s, end_s = _janela_clipe(clip)
+        leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+        pos = str(leg.get("posicao") or "centro")
+        if pos not in ids:
+            pos = "centro"
+        body.append(
+            f'<p t="{int(round(start_s * 1000))}" d="{max(1, int(round((end_s - start_s) * 1000)))}" '
+            f'wp="{ids[pos]}" ws="1" p="1">{escape(chr(10).join(linhas))}</p>'
+        )
+
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<timedtext format="3">\n<head>\n'
+        + "\n".join(head)
+        + "\n</head>\n<body>\n"
+        + "\n".join(body)
+        + "\n</body>\n</timedtext>\n"
+    )
+
+
+def _blocos_dcp_em_quadros(
+    sequence_or_cuts: Any,
+    fps_origem: float,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> List[Tuple[int, int, List[str]]]:
+    clipes = selecionar_clipes_legenda(
+        sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps_origem
+    )
+    blocos: List[Tuple[int, int, List[str]]] = []
+    for clip in clipes:
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        if not linhas:
+            continue
+        start_s, end_s = _janela_clipe(clip)
+        q_ini = max(0, int(round(start_s * fps_origem)))
+        q_fim = max(q_ini + 1, int(round(end_s * fps_origem)))
+        blocos.append((q_ini, q_fim, linhas))
+    return blocos
+
+
+def _dcp_tc(n_quadros: int, fps_destino: int, sub: int) -> str:
+    s, f = divmod(max(0, int(n_quadros)), fps_destino)
+    h, r = divmod(s, 3600)
+    m, s = divmod(r, 60)
+    if sub == fps_destino:
+        return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
+    return f"{h:02d}:{m:02d}:{s:02d}:{int(round(f * sub / fps_destino)):03d}"
+
+
+def _dcp_textos_xml(linhas: Sequence[str], interop: bool) -> str:
+    out = []
+    for i, ln in enumerate(reversed(linhas)):
+        pos = f"{8 + i * 6.5:g}"
+        attr = (
+            f'VAlign="bottom" VPosition="{pos}"'
+            if interop
+            else f'Valign="bottom" Vposition="{pos}" Halign="center"'
+        )
+        out.append(f"        <Text {attr}>{escape(ln)}</Text>")
+    return "\n".join(reversed(out))
+
+
+def generate_dcp_srt(
+    sequence_or_cuts: Any,
+    fps_origem: float = 24.0,
+    fps_destino: int = 24,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """SRT retemporizado quadro a quadro para cinema/DCP (ex.: 23,976 -> 24 fps)."""
+    _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
+    fps_d = max(1, int(fps_destino))
+    blocos = _blocos_dcp_em_quadros(
+        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+    )
+    return "\n".join(
+        f"{i}\n{_format_srt_time(a / fps_d)} --> {_format_srt_time(z / fps_d)}\n" + "\n".join(t) + "\n"
+        for i, (a, z, t) in enumerate(blocos, 1)
+    )
+
+
+def generate_smpte_xml(
+    sequence_or_cuts: Any,
+    titulo: str = "CapIAu Talho",
+    idioma: str = "pt-BR",
+    fps_origem: float = 24.0,
+    fps_destino: int = 24,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """Gera XML SMPTE ST 428-7 para DCP-o-matic."""
+    _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
+    fps_d = max(1, int(fps_destino))
+    blocos = _blocos_dcp_em_quadros(
+        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+    )
+    subs = "\n".join(
+        f'      <Subtitle SpotNumber="{i}" TimeIn="{_dcp_tc(a, fps_d, fps_d)}" TimeOut="{_dcp_tc(z, fps_d, fps_d)}" '
+        f'FadeUpTime="00:00:00:00" FadeDownTime="00:00:00:00">\n{_dcp_textos_xml(t, False)}\n      </Subtitle>'
+        for i, (a, z, t) in enumerate(blocos, 1)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<SubtitleReel xmlns="http://www.smpte-ra.org/schemas/428-7/2010/DCST" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Id>urn:uuid:{uuid.uuid4()}</Id>
+  <ContentTitleText>{escape(titulo)}</ContentTitleText>
+  <AnnotationText>{escape(titulo)}</AnnotationText>
+  <IssueDate>{datetime.datetime.now().replace(microsecond=0).isoformat()}</IssueDate>
+  <ReelNumber>1</ReelNumber>
+  <Language>{escape(idioma)}</Language>
+  <EditRate>{fps_d} 1</EditRate>
+  <TimeCodeRate>{fps_d}</TimeCodeRate>
+  <StartTime>00:00:00:00</StartTime>
+  <LoadFont ID="Font1">urn:uuid:{uuid.uuid4()}</LoadFont>
+  <SubtitleList>
+    <Font ID="Font1" Size="42" Weight="normal" Color="FFFFFFFF" Effect="border" EffectColor="FF000000">
+{subs}
+    </Font>
+  </SubtitleList>
+</SubtitleReel>
+"""
+
+
+def generate_interop_xml(
+    sequence_or_cuts: Any,
+    titulo: str = "CapIAu Talho",
+    idioma: str = "pt-BR",
+    fps_origem: float = 24.0,
+    fps_destino: int = 24,
+    *,
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> str:
+    """Gera XML CineCanvas (DCP Interop, ticks de 4 ms / 250 por segundo)."""
+    _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
+    fps_d = max(1, int(fps_destino))
+    blocos = _blocos_dcp_em_quadros(
+        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+    )
+    subs = "\n".join(
+        f'      <Subtitle SpotNumber="{i}" TimeIn="{_dcp_tc(a, fps_d, 250)}" TimeOut="{_dcp_tc(z, fps_d, 250)}" '
+        f'FadeUpTime="0" FadeDownTime="0">\n{_dcp_textos_xml(t, True)}\n      </Subtitle>'
+        for i, (a, z, t) in enumerate(blocos, 1)
+    )
+    lang_nome = IDIOMAS_INTEROP.get(str(idioma)[:2].lower(), idioma)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<DCSubtitle Version="1.0">
+  <SubtitleID>{uuid.uuid4()}</SubtitleID>
+  <MovieTitle>{escape(titulo)}</MovieTitle>
+  <ReelNumber>1</ReelNumber>
+  <Language>{escape(lang_nome)}</Language>
+  <LoadFont Id="Font1" URI="font.ttf"/>
+  <Font Id="Font1" Size="42" Weight="normal" Color="FFFFFFFF" Effect="border" EffectColor="FF000000">
+{subs}
+  </Font>
+</DCSubtitle>
+"""
+
+
+def generate_revisao_md(sequence_or_cuts: Any, titulo: str = "Timeline") -> str:
+    """Gera REVISAO.md listando somente legendas ainda não marcadas como `revisado`."""
+    clipes = selecionar_clipes_legenda(sequence_or_cuts, somente_legendas=True, incluir_cc=True)
+    grupos: Dict[str, List[str]] = {"ESCUTAR": [], "CONFIRMAR": [], "AJUSTE": []}
+    for clip in clipes:
+        leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+        rev = leg.get("revisao") if isinstance(leg.get("revisao"), dict) else {}
+        if rev.get("status") == "revisado":
+            continue
+        nota = str(rev.get("nota") or "").strip()
+        tag = str(rev.get("tag") or "").upper().strip()
+        if not nota and not tag:
+            continue
+        start_s, _ = _janela_clipe(clip)
+        texto = str(clip.get("text", "")).replace("\n", " ").strip()
+        linha = f"| {_format_mmss(start_s)} | {texto} | {nota or tag} |"
+        if tag == "ESCUTAR" or "ESCUTAR" in nota.upper():
+            grupos["ESCUTAR"].append(linha)
+        elif tag == "CONFIRMAR" or "CONFIRMAR" in nota.upper():
+            grupos["CONFIRMAR"].append(linha)
+        else:
+            grupos["AJUSTE"].append(linha)
+
+    header = "| Tempo | Legenda | Nota |\n|---|---|---|\n"
+    secoes = [
+        (nome, chave)
+        for nome, chave in (
+            ("Ouvir e confirmar o texto", "ESCUTAR"),
+            ("Confirmar sons, falantes e sincronia", "CONFIRMAR"),
+            ("Ajustes e avisos técnicos", "AJUSTE"),
+        )
+        if grupos[chave]
+    ]
+    if not secoes:
+        return f"# {titulo} — revisão das legendas\n\nNenhuma pendência: todas as legendas foram revisadas.\n"
+    corpo = "\n".join(
+        f"## {i}. {nome} ({len(grupos[chave])})\n\n{header}" + "\n".join(grupos[chave]) + "\n"
+        for i, (nome, chave) in enumerate(secoes, 1)
+    )
+    return f"# {titulo} — revisão das legendas\n\nTempos na timeline. Toda correção vale para todos os formatos exportados.\n\n{corpo}"
+
+
+def exportar_formato_legenda(
+    sequence: Dict[str, Any],
+    export_format: str,
+    *,
+    titulo: str = "timeline",
+    somente_legendas: bool = True,
+    incluir_cc: bool = False,
+    por_palavra: bool = False,
+    fps_destino: int = 24,
+    idioma: str = "pt-BR",
+) -> Tuple[str, str, str]:
+    """Despachante único. Devolve `(conteudo, sufixo_arquivo, media_type)`."""
+    fmt = str(export_format or "").lower().strip()
+    fps_seq = float(sequence.get("fps") or 24.0)
+    w = int(sequence.get("width") or 1920)
+    h = int(sequence.get("height") or 1080)
+    cc_sfx = "_CC" if incluir_cc else ""
+
+    if fmt == "srt":
+        return (
+            generate_srt(sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            f"_{idioma}{cc_sfx}.srt",
+            "text/plain; charset=utf-8",
+        )
+    if fmt == "vtt":
+        return (
+            generate_vtt(
+                sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, por_palavra=por_palavra
+            ),
+            f"_{idioma}{cc_sfx}.vtt",
+            "text/vtt; charset=utf-8",
+        )
+    if fmt == "ass":
+        return (
+            generate_ass(sequence, fps_seq, w, h, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            f"_{idioma}{cc_sfx}.ass",
+            "text/plain; charset=utf-8",
+        )
+    if fmt == "srv3":
+        return (
+            generate_srv3(sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            f"_{idioma}{cc_sfx}.srv3",
+            "application/xml; charset=utf-8",
+        )
+    if fmt == "dcp_srt":
+        return (
+            generate_dcp_srt(
+                sequence, fps_seq, fps_destino=fps_destino, somente_legendas=somente_legendas, incluir_cc=incluir_cc
+            ),
+            f"_{idioma}{cc_sfx}_DCP{int(fps_destino)}.srt",
+            "text/plain; charset=utf-8",
+        )
+    if fmt == "smpte_xml":
+        return (
+            generate_smpte_xml(
+                sequence,
+                titulo=titulo,
+                idioma=idioma,
+                fps_origem=fps_seq,
+                fps_destino=fps_destino,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+            ),
+            f"_{idioma}{cc_sfx}_SMPTE.xml",
+            "application/xml; charset=utf-8",
+        )
+    if fmt == "interop_xml":
+        return (
+            generate_interop_xml(
+                sequence,
+                titulo=titulo,
+                idioma=idioma,
+                fps_origem=fps_seq,
+                fps_destino=fps_destino,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+            ),
+            f"_{idioma}{cc_sfx}_Interop.xml",
+            "application/xml; charset=utf-8",
+        )
+    if fmt == "revisao_md":
+        return (
+            generate_revisao_md(sequence, titulo=titulo),
+            "_REVISAO.md",
+            "text/markdown; charset=utf-8",
+        )
+    raise ValueError(f"Formato de legenda inválido: {export_format}")

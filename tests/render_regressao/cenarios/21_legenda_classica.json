@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "id": "21_legenda_classica",
+  "descricao": "Legenda clássica sem fade: base alinhada (1 e 2 linhas) e desvio automático para o topo durante GC (640x360, requires browser)",
+  "marcadores": ["needs_browser", "paridade"],
+  "fps": 24,
+  "resolucao": [640, 360],
+  "fontes": {"1": "barras_a.mp4"},
+  "sequencia": {
+    "version": 2,
+    "fps": 24,
+    "width": 640,
+    "height": 360,
+    "tracks": [
+      {"id": "T2", "name": "Legendas", "kind": "text", "order": 0},
+      {"id": "T1", "name": "GCs", "kind": "text", "order": 1},
+      {"id": "V1", "kind": "video", "order": 2}
+    ],
+    "clips": [
+      {"id": "v1", "type": "video", "track": "V1", "timeline_start": 0.0, "in": 0.0, "out": 3.0, "video_id": 1},
+      {
+        "id": "gc1",
+        "type": "text",
+        "textCategory": "lower_third",
+        "track": "T1",
+        "timeline_start": 2.0,
+        "in": 0.0,
+        "out": 1.0,
+        "text": "Thiago Moisés",
+        "subtext": "Diretor",
+        "fontFamily": "Inter",
+        "fontSize": 22,
+        "color": "#ffffff",
+        "backgroundColor": "rgba(0,0,0,0.65)",
+        "posX": -22,
+        "posY": 32
+      },
+      {
+        "id": "leg1",
+        "type": "text",
+        "textCategory": "subtitle",
+        "track": "T2",
+        "timeline_start": 0.0,
+        "in": 0.0,
+        "out": 1.0,
+        "text": "Uma linha alinhada na base.",
+        "fontFamily": "Inter",
+        "fontSize": 20,
+        "fontWeight": "600",
+        "color": "#ffffff",
+        "strokeWidth": 2,
+        "strokeColor": "#000000",
+        "posX": 0,
+        "posY": 42,
+        "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "ancora": "baixo", "posicao": "centro"}
+      },
+      {
+        "id": "leg2",
+        "type": "text",
+        "textCategory": "subtitle",
+        "track": "T2",
+        "timeline_start": 1.0,
+        "in": 0.0,
+        "out": 1.0,
+        "text": "Duas linhas com a mesma base\nsem pular na tela.",
+        "fontFamily": "Inter",
+        "fontSize": 20,
+        "fontWeight": "600",
+        "color": "#ffffff",
+        "strokeWidth": 2,
+        "strokeColor": "#000000",
+        "posX": 0,
+        "posY": 42,
+        "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "ancora": "baixo", "posicao": "centro"}
+      },
+      {
+        "id": "leg3",
+        "type": "text",
+        "textCategory": "subtitle",
+        "track": "T2",
+        "timeline_start": 2.0,
+        "in": 0.0,
+        "out": 1.0,
+        "text": "Durante o GC a legenda sobe ao topo.",
+        "fontFamily": "Inter",
+        "fontSize": 20,
+        "fontWeight": "600",
+        "color": "#ffffff",
+        "strokeWidth": 2,
+        "strokeColor": "#000000",
+        "posX": 0,
+        "posY": 42,
+        "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "ancora": "topo", "posicao": "topo"}
+      }
+    ]
+  },
+  "pedido": {"kind": "master", "faixa": null, "overrides": {"mute_audio": true}},
+  "quadros_chave": [12, 36, 60],
+  "limiares": {
+    "estrito": {"psnr_min": 50.0, "max_abs": 2, "ssim_min": 0.995},
+    "deriva": {"psnr_min": 42.0, "max_abs": 6, "ssim_min": 0.985}
+  }
+}
