@@ -61,7 +61,7 @@ O **CapIAu-Talho** é uma ilha de **pré-edição, decupagem e logging** para do
 | Futuro | [17. Roadmap e Guia de Contribuição](17.-Roadmap-e-Guia-de-Contribuicao) | O que está pronto, o que vem e como contribuir. |
 | Glossário | [18. Glossário Visual e Terminologia](18.-Glossario-Visual-e-Terminologia) | Termos de edição, IA, rostos, áudio e intercâmbio. |
 | Comece aqui | [19. Primeiros 15 Minutos e Receitas](19.-Primeiros-15-Minutos-e-Receitas) | Do primeiro clipe ao arquivo exportado, mais receitas prontas. |
-| Triagem | [20. Triagem Automática e Sistema 1](20.-Triagem-Automatica-e-Sistema-1) | Como as mídias recebem um papel no projeto; em calibração. |
+| Triagem | [20. Triagem Automática e Sistema 1](20.-Triagem-Automatica-e-Sistema-1) | Como as mídias recebem um papel no projeto. Experimental, em calibração. |
 | Índice | [21. Índice de Sequência](21.-Indice-de-Sequencia) | Tabela da timeline com alertas, filtros, lote, To-Do e CSV. |
 | Agentes | [22. Agente de IA, MCP e WebMCP](22.-Agente-IA-MCP-e-WebMCP) | Chat do editor e como ligar Claude Code, Cursor ou Gemini CLI ao Talho. |
 
@@ -71,7 +71,7 @@ O **CapIAu-Talho** é uma ilha de **pré-edição, decupagem e logging** para do
 
 ![Fluxo rápido do CapIAu-Talho](images/quickstart-workflow.svg)
 
-1. **Ingestão:** coloque vídeos, áudios ou fotos na pasta `watch/` ou aponte uma pasta na interface.
+1. **Ingestão:** coloque vídeos, áudios ou fotos na pasta `watch/` (eles são copiados para o acervo e saem da pasta) ou vincule uma pasta ou HD externo no lugar, sem copiar.
 2. **Indexação:** no menu **Importar**, clique em **Escanear a pasta watch/**. O Talho lê os metadados, gera proxies leves e indexa as imagens.
 3. **Transcrição:** selecione uma entrevista e clique em **Transcrever Áudio (ASR)**. As falas aparecem separadas por pessoa, palavra a palavra.
 4. **Montagem:** selecione trechos do texto e use **Inserir na Timeline**, ou marque `I` e `O` no Source e use os botões de inserir e sobrescrever.

@@ -52,7 +52,7 @@ CPU, sem GPU. É gratuito, sem conta e sem assinatura, e o código é aberto (GP
 | É | Não é |
 |---|---|
 | Ferramenta de **triagem, decupagem e rough cut** com IA sobre acervos grandes | Um NLE de **finalização**: o acabamento é feito no Kdenlive, Premiere, Resolve ou Final Cut |
-| Catalogação **in-place**: os originais ficam no seu disco e nunca são copiados | Um serviço na nuvem: roda na sua máquina, sem conta nem assinatura própria |
+| Catalogação **in-place**: pastas e HDs vinculados ficam no lugar, sem cópia (a pasta `watch/` copia para o acervo) | Um serviço na nuvem: roda na sua máquina, sem conta nem assinatura própria |
 | Exporta `.otio`, `.xml` (FCP 7) e `.edl` com precisão de frames, e renderiza MP4 | Um sistema multiusuário: foi feito para **um usuário, na própria máquina** (veja [Segurança](#seguranca)) |
 
 **O que sai da sua máquina.** Os vídeos originais não são enviados. Dependendo do que você ativar,
