@@ -44,11 +44,11 @@ As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **wo
 | `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** (Task 25 Abas & base Clones) | `D3` | `H2` (`timelineState.js`) + `renderCache.js` *(coordenar `H1` pós `2B.1`)* | `git worktree add ../.worktrees/wt-2d-abas -b feat/2d-multi-timelines origin/main` |
 | `wt-4b-legendas` / `feat/4b-legendas` | **4B** (Legendas `Frente C`) | `D2/D3` | `H6` (isolado em `subtitles_export.py`) | `git worktree add ../.worktrees/wt-4b-legendas -b feat/4b-legendas origin/main` |
 | `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** (Parakeet + `fa-models`) | `D3` | Sem hotspot (`sherpa_worker.py`, `dialogue_*`) | `git worktree add ../.worktrees/wt-4c-parakeet -b feat/4c-parakeet origin/main` |
-| `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** (Fechamento `G2a–G2c` + `CR2` + `4A-idx`) | `D3/D4` | `src/color/`, `capacidades.py`, `cor.py`, `image_processing.py` | `git worktree add ../.worktrees/wt-4a-cor-g2 -b feat/4a-cor-g2 origin/main` |
+| `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**
-> - **`2B` concluído e integrado na `main` (`4d0f65e`):** `audioCadeia.js` (`H1`) e demais hotspots de `2B` estão **livres** para **`2D`**, **`4B`**, **`4C`** e **`4A G2`**.
-> - **`4A-idx`** (gancho do Índice em `sequenceIndex.js`, `H5`) só deve ser ligado após ou em coordenação com `2D` se não colidir com `H5` (ou em sub-etapa na `main`).
+> - **`2B` e `4A` concluídos e integrados na `main` (`4d0f65e` e `56115a8`):** `audioCadeia.js` (`H1`), `sequenceIndex.js`/`panels.js` (`H5`) e `comando.py` (`H6`) estão **livres** para **`4B`** e **`4C`**.
+> - **`2D` também integrado na `main` (`8afde06`):** `H2` e `renderCache.js` estão livres rumo ao **Trem 3 (`3B`)**.
 > - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini 4) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---
