@@ -245,6 +245,13 @@ class EditDialoguePayload(BaseModel):
     end_time: float
     new_text: str
     speaker_id: str
+    usar_neural: bool = False
+
+
+class RealignTranscriptPayload(BaseModel):
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    usar_neural: bool = False
 
 
 class AddThemeSegmentPayload(BaseModel):

@@ -652,7 +652,9 @@ class PipelineService:
             entidades = resultado.entidades
 
             with get_db() as conn:
-                NarrativeRepository.save_transcript_words(conn, video_id, words)
+                NarrativeRepository.save_transcript_words(
+                    conn, video_id, words, raw_segments=resultado.segmentos_diarizacao
+                )
                 conn.execute("DELETE FROM transcript_entity WHERE video_id = ?", (video_id,))
                 if entidades:
                     conn.executemany(

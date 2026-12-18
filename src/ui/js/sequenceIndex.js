@@ -159,6 +159,41 @@ export function detectColorStatus(video) {
     return null;
 }
 
+/**
+ * Fala sobreposta (Estágio 4C, gancho 4C-idx): cruza a janela de fonte do clipe
+ * com ``video.overlapping_speech`` (proveniente de ``dialogue_utterance.is_overlapping = 1``).
+ */
+export function detectOverlappingSpeech(cut, video, fps = 24) {
+    if (!cut || !video || !Array.isArray(video.overlapping_speech) || !video.overlapping_speech.length) {
+        return null;
+    }
+    const safeFps = Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 24;
+    const srcInS = cut.inFrame !== undefined && cut.inFrame !== null
+        ? Number(cut.inFrame) / safeFps
+        : Number(cut.in || 0);
+    const srcOutS = cut.outFrame !== undefined && cut.outFrame !== null
+        ? Number(cut.outFrame) / safeFps
+        : Number(cut.out || 0);
+    if (!Number.isFinite(srcInS) || !Number.isFinite(srcOutS) || srcOutS <= srcInS) {
+        return null;
+    }
+    const hits = video.overlapping_speech.filter(seg => {
+        if (!seg) return false;
+        const s0 = Number(seg.start_s);
+        const s1 = Number(seg.end_s);
+        if (!Number.isFinite(s0) || !Number.isFinite(s1) || s1 <= s0) return false;
+        return Math.min(srcOutS, s1) - Math.max(srcInS, s0) >= 0.05;
+    });
+    if (!hits.length) return null;
+    return {
+        kind: "overlap",
+        text: "FALA SOBREPOSTA",
+        tone: "amber",
+        count: hits.length,
+        tooltip: `${hits.length} ${hits.length === 1 ? "trecho com vozes sobrepostas" : "trechos com vozes sobrepostas"} dentro deste corte.`
+    };
+}
+
 function cutSignatureForThroughEdit(cut) {
     const keys = Object.keys(cut || {})
         .filter(k => !THROUGH_EDIT_IGNORED_KEYS.has(k) && !k.startsWith("_"))
@@ -562,7 +597,11 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         const technicalMismatch = Boolean(mismatch.fps || mismatch.resolution);
         const colorStatus = mediaKind === "video" && !offline ? detectColorStatus(video) : null;
         const colorAlert = Boolean(colorStatus && colorStatus.tone === "amber");
-        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert;
+        const overlapStatus = (mediaKind === "video" || mediaKind === "audio") && !offline
+            ? detectOverlappingSpeech(cut, video, fps)
+            : null;
+        const overlappingSpeech = Boolean(overlapStatus);
+        const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert || overlappingSpeech;
 
         const badges = [];
         if (offline) badges.push({ kind: "offline", text: "OFFLINE", tone: "rose" });
@@ -570,6 +609,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         if (mismatch.fps) badges.push({ kind: "mismatch", text: `FPS ${formatFps(mismatch.videoFps)}`, tone: "amber" });
         if (mismatch.resolution) badges.push({ kind: "mismatch", text: `RES ${mismatch.videoWidth}×${mismatch.videoHeight}`, tone: "amber" });
         if (colorStatus) badges.push({ kind: colorStatus.kind, text: colorStatus.text, tone: colorStatus.tone });
+        if (overlapStatus) badges.push({ kind: overlapStatus.kind, text: overlapStatus.text, tone: overlapStatus.tone, tooltip: overlapStatus.tooltip });
         if (flashFrame) badges.push({ kind: "flash", text: `FLASH ${durationFrames}f`, tone: "amber" });
         if (mutedTrack) badges.push({ kind: "muted", text: trackObj?.hidden ? "OCULTA" : "MUTADO", tone: "amber" });
         if (disabledClip) badges.push({ kind: "disabled", text: "DESAT.", tone: "amber" });
@@ -586,6 +626,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         if (outOfSync) noteParts.push(`Dessincronia A/V (${syncText}f)`);
         if (mismatch.fps) noteParts.push(`Mídia a ${formatFps(mismatch.videoFps)} fps numa sequência a ${formatFps(fps)} fps`);
         if (mismatch.resolution) noteParts.push(`Proporção ${mismatch.videoWidth}×${mismatch.videoHeight} difere da sequência`);
+        if (overlapStatus) noteParts.push(overlapStatus.tooltip);
 
         const cutIdStr = String(cut.id);
         cutById.set(cutIdStr, cut);
@@ -634,6 +675,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
                 fpsMismatch: Boolean(mismatch.fps),
                 resolutionMismatch: Boolean(mismatch.resolution),
                 colorAlert,
+                overlappingSpeech,
                 throughEdit: false,
                 duplicate: false,
                 hasAlert

@@ -1,16 +1,67 @@
 """Repositório de acesso a dados para Transcrições, Temas e Relações Narrativas (Grafo)."""
 import sqlite3
-from typing import List, Dict, Any, Optional
+from pathlib import Path
+from typing import List, Dict, Any, Optional, Sequence, Tuple
+
+
+def detectar_sobreposicoes(
+    segmentos_diarizacao: Optional[Sequence[Dict[str, Any]]],
+    min_sobreposicao_s: float = 0.15,
+) -> List[Tuple[float, float]]:
+    """Encontra intervalos onde >= 2 falantes distintos falam ao mesmo tempo."""
+    if not segmentos_diarizacao:
+        return []
+    segs: List[Tuple[float, float, str]] = []
+    for s in segmentos_diarizacao:
+        ini = float(s.get("inicio", s.get("start_s", 0.0)))
+        fim = float(s.get("fim", s.get("end_s", 0.0)))
+        fal = str(s.get("falante", s.get("speaker_id", "")))
+        if fim > ini:
+            segs.append((ini, fim, fal))
+    if len(segs) < 2:
+        return []
+
+    brutos: List[Tuple[float, float]] = []
+    segs.sort(key=lambda x: x[0])
+    for i in range(len(segs)):
+        ini_a, fim_a, fal_a = segs[i]
+        for j in range(i + 1, len(segs)):
+            ini_b, fim_b, fal_b = segs[j]
+            if ini_b >= fim_a:
+                break
+            if fal_a == fal_b:
+                continue
+            ov_ini = max(ini_a, ini_b)
+            ov_fim = min(fim_a, fim_b)
+            if ov_fim - ov_ini >= min_sobreposicao_s:
+                brutos.append((ov_ini, ov_fim))
+
+    if not brutos:
+        return []
+    brutos.sort()
+    mesclados: List[Tuple[float, float]] = [brutos[0]]
+    for ini, fim in brutos[1:]:
+        u_ini, u_fim = mesclados[-1]
+        if ini <= u_fim + 0.05:
+            mesclados[-1] = (u_ini, max(u_fim, fim))
+        else:
+            mesclados.append((ini, fim))
+    return mesclados
 
 class NarrativeRepository:
     @staticmethod
-    def save_transcript_words(conn: sqlite3.Connection, video_id: int, words: List[Dict[str, Any]]) -> None:
-        """Salva a lista palavra-a-palavra da transcrição de forma atômica no SQLite."""
+    def save_transcript_words(
+        conn: sqlite3.Connection,
+        video_id: int,
+        words: List[Dict[str, Any]],
+        raw_segments: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
+        """Salva palavras em ``transcript`` (fonte única) e sincroniza ``dialogue_utterance``."""
         cursor = conn.cursor()
-        
+
         # Deleta transcrições legadas do vídeo
         cursor.execute("DELETE FROM transcript WHERE video_id = ?", (video_id,))
-        
+
         query = """
             INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id, confidence, search_text)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -28,6 +79,138 @@ class NarrativeRepository:
             for w in words
         ]
         cursor.executemany(query, data)
+        NarrativeRepository.sync_dialogue_utterances(conn, video_id, words=words, raw_segments=raw_segments)
+
+    @staticmethod
+    def sync_dialogue_utterances(
+        conn: sqlite3.Connection,
+        video_id: int,
+        words: Optional[Sequence[Dict[str, Any]]] = None,
+        raw_segments: Optional[Sequence[Dict[str, Any]]] = None,
+    ) -> int:
+        """Popula ``dialogue_utterance`` a partir de ``transcript`` sem duplicar ``dialogue_word``.
+
+        Marca ``is_overlapping = 1`` quando ``raw_segments`` tiver falantes simultâneos
+        ou quando palavras de falantes diferentes se sobrepuserem no tempo. Quando
+        ``raw_segments`` não é passado (ex.: edição manual), preserva sobreposições
+        já gravadas na tabela para aquele vídeo.
+        """
+        cursor = conn.cursor()
+        if raw_segments is not None:
+            overlaps = detectar_sobreposicoes(raw_segments)
+        else:
+            cursor.execute(
+                "SELECT start_s, end_s FROM dialogue_utterance WHERE video_id = ? AND is_overlapping = 1",
+                (video_id,),
+            )
+            overlaps = [(float(r["start_s"]), float(r["end_s"])) for r in cursor.fetchall()]
+
+        if words is None:
+            cursor.execute(
+                "SELECT word, start_time, end_time, speaker_id, confidence "
+                "FROM transcript WHERE video_id = ? ORDER BY start_time",
+                (video_id,),
+            )
+            rows = [dict(r) for r in cursor.fetchall()]
+        else:
+            rows = sorted((dict(w) for w in words), key=lambda x: float(x["start_time"]))
+
+        # Também detecta sobreposição direta entre palavras consecutivas de falantes diferentes.
+        for idx in range(1, len(rows)):
+            prev_w = rows[idx - 1]
+            curr_w = rows[idx]
+            if prev_w.get("speaker_id") != curr_w.get("speaker_id"):
+                ov = min(float(prev_w["end_time"]), float(curr_w["end_time"])) - max(
+                    float(prev_w["start_time"]), float(curr_w["start_time"])
+                )
+                if ov >= 0.10:
+                    overlaps.append((
+                        max(float(prev_w["start_time"]), float(curr_w["start_time"])),
+                        min(float(prev_w["end_time"]), float(curr_w["end_time"])),
+                    ))
+
+        cursor.execute("DELETE FROM dialogue_utterance WHERE video_id = ?", (video_id,))
+        if not rows:
+            return 0
+
+        turnos: List[Dict[str, Any]] = []
+        atual: Optional[Dict[str, Any]] = None
+        for r in rows:
+            spk = str(r.get("speaker_id") or "Desconhecido")
+            w = str(r.get("word") or "")
+            ini = float(r["start_time"])
+            fim = max(ini, float(r["end_time"]))
+            conf = float(r.get("confidence", 1.0))
+
+            quebra_pausa = atual is not None and (ini - float(atual["end_s"]) > 2.0)
+            if atual is None or atual["speaker_id"] != spk or quebra_pausa:
+                if atual is not None:
+                    turnos.append(atual)
+                atual = {
+                    "speaker_id": spk,
+                    "start_s": ini,
+                    "end_s": fim,
+                    "text": w,
+                    "confs": [conf],
+                }
+            else:
+                atual["end_s"] = max(float(atual["end_s"]), fim)
+                atual["text"] += w if w in [".", ",", "!", "?", ";", ":"] else (" " + w)
+                atual["confs"].append(conf)
+        if atual is not None:
+            turnos.append(atual)
+
+        inserts = []
+        for t in turnos:
+            t_ini, t_fim = float(t["start_s"]), float(t["end_s"])
+            tem_overlap = any(
+                min(t_fim, ov_fim) - max(t_ini, ov_ini) >= 0.05
+                for ov_ini, ov_fim in overlaps
+            )
+            media_conf = sum(t["confs"]) / float(len(t["confs"])) if t["confs"] else 1.0
+            inserts.append((
+                video_id,
+                t["speaker_id"],
+                round(t_ini, 3),
+                round(t_fim, 3),
+                t["text"].strip(),
+                round(media_conf, 4),
+                0,
+                1 if tem_overlap else 0,
+            ))
+
+        cursor.executemany(
+            "INSERT INTO dialogue_utterance "
+            "(video_id, speaker_id, start_s, end_s, text, confidence, audio_channel, is_overlapping) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            inserts,
+        )
+        return len(inserts)
+
+    @staticmethod
+    def get_overlapping_utterances_by_project(
+        conn: sqlite3.Connection,
+        project_id: int,
+    ) -> Dict[int, List[Dict[str, Any]]]:
+        """Retorna intervalos de fala sobreposta (``is_overlapping = 1``) por ``video_id``."""
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT du.video_id, du.start_s, du.end_s, du.speaker_id "
+            "FROM dialogue_utterance du "
+            "JOIN video v ON v.id = du.video_id "
+            "WHERE v.project_id = ? AND du.is_overlapping = 1 "
+            "ORDER BY du.video_id, du.start_s",
+            (project_id,),
+        )
+        mapa: Dict[int, List[Dict[str, Any]]] = {}
+        for r in cursor.fetchall():
+            vid = int(r["video_id"])
+            mapa.setdefault(vid, []).append({
+                "start_s": float(r["start_s"]),
+                "end_s": float(r["end_s"]),
+                "speaker_id": r["speaker_id"],
+            })
+        return mapa
 
     @staticmethod
     def get_transcript_words(conn: sqlite3.Connection, video_id: int) -> List[Dict[str, Any]]:
@@ -115,6 +298,7 @@ class NarrativeRepository:
             SET speaker_id = ? 
             WHERE video_id = ? AND start_time >= ? AND speaker_id = ?
         """, (new_speaker_id, video_id, actual_start_time, current_speaker))
+        NarrativeRepository.sync_dialogue_utterances(conn, video_id)
         
         return actual_start_time
 
@@ -197,33 +381,63 @@ class NarrativeRepository:
                 SET speaker_id = ? 
                 WHERE video_id = ? AND speaker_id = ? AND start_time >= ? AND end_time <= ?
             """, (new_speaker_id, video_id, old_speaker_id, start_time - 0.05, end_time + 0.05))
+        NarrativeRepository.sync_dialogue_utterances(conn, video_id)
 
     @staticmethod
-    def edit_dialogue_segment(conn: sqlite3.Connection, video_id: int, start_time: float, end_time: float, new_text: str, speaker_id: str) -> None:
-        """Apaga as palavras antigas no intervalo e insere as novas, distribuindo timestamps linearmente."""
+    def edit_dialogue_segment(
+        conn: sqlite3.Connection,
+        video_id: int,
+        start_time: float,
+        end_time: float,
+        new_text: str,
+        speaker_id: str,
+        audio_path: Optional[Path] = None,
+        usar_neural: bool = False,
+    ) -> str:
+        """Atualiza o trecho via alinhamento forçado (LCS + energia/CTC) e ressincroniza turnos."""
+        from src.transcription.alinhamento import realinhar_trecho
+
         cursor = conn.cursor()
+        cursor.execute("""
+            SELECT word, start_time, end_time, speaker_id, confidence
+            FROM transcript
+            WHERE video_id = ? AND start_time >= ? AND end_time <= ?
+            ORDER BY start_time
+        """, (video_id, start_time - 0.05, end_time + 0.05))
+        antigas = [dict(r) for r in cursor.fetchall()]
+
         cursor.execute("""
             DELETE FROM transcript
             WHERE video_id = ? AND start_time >= ? AND end_time <= ?
         """, (video_id, start_time - 0.05, end_time + 0.05))
-        
-        words = [w.strip() for w in new_text.split() if w.strip()]
-        if not words:
-            return
-            
-        duration = end_time - start_time
-        if duration <= 0:
-            duration = 1.0
-            
-        word_duration = duration / len(words)
-        
-        for idx, w in enumerate(words):
-            w_start = start_time + (idx * word_duration)
-            w_end = w_start + word_duration
-            cursor.execute("""
-                INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id, confidence)
-                VALUES (?, ?, ?, ?, ?, 1.0)
-            """, (video_id, w, round(w_start, 3), round(w_end, 3), speaker_id))
+
+        alinhadas, modo = realinhar_trecho(
+            audio_path=audio_path,
+            palavras_antigas=antigas,
+            novo_texto=new_text,
+            start_time=start_time,
+            end_time=end_time,
+            speaker_id=speaker_id,
+            usar_neural=usar_neural,
+        )
+        if alinhadas:
+            cursor.executemany("""
+                INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id, confidence, search_text)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, [
+                (
+                    video_id,
+                    p["word"],
+                    p["start_time"],
+                    p["end_time"],
+                    p["speaker_id"],
+                    p.get("confidence", 1.0),
+                    p["word"].lower().strip(),
+                )
+                for p in alinhadas
+            ])
+        NarrativeRepository.sync_dialogue_utterances(conn, video_id)
+        return modo
 
     @staticmethod
     def add_theme_segment_manual(conn: sqlite3.Connection, theme_id: int, project_id: int, video_id: int, start_time: float, end_time: float, speaker_id: str, text_excerpt: str) -> int:

@@ -15,6 +15,7 @@ const ESTADO = {
 const ROTULO_CONFIG = {
     "transcription.engine": "Motor de transcrição",
     "diarization.engine": "Motor de diarização",
+    "asr.forced_aligner": "Alinhamento forçado",
     "object.detector_engine": "Detector de objetos",
     "triage.system1_enabled": "Triagem local",
 };
@@ -158,6 +159,12 @@ export const ModelosLocais = {
         ];
         if (m.idiomas) linhas.push(`Só nestes idiomas: ${m.idiomas.join(", ")}`);
         if (m.obs) linhas.push(m.obs);
+        if (m.licenca || m.creditos) {
+            const partesCred = [];
+            if (m.licenca) partesCred.push(`Licença: ${m.licenca}`);
+            if (m.creditos) partesCred.push(m.creditos);
+            linhas.push(partesCred.join(" · "));
+        }
         if (!m.pacotes_ok) linhas.push(`Falta instalar: ${m.pacotes_faltando.join(", ")} ` +
             (m.ambiente === "nemo" ? "(ver requirements-nemo.txt)" : "(ver requirements.txt)"));
         if (m.download && m.download.status === "falhou" && m.download.erro) linhas.push(`Erro: ${m.download.erro}`);
@@ -167,6 +174,16 @@ export const ModelosLocais = {
             p.textContent = t;
             grupo.appendChild(p);
         });
+
+        if (m.repo && m.licenca) {
+            const linkRepo = document.createElement("a");
+            linkRepo.className = "setting-help";
+            linkRepo.href = `https://huggingface.co/${m.repo}`;
+            linkRepo.target = "_blank";
+            linkRepo.rel = "noopener";
+            linkRepo.textContent = `Página do modelo (${m.repo})`;
+            grupo.appendChild(linkRepo);
+        }
 
         if (m.termos_url) {
             const termos = document.createElement("a");

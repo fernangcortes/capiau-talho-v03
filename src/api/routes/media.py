@@ -38,6 +38,7 @@ from src.api.schemas import (
     MediaMovePayload, BatchMediaMovePayload, MediaMetadataUpdatePayload, RelinkPayload
 )
 from src.db.repositories.media import MediaRepository
+from src.db.repositories.narrative import NarrativeRepository
 from src.core.tasks import (TASK_MANAGER, read_worker_progress, WORKER_LOGS_DIR,
                             worker_is_running, write_worker_pid)
 from src.services.ingest import IngestService, SUPPORTED_VIDEO, SUPPORTED_AUDIO, SUPPORTED_PHOTO
@@ -101,6 +102,7 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
     # dezenas de milhares de frames de timeline, entao varrer tudo sai mais caro
     # que os poucos stat() direcionados de que precisamos.
     proxy_names = _scan_dir_names(CONFIG.PROXIES_DIR)
+    overlaps_by_vid = NarrativeRepository.get_overlapping_utterances_by_project(conn, project_id)
 
     for v in videos:
         # Injeta a versão da miniatura (mtime do arquivo no disco) para invalidação de cache no navegador
@@ -135,6 +137,10 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
         # midias que tem (ou tiveram) transformacao -- o Indice acende o selo.
         if v.get('input_transform') or v.get('proxy_transform_hash') or _transformacao.transfer_hdr(v):
             v['cor_estado_proxy'] = _transformacao.estado_proxy(v)['estado']
+
+        # Estágio 4C (4C-idx): intervalos de fala sobreposta (dialogue_utterance.is_overlapping = 1).
+        if overlaps_by_vid.get(v['id']):
+            v['overlapping_speech'] = overlaps_by_vid[v['id']]
 
         # Dados do Modo Galeria Clean
         raw_crucial = v.get('crucial_moments')

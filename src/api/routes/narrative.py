@@ -34,6 +34,7 @@ from src.api.schemas import (
     SearchCategorizePayload,
     RenameSpeakerPayload,
     EditDialoguePayload,
+    RealignTranscriptPayload,
     AddThemeSegmentPayload,
     RenderPedidoPayload,
     pedido_render_do_payload
@@ -810,31 +811,92 @@ def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.C
 
 @router.post("/api/video/{video_id}/edit-dialogue")
 def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
-    """Atualiza o diálogo em um trecho específico e re-indexa no Qdrant."""
+    """Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant."""
     try:
-        NarrativeRepository.edit_dialogue_segment(
+        video = MediaRepository.get_video(conn, video_id)
+        audio_path = Path(video["filepath"]) if video and video.get("filepath") else None
+        modo = NarrativeRepository.edit_dialogue_segment(
             conn,
             video_id=video_id,
             start_time=payload.start_time,
             end_time=payload.end_time,
             new_text=payload.new_text,
-            speaker_id=payload.speaker_id
+            speaker_id=payload.speaker_id,
+            audio_path=audio_path,
+            usar_neural=payload.usar_neural,
         )
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
         dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
         if dialogues:
-            video = MediaRepository.get_video(conn, video_id)
             proj_id = video['project_id'] if video else 1
             v_type = video['video_type'] if video else 'interview'
             
             search_engine = SemanticSearch.get_instance()
             search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
             
-        return {"status": "success", "message": "Diálogo editado com sucesso."}
+        return {"status": "success", "message": "Diálogo editado com sucesso.", "alignment_mode": modo}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/api/video/{video_id}/transcript/realign", dependencies=[Depends(require_local_auth)])
+def realign_transcript(
+    video_id: int,
+    payload: RealignTranscriptPayload,
+    conn: sqlite3.Connection = Depends(get_db_conn),
+):
+    """Realinha timestamps das palavras de um trecho ou do vídeo inteiro usando alinhamento forçado."""
+    video = MediaRepository.get_video(conn, video_id)
+    if not video:
+        raise HTTPException(status_code=404, detail=f"Vídeo {video_id} não encontrado")
+    words = NarrativeRepository.get_transcript_words(conn, video_id)
+    if not words:
+        return {"status": "success", "mode": "vazio", "updated_words": 0}
+
+    ini = payload.start_time if payload.start_time is not None else float(words[0]["start_time"])
+    fim = payload.end_time if payload.end_time is not None else float(words[-1]["end_time"])
+    trecho = [w for w in words if float(w["start_time"]) >= ini - 0.05 and float(w["end_time"]) <= fim + 0.05]
+    if not trecho:
+        return {"status": "success", "mode": "sem_palavras_no_trecho", "updated_words": 0}
+
+    audio_path = Path(video["filepath"]) if video.get("filepath") else None
+    from src.transcription.alinhamento import _carregar_trecho_16k, alinhar_ctc_ptbr, refinar_bordas_por_energia
+    from src.services.modelos_locais import CATALOGO, baixado
+
+    texto_trecho = " ".join(str(w["word"]) for w in trecho)
+    speaker_padrao = str(trecho[0].get("speaker_id") or "Desconhecido")
+    modo = "inalterado"
+    atualizadas = [dict(w) for w in trecho]
+
+    if payload.usar_neural and audio_path and audio_path.is_file() and baixado(CATALOGO["wav2vec2_ctc_ptbr"]):
+        alinhadas_ctc = alinhar_ctc_ptbr(audio_path, texto_trecho, inicio_s=max(0.0, ini - 0.2), fim_s=fim + 0.2)
+        if len(alinhadas_ctc) == len(atualizadas):
+            for orig, novo in zip(atualizadas, alinhadas_ctc):
+                orig["start_time"] = novo["start_time"]
+                orig["end_time"] = novo["end_time"]
+                orig["confidence"] = novo["confidence"]
+            modo = "ctc_ptbr"
+    elif audio_path and audio_path.is_file():
+        offset_s = max(0.0, ini - 0.5)
+        amostras = _carregar_trecho_16k(audio_path, inicio_s=offset_s, fim_s=fim + 0.5)
+        atualizadas = refinar_bordas_por_energia(atualizadas, amostras, taxa=16000, janela_s=0.08, offset_audio_s=offset_s)
+        modo = "energia"
+
+    for w in atualizadas:
+        conn.execute(
+            "UPDATE transcript SET start_time = ?, end_time = ?, confidence = ? WHERE id = ?",
+            (w["start_time"], w["end_time"], w.get("confidence", 1.0), w["id"]),
+        )
+    NarrativeRepository.sync_dialogue_utterances(conn, video_id)
+    conn.commit()
+    return {
+        "status": "success",
+        "mode": modo,
+        "speaker_id": speaker_padrao,
+        "updated_words": len(atualizadas),
+    }
 
 @router.post("/api/theme/segment")
 def add_theme_segment(payload: AddThemeSegmentPayload, conn: sqlite3.Connection = Depends(get_db_conn)):

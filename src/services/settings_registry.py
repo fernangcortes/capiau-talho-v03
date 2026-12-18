@@ -157,9 +157,10 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     # -- Transcrição ----------------------------------------------------------
     {
         "key": "transcription.engine", "type": "enum", "default": "assemblyai_universal_35",
-        "enum": ["assemblyai_universal_35", "nvidia_canary", "whisper", "sensevoice", "deepgram_nova_3"],
+        "enum": ["assemblyai_universal_35", "nvidia_parakeet", "nvidia_canary", "whisper", "sensevoice", "deepgram_nova_3"],
         "enum_labels": {
             "assemblyai_universal_35": "AssemblyAI Universal-3.5 Pro (nuvem)",
+            "nvidia_parakeet": "NVIDIA Parakeet TDT 0.6B v3 (local, CPU; não separa falantes)",
             "nvidia_canary": "NVIDIA Canary 1B v2 (local, CPU, lento; sem separar falantes por conta própria)",
             "whisper": "Whisper local (CPU; tamanho em 'Modelo do Whisper'; não separa falantes)",
             "sensevoice": "SenseVoice Small (local; só inglês, chinês, japonês, coreano, cantonês)",

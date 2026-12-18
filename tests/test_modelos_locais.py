@@ -106,3 +106,49 @@ def test_canary_conta_como_baixado_pela_pasta_descompactada(monkeypatch, tmp_pat
     assert ML.baixado(canary) is False  # sem os pesos ainda
     (pasta / "model_weights.ckpt").write_bytes(b"x")
     assert ML.baixado(canary) is True  # o .nemo original pode não existir mais
+
+
+def test_parakeet_no_catalogo_revisao_hashes_e_creditos(cache_vazio, monkeypatch):
+    import hashlib
+
+    m = ML.CATALOGO["parakeet_tdt_v3_int8"]
+    assert m.revisao == ML.PARAKEET_REVISAO
+    assert len(m.hashes) == 4
+    assert m.licenca == "CC-BY-4.0"
+    assert "NVIDIA" in m.creditos
+
+    # Sem arquivos -> exigir diz 670 MB e Modelos locais
+    monkeypatch.setattr(ML.importlib.util, "find_spec", lambda nome: object())
+    with pytest.raises(ML.ModeloNaoBaixado) as e:
+        ML.exigir("parakeet_tdt_v3_int8")
+    assert "670 MB" in str(e.value) and "Modelos locais" in str(e.value)
+
+    # Arquivo truncado na revisão certa não conta como baixado
+    for arq in ML.PARAKEET_ARQUIVOS:
+        _por_no_cache(cache_vazio, m.repo, arq, revisao=m.revisao)
+    assert ML.baixado(m) is False
+
+    # Estado devolve licença, créditos e repo
+    st = ML.estado(m)
+    assert st["licenca"] == "CC-BY-4.0"
+    assert "CC-BY-4.0" in st["creditos"]
+    assert st["repo"] == m.repo
+
+    # verificar_arquivos aceita hash/tamanho exato e apaga se divergir
+    pasta = cache_vazio / "teste_verif"
+    pasta.mkdir()
+    conteudo = b"parakeet-ok"
+    (pasta / "a.bin").write_bytes(conteudo)
+    sha = hashlib.sha256(conteudo).hexdigest()
+    ML.verificar_arquivos(pasta, (("a.bin", len(conteudo), sha),))
+    assert (pasta / "a.bin").is_file()
+
+    (pasta / "a.bin").write_bytes(b"corrompido")
+    with pytest.raises(RuntimeError, match="Tamanho divergente"):
+        ML.verificar_arquivos(pasta, (("a.bin", len(conteudo), sha),))
+    assert not (pasta / "a.bin").exists()
+
+    (pasta / "a.bin").write_bytes(b"parakeet-XX")  # mesmo tamanho, hash diferente
+    with pytest.raises(RuntimeError, match="SHA-256 divergente"):
+        ML.verificar_arquivos(pasta, (("a.bin", len(conteudo), sha),))
+    assert not (pasta / "a.bin").exists()

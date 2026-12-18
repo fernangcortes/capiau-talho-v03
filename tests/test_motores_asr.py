@@ -384,3 +384,114 @@ def test_whisper_usa_o_tamanho_escolhido(monkeypatch, audio):
     monkeypatch.setattr(motores, "_carregar_whisper", lambda nome: pedidos.append(nome) or _WhisperFalso())
     r = motores.transcrever_whisper(audio, resolver_motores("whisper", "none"), OpcoesASR(whisper_modelo="small"))
     assert pedidos == ["small"] and r.modelo_usado == "faster-whisper small"
+
+
+# -- Parakeet TDT 0.6B v3 (sherpa-onnx) ------------------------------------------------------
+
+def test_parakeet_ligado_sem_diarizacao_propria_e_custo_zero():
+    from src.transcription.motores import MOTOR_PARAKEET, preco_hora_usd
+    plano = resolver_motores(MOTOR_PARAKEET, "mesmo_motor", idioma="pt")
+    assert plano.transcricao == MOTOR_PARAKEET
+    assert plano.diarizacao == SEM_DIARIZACAO
+    assert preco_hora_usd(plano, OpcoesASR(diarizar=True, detectar_entidades=True)) == 0.0
+
+    plano_br = resolver_motores(MOTOR_PARAKEET, "none", idioma="pt-BR")
+    assert plano_br.transcricao == MOTOR_PARAKEET
+
+
+def test_parakeet_idioma_fora_da_lista_cai_na_assemblyai():
+    from src.transcription.motores import MOTOR_PARAKEET
+    plano = resolver_motores(MOTOR_PARAKEET, "mesmo_motor", idioma="ja")
+    assert plano.transcricao == MOTOR_ASSEMBLYAI
+    assert any("25 idiomas europeus" in a for a in plano.avisos)
+
+
+def test_parakeet_converte_saida_do_worker_e_avisa_sem_confianca(monkeypatch, tmp_path, audio):
+    from src.services import modelos_locais as ML
+    from src.transcription import motores
+
+    monkeypatch.setattr(motores, "_exigir_modelo", lambda mid: None)
+    monkeypatch.setattr(ML, "pasta_do_modelo", lambda mid: tmp_path)
+    monkeypatch.setattr(motores, "_rodar_worker_sherpa", lambda tarefa, a, pasta, threads=None: {
+        "modelo": "nvidia/parakeet-tdt-0.6b-v3 (int8)",
+        "tem_confianca": True,
+        "palavras": [{"word": "Olá,", "start": 0.16, "end": 0.4, "confidence": 0.91}],
+        "avisos": [],
+    })
+    r = motores.transcrever_parakeet(audio, resolver_motores("nvidia_parakeet", "none"), OpcoesASR(idioma="pt"))
+    assert r.motor == "nvidia_parakeet"
+    assert r.palavras == [{"word": "Olá,", "start_time": 0.16, "end_time": 0.4,
+                           "speaker_id": "Desconhecido", "confidence": 0.91}]
+
+    monkeypatch.setattr(motores, "_rodar_worker_sherpa", lambda tarefa, a, pasta, threads=None: {
+        "modelo": "nvidia/parakeet-tdt-0.6b-v3 (int8)",
+        "tem_confianca": False,
+        "palavras": [{"word": "Oi", "start": 0.0, "end": 0.2, "confidence": 1.0}],
+        "avisos": ["O Parakeet não informou confiança por palavra; gravada como 1.0."],
+    })
+    r2 = motores.transcrever_parakeet(audio, resolver_motores("nvidia_parakeet", "none"),
+                                      OpcoesASR(idioma="pt", detectar_entidades=True))
+    assert any("confiança" in a for a in r2.avisos)
+    assert any("entidades" in a for a in r2.avisos)
+
+
+def test_parakeet_sem_modelo_ou_sem_pacote_levanta_erro_claro(monkeypatch, tmp_path, audio):
+    from src.services import modelos_locais as ML
+    from src.transcription import motores
+
+    monkeypatch.setattr(ML, "_cache_hf", lambda: tmp_path / "hub")
+    monkeypatch.setattr(ML.importlib.util, "find_spec", lambda nome: object())
+    with pytest.raises(ErroASR, match="670 MB"):
+        motores.transcrever_parakeet(audio, resolver_motores("nvidia_parakeet", "none"), OpcoesASR(idioma="pt"))
+
+    monkeypatch.setattr(ML.importlib.util, "find_spec", lambda nome: None)
+    with pytest.raises(ErroASR, match="falta instalar sherpa_onnx"):
+        motores.transcrever_parakeet(audio, resolver_motores("nvidia_parakeet", "none"), OpcoesASR(idioma="pt"))
+
+
+def test_parakeet_alucinacao_e_segmentos_diarizacao(monkeypatch, tmp_path, audio):
+    from src.services import modelos_locais as ML
+    from src.transcription import motores
+
+    monkeypatch.setattr(motores, "_exigir_modelo", lambda mid: None)
+    monkeypatch.setattr(ML, "pasta_do_modelo", lambda mid: tmp_path)
+    monkeypatch.setattr(motores, "_rodar_worker_sherpa", lambda tarefa, a, pasta, threads=None: {
+        "modelo": "parakeet",
+        "tem_confianca": True,
+        "palavras": [{"word": "Não", "start": float(i), "end": float(i) + 0.1, "confidence": 0.9} for i in range(8)],
+        "avisos": [],
+    })
+    segs = [{"inicio": 0.0, "fim": 5.0, "falante": 0}, {"inicio": 2.0, "fim": 4.0, "falante": 1}]
+    monkeypatch.setattr(motores, "diarizar_nemotron", lambda a: (segs, "nemotron"))
+    r = motores.transcrever(audio, resolver_motores("nvidia_parakeet", "nemotron_3_diarization"), OpcoesASR(), None)
+    assert any("alucinação" in a for a in r.avisos)
+    assert r.segmentos_diarizacao == segs
+
+
+def test_timeout_decode_parakeet():
+    from src.transcription.motores import calcular_timeout_decode
+    assert calcular_timeout_decode(60.0) == 1800
+    assert calcular_timeout_decode(2000.0) == 4000
+
+
+def test_parakeet_integracao_real_se_baixado():
+    from src.config import CONFIG
+    from src.services import modelos_locais as ML
+    from src.transcription import motores
+
+    m = ML.CATALOGO["parakeet_tdt_v3_int8"]
+    candidatos = [
+        Path(__file__).resolve().parents[1] / "data" / "cache" / "asr_comparacao" / "23.mp3",
+        CONFIG.CACHE_DIR / "asr_comparacao" / "23.mp3",
+        Path(__file__).resolve().parents[3] / "talho" / "data" / "cache" / "asr_comparacao" / "23.mp3",
+    ]
+    clipe = next((c for c in candidatos if c.is_file()), None)
+    if not ML.baixado(m) or clipe is None:
+        pytest.skip("Parakeet ou clipe 23.mp3 não disponível localmente")
+    r = motores.transcrever_parakeet(clipe, resolver_motores("nvidia_parakeet", "none"), OpcoesASR(idioma="pt"))
+    assert len(r.palavras) >= 10
+    for i, p in enumerate(r.palavras):
+        assert {"word", "start_time", "end_time", "speaker_id", "confidence"} <= set(p)
+        assert p["end_time"] >= p["start_time"]
+        if i > 0:
+            assert p["start_time"] >= r.palavras[i - 1]["start_time"]
