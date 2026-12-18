@@ -37,6 +37,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
 | **Medidor estéreo, volume por pontos e Auto-Ducking** | O player ganhou medidor VU com pico e LED de clip; o volume pode variar por keyframes; a música abaixa sozinha sob a voz. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
 | **Recuperação de voz por IA local** | Limpeza de ruído com força, limite e mistura ajustáveis, sem mandar o áudio para a internet. | [6.10](#610-recuperação-de-voz-por-ia-local) |
+| **Cor técnica (HDR→SDR e fotos RAW)** | Vídeos HDR (`HLG`/`PQ`) saem convertidos para SDR Rec.709 no proxy e no master, fotos `.CR2` preservam a exposição real e o Índice mostra selos de cor com ação direta. | [16](#cor-técnica-na-prévia-e-no-master-hdrsdr-e-fotos-raw), [19](#19-índice-de-sequência) |
 | **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
 | **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
 
@@ -1174,6 +1175,12 @@ O auto-salvamento grava no navegador, não no banco. Quem ajusta cor ou enquadra
 
 Se o HD dos originais estiver desconectado, o master **não cai calado para o proxy**: ou recusa e lista os clipes sem arquivo, ou (com a opção **Usar Proxies Locais** marcada) segue em proxy, exibe o aviso de fidelidade e põe `_proxy` no nome do arquivo.
 
+### Cor técnica na prévia e no master (HDR→SDR e fotos RAW)
+
+- **Vídeos HDR (`HLG`/`PQ`):** a conversão para SDR Rec.709 (`mobius`, `param=0.5`, pico `1000/203`) é automática e usa a mesma cadeia na geração do proxy e no render master. Se o FFmpeg da máquina não tiver os filtros necessários (`zscale`/`tonemap`), o master é bloqueado (`FILTRO_AUSENTE`) e o rascunho segue com aviso.
+- **Proxy desatualizado ou desligado:** se o proxy tiver sido feito antes da conversão, o render usa o original ou avisa (`PROXY_DESATUALIZADO`). Você pode desligar a conversão por mídia (`HDR_SEM_CONVERSAO`) ou refazer o proxy individualmente pelos botões do **Índice**.
+- **Fotos RAW (`.CR2`, `.NEF` etc.):** o sistema usa a mesma revelação na prévia WebP, na visualização em resolução total e no render master. A opção `color.raw_auto_bright` (categoria **Cor**, desligada por padrão) preserva a exposição real da câmera; para atualizar miniaturas antigas fora do servidor, rode `python scripts/revelar_fotos_raw.py`.
+
 ### Enquanto roda, e depois
 
 A fila é **sequencial**: um render por timeline por vez. O progresso aparece no rodapé do painel e na aba Tarefas, com percentual real e tempo estimado. **Fechar o modal não cancela** o trabalho. Cancelar encerra o processo e apaga o arquivo parcial (um MP4 truncado que parece pronto é pior que nenhum).
@@ -1248,7 +1255,7 @@ Em resumo:
 
 O **Índice** é uma aba do painel direito com uma tabela de tudo o que está na timeline ativa: clipes, lacunas e marcadores, com entrada, saída, duração, fonte e cor. Clicar numa linha leva a agulha até o item; ler a tabela não muda nada na timeline.
 
-- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.** e **SYNC** (vídeo e áudio fora de sincronia).
+- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia) e selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**), com botões diretos para **Refazer proxy**, **Converter** ou desligar.
 - **Filtros e busca:** chips filtram por tipo de alerta; a busca procura por nome.
 - **Seleção:** clique, `Ctrl`+clique e `Shift`+clique. Na tabela, `↑`/`↓` andam, `Enter` salta, `T` vai ao próximo To-Do e `Espaço` conclui ou reabre um To-Do.
 - **Lote:** com linhas marcadas ou um filtro ativo, aparece a barra de lote: aplicar cor, ativar ou desativar, remover flash frames, unir cortes inúteis, fechar micro-gaps, concluir To-Dos e remover. Cada ação é **um único** `Ctrl+Z`.

@@ -137,9 +137,9 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Áudio | Diagnóstico (LUFS, pico, clipping, ruído) e presets de tratamento renderizados em WAV derivado | Beta |
 | Áudio | Medidor estéreo ao vivo, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
 | Áudio | Recuperação de voz por IA local (DPDFNet via sherpa-onnx) com intensidade, loudness e teto; Auphonic na nuvem (opcional) | Beta |
-| Cor | Detecção e auditoria de perfis de cor (Rec.709, V-Log, S-Log, HLG etc.) e export com etiqueta bt709 | Beta |
+| Cor | Detecção de perfis, HDR (`HLG`/`PQ`) → SDR Rec.709 no proxy e no master, fotos RAW (`.CR2`) sem auto-brilho, checagem FFmpeg e selos no Índice | Estável |
 | Cor | Ajustes por clipe, camada de ajuste, color matte e transições de vídeo | Beta |
-| Cor | Transformações de cor com OpenColorIO | Planejado |
+| Cor | Cor criativa (LUTs `.cube`, curvas e OpenColorIO — Estágio 6B) | Planejado |
 | Exportação | Exportação `.otio`, `.xml` (FCP 7) e `.edl`, inclusive apontando para proxies | Estável |
 | Exportação | Render de MP4 (rascunho e master) com preflight, fila, títulos, stems de áudio e **recibo JSON** de cada exportação; legendas `.srt`/`.vtt` | Beta |
 | Agente IA | Agente editor por chat com ghost clips para aprovação e seletor de alternativas (`Alt+A`) | Beta |
@@ -244,11 +244,9 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
 - **Concluído:** a Suíte NLE Clássico; a fundação da timeline por sequência (Estágio 1); o Índice de
   Sequência (2A); o bloco de áudio completo com ducking e recuperação por IA local (2B); o servidor
   MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
-  múltiplas timelines em abas com clone isolado (2D).
+  múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A).
 - **Em andamento:** a calibração da triagem automática.
-- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); cor técnica com
-  OpenColorIO, legendas e ASR local mais confiável (Estágio 4); busca em 3 passos e OCR local
-  (Estágio 5).
+- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); legendas profissionais e ASR local Parakeet (Estágio 4); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
 
 <a id="testes"></a>
 ## Testes
