@@ -1514,20 +1514,30 @@ async function salvarTimelineDaTela() {
     }
     try {
         const { CapIAuAPI } = await import("./api.js");
-        const base = (_estado.timelines.find(t => Number(t.id) === Number(_estado.timelineId)) || {}).name
-            || (TIMELINE_STATE && TIMELINE_STATE.nome) || "Timeline";
-        const carimbo = new Date().toISOString().slice(0, 16).replace("T", " ");
-        // Mesma serializacao do botao "Salvar timeline" (timelinePersistencia.js).
-        // Clipes desativados vao com disabled:true; o render os pula.
-        const fps = Number(TIMELINE_STATE.fps) || 24;
-        const cortes = cortesParaSalvar(STATE.activeTimelineCuts, fps);
-        const r = await CapIAuAPI.saveTimeline(
-            STATE.currentProjectId, `${base} (export ${carimbo})`,
-            "Versão salva pelo painel de exportação",
-            cortes, TIMELINE_STATE.serializeTracks(),
-            fps, TIMELINE_STATE.width || 1920, TIMELINE_STATE.height || 1080
-        );
-        const novoId = r && (r.timeline_id || r.id);
+        let novoId = null;
+        // Com abas (2D): salva a aba ativa no lugar (PATCH se já tem dbId, POST se não),
+        // mantendo aba e banco vinculados e sem criar versão "(export ...)" separada.
+        const abas = (typeof window !== "undefined") ? window.sequenceTabsManager : null;
+        if (abas && typeof abas.saveSequenceToDb === "function") {
+            const salvoId = await abas.saveSequenceToDb(null);
+            novoId = salvoId || null;
+            if (!novoId) throw new Error("não foi possível salvar a aba ativa");
+        } else {
+            const base = (_estado.timelines.find(t => Number(t.id) === Number(_estado.timelineId)) || {}).name
+                || (TIMELINE_STATE && TIMELINE_STATE.nome) || "Timeline";
+            const carimbo = new Date().toISOString().slice(0, 16).replace("T", " ");
+            // Mesma serializacao do botao "Salvar timeline" (timelinePersistencia.js).
+            // Clipes desativados vao com disabled:true; o render os pula.
+            const fps = Number(TIMELINE_STATE.fps) || 24;
+            const cortes = cortesParaSalvar(STATE.activeTimelineCuts, fps);
+            const r = await CapIAuAPI.saveTimeline(
+                STATE.currentProjectId, `${base} (export ${carimbo})`,
+                "Versão salva pelo painel de exportação",
+                cortes, TIMELINE_STATE.serializeTracks(),
+                fps, TIMELINE_STATE.width || 1920, TIMELINE_STATE.height || 1080
+            );
+            novoId = r && (r.timeline_id || r.id);
+        }
         if (!novoId) throw new Error("o servidor não devolveu o id da timeline salva");
         _toast("Timeline salva. A exportação vai usar esta versão.", "success");
         // Recarrega a lista e seleciona a nova versão: o usuário pediu para

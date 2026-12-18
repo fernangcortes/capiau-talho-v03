@@ -42,6 +42,9 @@ export class SequenceTabsManager {
         this._initialized = false;
         this._hydratedProjectId = null;
         this._hydrateGen = 0;
+        this._hydrating = false;
+        this._hydrateFetchFailed = false;
+        this._saveLocks = new Map();
         this._syncTabsTimer = null;
         this._uiStateSaveTimer = null;
         this._draggingSeqId = null;
@@ -269,13 +272,21 @@ export class SequenceTabsManager {
 
         const gen = ++this._hydrateGen;
         this._hydratedProjectId = pid;
+        this._hydrating = true;
+        this._hydrateFetchFailed = false;
+        if (this._syncTabsTimer) {
+            clearTimeout(this._syncTabsTimer);
+            this._syncTabsTimer = null;
+        }
         suspendAutosave(true);
 
         let openDbTimelines = [];
         try {
             const resp = await CapIAuAPI.fetchTimelines(pid, { openOnly: true, includeSequence: true });
             if (Array.isArray(resp)) openDbTimelines = resp;
+            else this._hydrateFetchFailed = true;
         } catch (err) {
+            this._hydrateFetchFailed = true;
             console.warn("[SequenceTabs] Backend indisponível ao hidratar abas; usando autosave local.", err);
         }
 
@@ -300,6 +311,7 @@ export class SequenceTabsManager {
             }
         }
 
+        const recoveredDrafts = [];
         try {
             if (openDbTimelines.length > 0) {
                 let firstCreated = false;
@@ -361,8 +373,14 @@ export class SequenceTabsManager {
                         seq.dbUpdatedAt = dbUpdatedStr;
                         seq.markSaved(dbId, { silent: true });
 
-                        // Restaura apenas o histórico Undo/Redo local se existir para este dbId
-                        if (localSnap && localSnap.history && seq.history) {
+                        // Rascunho local sujo, mas o banco é mais novo: não descarta em silêncio.
+                        // Vira uma aba separada (não vinculada) para o usuário decidir.
+                        if (localSnap && localSnap.isDirty) {
+                            recoveredDrafts.push({ snap: localSnap, name: detail.name || `Sequência ${dbId}` });
+                        }
+
+                        // Só anexa o Undo/Redo local quando ele pertence a este conteúdo (mesma base do banco)
+                        if (sameDbBaseline && localSnap && localSnap.history && seq.history) {
                             seq.history.undoStack = Array.isArray(localSnap.history.undoStack) ? localSnap.history.undoStack : [];
                             seq.history.redoStack = Array.isArray(localSnap.history.redoStack) ? localSnap.history.redoStack : [];
                         }
@@ -385,6 +403,27 @@ export class SequenceTabsManager {
                         dbId: null,
                         activate: false,
                     });
+                }
+
+                for (const rec of recoveredDrafts) {
+                    let recId = `local_rec_${Date.now().toString(36)}_${Math.floor(Math.random() * 100000)}`;
+                    while (SEQUENCE_MANAGER.hasSequence(recId)) recId += "x";
+                    const recSeq = SEQUENCE_MANAGER.createSequenceFromSnapshot(rec.snap, {
+                        id: recId,
+                        name: `${rec.name} (rascunho recuperado)`,
+                        dbId: null,
+                        parentTimelineDbId: null,
+                        activate: false,
+                    });
+                    recSeq.dbId = null;
+                    recSeq.name = `${rec.name} (rascunho recuperado)`;
+                    recSeq.isDirty = true;
+                }
+                if (recoveredDrafts.length > 0 && typeof window !== "undefined" && typeof window.showToast === "function") {
+                    window.showToast(
+                        `${recoveredDrafts.length} rascunho(s) local(is) mais antigo(s) que o banco foram recuperados em aba(s) separada(s).`,
+                        "warning"
+                    );
                 }
 
                 if (!activeSeqId) {
@@ -413,6 +452,7 @@ export class SequenceTabsManager {
                 });
             }
         } finally {
+            if (gen === this._hydrateGen) this._hydrating = false;
             this._bindBarControls();
             this.renderTabs();
             this.syncActiveTitleDisplay();
@@ -449,7 +489,8 @@ export class SequenceTabsManager {
             activate: Boolean(activate),
         });
 
-        if (persist && STATE.currentProjectId) {
+        if (persist && STATE.currentProjectId) await this._withSaveLock(seq.id, async () => {
+            const rev = seq.revision;
             try {
                 const tracks = typeof seq.serializeTracks === "function" ? seq.serializeTracks() : seq.tracks;
                 const resp = await CapIAuAPI.saveTimeline(
@@ -472,13 +513,13 @@ export class SequenceTabsManager {
                 const newDbId = resp && (resp.timeline_id || resp.id);
                 if (newDbId) {
                     seq.dbUpdatedAt = resp?.timeline?.updated_at || resp?.timeline?.created_at || null;
-                    seq.markSaved(newDbId);
+                    seq.markSaved(newDbId, { upToRevision: rev });
                     this.scheduleSyncTabsStateToDb();
                 }
             } catch (err) {
                 console.warn("[SequenceTabs] Falha ao persistir nova sequência no banco (mantida localmente):", err);
             }
-        }
+        });
 
         performAutosave();
         this.renderTabs();
@@ -513,7 +554,8 @@ export class SequenceTabsManager {
         });
         if (!cloned) return null;
 
-        if (persist && STATE.currentProjectId) {
+        if (persist && STATE.currentProjectId) await this._withSaveLock(cloned.id, async () => {
+            const rev = cloned.revision;
             try {
                 let newDbId = null;
                 if (source.dbId && !source.isDirty) {
@@ -551,13 +593,13 @@ export class SequenceTabsManager {
                     newDbId = resp && (resp.timeline_id || resp.id);
                 }
                 if (newDbId) {
-                    cloned.markSaved(newDbId);
+                    cloned.markSaved(newDbId, { upToRevision: rev });
                     this.scheduleSyncTabsStateToDb();
                 }
             } catch (err) {
                 console.warn("[SequenceTabs] Falha ao persistir duplicação no banco:", err);
             }
-        }
+        });
 
         performAutosave();
         this.renderTabs();
@@ -657,9 +699,42 @@ export class SequenceTabsManager {
     /**
      * Salva uma sequência no SQLite (PATCH in-place quando já possui `dbId`, ou POST quando nova).
      */
-    async saveSequenceToDb(sequenceId = null, { promptName = false, forceNew = false, anchorEl = null } = {}) {
+    async saveSequenceToDb(sequenceId = null, opts = {}) {
         const seq = SEQUENCE_MANAGER.getSequence(sequenceId) || SEQUENCE_MANAGER.getActiveSequence();
         if (!seq) return null;
+        const { promptName = false, forceNew = false } = opts || {};
+        // Trava por sequência: save concorrente aguarda o anterior e, se a aba ainda
+        // estiver suja, faz PATCH (a aba já tem dbId) em vez de um segundo POST.
+        let waited = false;
+        while (this._saveLocks.has(seq.id)) {
+            waited = true;
+            try { await this._saveLocks.get(seq.id); } catch (_) { /* erro tratado pelo dono do save */ }
+        }
+        if (waited && !forceNew && !promptName && seq.dbId && !seq.isDirty) return seq.dbId;
+        const p = this._saveSequenceToDbImpl(seq, opts || {});
+        this._saveLocks.set(seq.id, p);
+        try {
+            return await p;
+        } finally {
+            if (this._saveLocks.get(seq.id) === p) this._saveLocks.delete(seq.id);
+        }
+    }
+
+    /** Executa `fn` segurando a trava de save da sequência (evita POST duplicado). */
+    async _withSaveLock(seqId, fn) {
+        while (this._saveLocks.has(seqId)) {
+            try { await this._saveLocks.get(seqId); } catch (_) { /* ignora */ }
+        }
+        const p = Promise.resolve().then(fn);
+        this._saveLocks.set(seqId, p);
+        try {
+            return await p;
+        } finally {
+            if (this._saveLocks.get(seqId) === p) this._saveLocks.delete(seqId);
+        }
+    }
+
+    async _saveSequenceToDbImpl(seq, { promptName = false, forceNew = false, anchorEl = null } = {}) {
         const target = anchorEl || getActiveElement("btn-save-timeline") || null;
 
         let targetName = (seq.name || "Sequência Principal").trim();
@@ -676,6 +751,8 @@ export class SequenceTabsManager {
             SEQUENCE_MANAGER.renameSequence(seq.id, targetName, { markDirty: false });
         }
 
+        // Revisão capturada junto com a serialização, ANTES do request.
+        const rev = seq.revision;
         const fps = Number(seq.fps) || 24;
         const cuts = cortesParaSalvar(seq.cuts || [], fps);
         const tracks = typeof seq.serializeTracks === "function" ? seq.serializeTracks() : seq.tracks;
@@ -726,7 +803,7 @@ export class SequenceTabsManager {
 
             if (savedDbId) {
                 seq.dbUpdatedAt = savedResp?.timeline?.updated_at || savedResp?.timeline?.created_at || seq.dbUpdatedAt;
-                seq.markSaved(savedDbId);
+                seq.markSaved(savedDbId, { upToRevision: rev });
                 this.scheduleSyncTabsStateToDb();
             }
             performAutosave();
@@ -893,7 +970,12 @@ export class SequenceTabsManager {
             .filter(id => id !== null && id !== undefined && Number.isFinite(Number(id)));
         const activeSeq = SEQUENCE_MANAGER.getActiveSequence();
         const activeDbId = (activeSeq && activeSeq.dbId) ? activeSeq.dbId : null;
-        if (openDbIds.length === 0 && activeDbId === null) return;
+        // Nunca sincroniza durante a hidratação nem antes dela terminar para este projeto:
+        // uma lista vazia prematura fecharia todas as abas do projeto no banco.
+        if (this._hydrating || this._hydratedProjectId !== Number(projectId)) return;
+        // Lista vazia é legítima (última aba salva fechada): o backend fecha todas do projeto.
+        // Exceção: se o fetch da hidratação falhou, não sabemos o estado real do banco.
+        if (openDbIds.length === 0 && this._hydrateFetchFailed) return;
         try {
             await CapIAuAPI.syncTimelineTabsState(projectId, openDbIds, activeDbId);
         } catch (err) {

@@ -925,18 +925,25 @@ export class CapiauTimelineState {
         return this.revision;
     }
 
-    markSaved(dbId = undefined, { silent = false } = {}) {
+    /**
+     * Marca a sequência como salva no banco.
+     * `upToRevision`: revisão capturada ANTES do request assíncrono. Se o usuário editou
+     * durante o save (revision > upToRevision), a aba continua suja e nada se perde no reload.
+     */
+    markSaved(dbId = undefined, { silent = false, upToRevision = null } = {}) {
         if (dbId !== undefined && dbId !== null && Number.isFinite(Number(dbId))) {
             this.dbId = Number(dbId);
         }
-        this.savedRevision = this.revision;
-        this.isDirty = false;
+        const hasTarget = upToRevision !== null && upToRevision !== undefined && Number.isFinite(Number(upToRevision));
+        const target = hasTarget ? Number(upToRevision) : this.revision;
+        this.savedRevision = Math.min(target, this.revision);
+        this.isDirty = this.revision > this.savedRevision;
         this.updatedAt = new Date().toISOString();
         if (!silent) {
             this._emit("sequenceDirtyChanged", {
                 sequenceId: this.id,
                 dbId: this.dbId,
-                isDirty: false,
+                isDirty: this.isDirty,
                 revision: this.revision,
             });
             if (typeof SEQUENCE_MANAGER !== "undefined" && SEQUENCE_MANAGER && !this.headless && typeof STATE !== "undefined" && STATE && typeof STATE.emit === "function") {
