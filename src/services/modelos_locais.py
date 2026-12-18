@@ -11,6 +11,7 @@ Tamanhos conferidos nos repositórios/caches em 05/10/2026.
 from __future__ import annotations
 
 import glob
+import hashlib
 import importlib.util
 import os
 import tarfile
@@ -41,6 +42,30 @@ class ModeloLocal:
     configuracao: Tuple[str, ...] = ()  # valores de Configurações que usam o modelo (chave=valor)
     idiomas: Optional[Tuple[str, ...]] = None  # só serve para estes idiomas (None = todos)
     obs: str = ""
+    revisao: Optional[str] = None
+    hashes: Tuple[Tuple[str, int, str], ...] = ()  # (arquivo, bytes, sha256)
+    licenca: str = ""
+    creditos: str = ""
+
+
+PARAKEET_REVISAO = "2bda32ec70b097a55adaa07d9a7173915b43cc78"
+PARAKEET_ARQUIVOS = (
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+)
+PARAKEET_HASHES = (
+    ("encoder.int8.onnx", 652184281, "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247"),
+    ("decoder.int8.onnx", 11845275, "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e"),
+    ("joiner.int8.onnx", 6355277, "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3"),
+    ("tokens.txt", 93939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
+)
+IDIOMAS_PARAKEET = (
+    "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de",
+    "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk",
+    "sl", "es", "sv", "ru", "uk",
+)
 
 
 # Whisper local (faster-whisper): nome, repositório, MB do model.bin (conferido no
@@ -98,6 +123,31 @@ CATALOGO: Dict[str, ModeloLocal] = {m.id: m for m in [
         repo="nvidia/canary-1b-v2", padroes=("canary-1b-v2.nemo",),
         configuracao=("transcription.engine=nvidia_canary",),
         obs="Baixa 6,4 GB, descompacta (carga de ~25 s em vez de ~120 s) e apaga o arquivo original: fica 6 GB em disco."),
+    ModeloLocal(
+        id="parakeet_tdt_v3_int8", nome="NVIDIA Parakeet TDT 0.6B v3 (int8, sherpa-onnx)",
+        uso="Transcrição local rápida na CPU (~0,07x o tempo do áudio), 25 línguas, tempo por palavra, pontuação e maiúsculas",
+        tamanho_mb=670, ambiente="principal", pacotes=("sherpa_onnx",),
+        repo="csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+        padroes=PARAKEET_ARQUIVOS, marcadores=PARAKEET_ARQUIVOS,
+        revisao=PARAKEET_REVISAO, hashes=PARAKEET_HASHES,
+        configuracao=("transcription.engine=nvidia_parakeet",),
+        idiomas=IDIOMAS_PARAKEET,
+        licenca="CC-BY-4.0",
+        creditos="Parakeet TDT 0.6B v3 © NVIDIA, CC-BY-4.0. Export int8/ONNX de csukuangfj (k2-fsa/sherpa-onnx); a quantização é modificação.",
+        obs="Detecta o idioma sozinho. Treino em português europeu (cartão do modelo)."),
+    ModeloLocal(
+        id="wav2vec2_ctc_ptbr", nome="Wav2Vec2 CTC Português BR (Alinhamento Forçado)",
+        uso="Realinhamento neural fino palavra-a-palavra em português (edição de falas e legendas)",
+        tamanho_mb=1260, ambiente="principal", pacotes=("transformers", "torch"),
+        repo="lgris/wav2vec2-large-xlsr-open-brazilian-portuguese-v2",
+        padroes=("config.json", "preprocessor_config.json", "vocab.json", "tokenizer_config.json",
+                 "pytorch_model.bin", "model.safetensors"),
+        marcadores=("config.json", "vocab.json"),
+        configuracao=("asr.forced_aligner=ctc_ptbr",),
+        idiomas=("pt",),
+        licenca="Apache-2.0",
+        creditos="Wav2Vec2 XLSR Open Brazilian Portuguese v2 (lgris), Apache-2.0.",
+        obs="Opcional: sem este download, o Talho usa realinhamento híbrido LCS + energia acústica (±80 ms)."),
     ModeloLocal(
         id="nemotron_diarization", nome="NVIDIA Nemotron 3 Diarization",
         uso="Separar falantes local (até 8 vozes, fala sobreposta)",
@@ -175,6 +225,60 @@ def _no_cache_hf(repo: str, arquivo: str) -> bool:
     return any(Path(p).is_file() for p in glob.glob(str(pasta / "*" / arquivo)))
 
 
+def _snapshot_hf(m: ModeloLocal) -> Optional[Path]:
+    """Localiza a pasta do snapshot do modelo no cache do Hugging Face."""
+    if not m.repo:
+        return None
+    snapshots = _cache_hf() / ("models--" + m.repo.replace("/", "--")) / "snapshots"
+    if not snapshots.is_dir():
+        return None
+    candidatos: List[Path] = []
+    if m.revisao and (snapshots / m.revisao).is_dir():
+        candidatos.append(snapshots / m.revisao)
+    candidatos.extend(p for p in sorted(snapshots.iterdir()) if p.is_dir() and p not in candidatos)
+    for pasta in candidatos:
+        if all((pasta / a).is_file() for a in m.marcadores):
+            return pasta
+    return None
+
+
+def pasta_do_modelo(modelo_id: str) -> Optional[Path]:
+    """Retorna o diretório local do modelo no cache HF (ou None se ausente)."""
+    m = CATALOGO[modelo_id]
+    return _snapshot_hf(m)
+
+
+def _sha256_arquivo(caminho: Path) -> str:
+    h = hashlib.sha256()
+    with open(caminho, "rb") as f:
+        while True:
+            bloco = f.read(1024 * 1024)
+            if not bloco:
+                break
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def verificar_arquivos(pasta: Path, hashes: Tuple[Tuple[str, int, str], ...]) -> None:
+    """Valida tamanho em bytes e SHA-256 dos arquivos baixados; apaga o que divergir."""
+    for nome, tamanho_esperado, sha_esperado in hashes:
+        arq = pasta / nome
+        if not arq.is_file():
+            raise RuntimeError(f"Arquivo ausente após download: {nome}")
+        tamanho_real = arq.stat().st_size
+        if tamanho_real != tamanho_esperado:
+            arq.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"Tamanho divergente em {nome}: esperado {tamanho_esperado} B, obtido {tamanho_real} B"
+            )
+        sha_real = _sha256_arquivo(arq)
+        if sha_real.lower() != sha_esperado.lower():
+            arq.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"SHA-256 divergente em {nome}: esperado {sha_esperado[:12]}..., obtido {sha_real[:12]}..."
+            )
+
+
 # -- Estado -------------------------------------------------------------------------------
 
 def _pacotes_ok(m: ModeloLocal) -> Tuple[bool, List[str]]:
@@ -196,7 +300,19 @@ def baixado(m: ModeloLocal) -> bool:
     if m.id == "yolo_world":
         pesos = pasta_ultralytics() / "weights"
         return (pesos / "yolov8s-worldv2.pt").is_file() and (pesos / "clip" / "ViT-B-32.pt").is_file()
-    return bool(m.repo) and all(_no_cache_hf(m.repo, a) for a in m.marcadores)
+    if not m.repo:
+        return False
+    if m.revisao or m.hashes:
+        pasta = _snapshot_hf(m)
+        if pasta is None:
+            return False
+        if m.hashes:
+            for nome, tamanho_esperado, _ in m.hashes:
+                arq = pasta / nome
+                if not arq.is_file() or arq.stat().st_size != tamanho_esperado:
+                    return False
+        return True
+    return all(_no_cache_hf(m.repo, a) for a in m.marcadores)
 
 
 def estado(m: ModeloLocal) -> Dict:
@@ -207,6 +323,7 @@ def estado(m: ModeloLocal) -> Dict:
         "ambiente": m.ambiente, "baixado": baixado(m), "pacotes_ok": pacotes_ok, "pacotes_faltando": faltam,
         "termos_url": m.termos_url, "configuracao": list(m.configuracao),
         "idiomas": list(m.idiomas) if m.idiomas else None, "obs": m.obs,
+        "licenca": m.licenca, "creditos": m.creditos, "repo": m.repo,
         "download": tarefa,
     }
 
@@ -242,6 +359,8 @@ _trava = threading.Lock()
 def _baixar_hf(m: ModeloLocal) -> None:
     from huggingface_hub import snapshot_download
     kw = {"allow_patterns": list(m.padroes)} if m.padroes else {}
+    if m.revisao:
+        kw["revision"] = m.revisao
     if m.id == "laya_multilingual":
         from laya.revisions import resolve_revision  # a Laya carrega uma revisão fixa
         revisao = resolve_revision(m.repo, None)
@@ -250,7 +369,9 @@ def _baixar_hf(m: ModeloLocal) -> None:
     if m.id == "canary_1b_v2":
         _descompactar_canary(m)  # baixa o .nemo, descompacta e apaga o original
         return
-    snapshot_download(m.repo, **kw)
+    pasta = Path(snapshot_download(m.repo, **kw))
+    if m.hashes:
+        verificar_arquivos(pasta, m.hashes)
 
 
 def _descompactar_canary(m: ModeloLocal) -> None:

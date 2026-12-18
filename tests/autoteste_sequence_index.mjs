@@ -21,6 +21,7 @@ import {
     SEQ_INDEX_COLUMNS_STORAGE_KEY,
     SEQ_INDEX_DEFAULT_COLUMNS,
     detectTechnicalMismatch,
+    detectOverlappingSpeech,
     isThroughEditPair,
     findThroughEdits,
     findMicroGaps,
@@ -700,5 +701,45 @@ console.log("\n--- PARTE 12: Integração estrutural da Onda I ---");
     assert.ok(seqJs.includes("thumbnail-at") && seqJs.includes('loading="lazy"'), "miniatura sob demanda e preguiçosa");
 }
 console.log("✔ 12 passou: botões, barra de lote, popover de colunas e CSS presentes.");
+
+console.log("\n--- PARTE 13: Gancho 4C-idx (FALA SOBREPOSTA) ---");
+{
+    const seq = new TimelineSequenceState({ id: "seq_4c_test", name: "Teste 4C", fps: 24, headless: true });
+    seq.setTracks([{ id: "V1", name: "V1", kind: "video", muted: false, locked: false, hidden: false }]);
+    seq.setCuts([
+        { id: "c_limpo", type: "video", video_id: 517, track: "V1", in: 0, out: 5, timeline_start: 0 },
+        { id: "c_overlap", type: "video", video_id: 517, track: "V1", in: 10, out: 18, timeline_start: 5 },
+        { id: "c_sem_meta", type: "video", video_id: 23, track: "V1", in: 0, out: 4, timeline_start: 13 }
+    ]);
+
+    const catalog = {
+        allVideos: [
+            {
+                id: 517,
+                filename: "clip_517.mp4",
+                overlapping_speech: [{ start_s: 12.0, end_s: 14.5, speaker_id: "Falante B" }]
+            },
+            { id: 23, filename: "clip_23.mp4" }
+        ]
+    };
+
+    const rows = buildSequenceIndexRows(seq, catalog);
+    const rowLimpo = rows.find(r => r.targetId === "c_limpo");
+    const rowOverlap = rows.find(r => r.targetId === "c_overlap");
+    const rowSemMeta = rows.find(r => r.targetId === "c_sem_meta");
+
+    assert.equal(detectOverlappingSpeech(seq.cuts[0], catalog.allVideos[0], 24), null);
+    assert.equal(rowLimpo.flags.overlappingSpeech, false);
+    assert.equal(rowLimpo.flags.hasAlert, false);
+    assert.ok(!rowLimpo.badges.some(b => b.text === "FALA SOBREPOSTA"));
+
+    assert.equal(rowOverlap.flags.overlappingSpeech, true);
+    assert.equal(rowOverlap.flags.hasAlert, true);
+    assert.ok(rowOverlap.badges.some(b => b.text === "FALA SOBREPOSTA" && b.tone === "amber"));
+    assert.equal(filterSequenceIndexRows(rows, { filter: "alerts" }).map(r => r.targetId).includes("c_overlap"), true);
+
+    assert.equal(rowSemMeta.flags.overlappingSpeech, false);
+}
+console.log("✔ 13 passou: badge FALA SOBREPOSTA acende apenas nos cortes que interceptam sobreposição.");
 
 console.log("\n=== AUTOTESTE ÍNDICE DE SEQUÊNCIA CONCLUÍDO COM SUCESSO ===");

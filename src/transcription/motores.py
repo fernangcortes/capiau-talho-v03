@@ -20,9 +20,16 @@ MOTOR_DEEPGRAM = "deepgram_nova_3"
 MOTOR_WHISPER = "whisper"
 MOTOR_WHISPER_ANTIGO = "whisper_turbo"  # valor gravado antes de haver vários tamanhos
 MOTOR_CANARY = "nvidia_canary"
+MOTOR_PARAKEET = "nvidia_parakeet"
 MOTOR_SENSEVOICE = "sensevoice"
 # SenseVoice Small só foi treinado nestas línguas; em outra, cai na AssemblyAI e avisa.
 IDIOMAS_SENSEVOICE = ("zh", "en", "ja", "ko", "yue")
+# Parakeet TDT 0.6B v3: 25 idiomas europeus (detecta sozinho; treino PT é europeu).
+IDIOMAS_PARAKEET = (
+    "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de",
+    "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk",
+    "sl", "es", "sv", "ru", "uk",
+)
 DIARIZADOR_NEMOTRON = "nemotron_3_diarization"
 DIARIZADOR_PYANNOTE = "pyannote_40"
 SEM_DIARIZACAO = "none"
@@ -44,7 +51,7 @@ TIPOS_AUDIO = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", "
 # Motores de transcrição com código hoje, e se trazem diarização junto.
 # Um motor novo só entra aqui junto com o código dele e o teste.
 TRANSCRICAO_COM_DIARIZACAO = {MOTOR_ASSEMBLYAI: True, MOTOR_DEEPGRAM: True, MOTOR_WHISPER: False, MOTOR_CANARY: False,
-                              MOTOR_SENSEVOICE: False}
+                              MOTOR_PARAKEET: False, MOTOR_SENSEVOICE: False}
 TRANSCRICAO_LIGADOS = set(TRANSCRICAO_COM_DIARIZACAO)
 # Diarizadores separados (rodam sobre o áudio, depois da transcrição).
 DIARIZADORES_SEPARADOS = {DIARIZADOR_NEMOTRON, DIARIZADOR_PYANNOTE}
@@ -83,6 +90,7 @@ class ResultadoASR:
     modelo_usado: Optional[str] = None
     entidades: List[Dict[str, Any]] = field(default_factory=list)
     avisos: List[str] = field(default_factory=list)
+    segmentos_diarizacao: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Optional[str],
@@ -102,6 +110,12 @@ def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Opt
         avisos.append(f"SenseVoice só transcreve {', '.join(IDIOMAS_SENSEVOICE)}; idioma '{idioma}' "
                       "vai pela AssemblyAI Universal-3.5.")
         transcricao = MOTOR_ASSEMBLYAI
+    if transcricao == MOTOR_PARAKEET and idioma:
+        idioma_base = str(idioma).split("-")[0].lower()
+        if idioma_base not in IDIOMAS_PARAKEET:
+            avisos.append(f"Parakeet só transcreve os 25 idiomas europeus suportados; idioma '{idioma}' "
+                          "vai pela AssemblyAI Universal-3.5.")
+            transcricao = MOTOR_ASSEMBLYAI
     if transcricao not in TRANSCRICAO_LIGADOS:
         avisos.append(f"Motor de transcrição '{transcricao}' ainda não está ligado; usando AssemblyAI Universal-3.5.")
         transcricao = MOTOR_ASSEMBLYAI
@@ -364,6 +378,32 @@ MODELO_DA_TAREFA = {"diarizar": "nemotron_diarization", "pyannote": "pyannote_co
                     "canary": "canary_1b_v2", "sensevoice": "sensevoice_small"}
 
 
+def _converter_wav_16k(audio: Path, wav_destino: Path, contexto: str) -> float:
+    """Converte ``audio`` via ffmpeg para WAV PCM 16-bit mono 16 kHz e retorna a duração em s."""
+    import subprocess
+    import wave
+
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    conv = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(audio),
+         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_destino)],
+        capture_output=True, **kw
+    )
+    if conv.returncode != 0:
+        raise ErroASR(f"ffmpeg não converteu o áudio para o {contexto}: {conv.stderr.decode(errors='replace')[:200]}")
+    try:
+        with wave.open(str(wav_destino), "rb") as wf:
+            taxa = wf.getframerate() or 16000
+            return wf.getnframes() / float(taxa)
+    except Exception:
+        return 0.0
+
+
+def calcular_timeout_decode(duracao_s: float) -> int:
+    """Timeout de segurança (Frente E / HyperFrames): max(30 min, 2 s por s de áudio)."""
+    return int(max(NEMO_TIMEOUT_S, 2.0 * max(0.0, float(duracao_s))))
+
+
 def _rodar_worker_nemo(tarefa: str, audio: Path, *extra: str) -> Dict[str, Any]:
     import json
     import subprocess
@@ -376,11 +416,8 @@ def _rodar_worker_nemo(tarefa: str, audio: Path, *extra: str) -> Dict[str, Any]:
         _exigir_modelo(MODELO_DA_TAREFA[tarefa])
     with tempfile.TemporaryDirectory(prefix="capiau_nemo_") as tmp:
         wav, saida = Path(tmp) / "audio.wav", Path(tmp) / "saida.json"
+        _converter_wav_16k(audio, wav, tarefa)
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-        conv = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(audio),
-                               "-ac", "1", "-ar", "16000", str(wav)], capture_output=True, **kw)
-        if conv.returncode != 0:
-            raise ErroASR(f"ffmpeg não converteu o áudio para o {tarefa}: {conv.stderr.decode(errors='replace')[:200]}")
         try:
             # HF_HUB_OFFLINE: o worker nunca baixa nada; o download é pelo botão em Modelos locais
             from src.services.settings_service import resolve_ai_device
@@ -392,6 +429,38 @@ def _rodar_worker_nemo(tarefa: str, audio: Path, *extra: str) -> Dict[str, Any]:
         if r.returncode != 0 or not saida.exists():
             cauda = r.stderr.decode(errors="replace").strip().splitlines()[-3:]
             raise ErroASR(f"{tarefa} no .venv-nemo falhou: {' | '.join(cauda)[:300]}")
+        return json.loads(saida.read_text(encoding="utf-8"))
+
+
+def _rodar_worker_sherpa(
+    tarefa: str,
+    audio: Path,
+    pasta_modelo: Path,
+    threads: Optional[int] = None,
+) -> Dict[str, Any]:
+    import json
+    import subprocess
+    import sys
+    import tempfile
+
+    threads_ef = int(threads) if threads else min(8, max(1, (os.cpu_count() or 4) // 2))
+    with tempfile.TemporaryDirectory(prefix="capiau_sherpa_") as tmp:
+        wav, saida = Path(tmp) / "audio.wav", Path(tmp) / "saida.json"
+        duracao_s = _converter_wav_16k(audio, wav, f"sherpa ({tarefa})")
+        timeout_s = calcular_timeout_decode(duracao_s)
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        ambiente = {**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"}
+        try:
+            r = subprocess.run(
+                [sys.executable, "-m", "src.transcription.sherpa_worker",
+                 tarefa, str(wav), str(saida), str(pasta_modelo), str(threads_ef)],
+                capture_output=True, timeout=timeout_s, env=ambiente, cwd=str(RAIZ), **kw
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ErroASR(f"Parakeet (sherpa_worker) passou de {timeout_s} s") from e
+        if r.returncode != 0 or not saida.exists():
+            cauda = r.stderr.decode(errors="replace").strip().splitlines()[-3:]
+            raise ErroASR(f"Parakeet (sherpa_worker) falhou: {' | '.join(cauda)[:300]}")
         return json.loads(saida.read_text(encoding="utf-8"))
 
 
@@ -410,6 +479,36 @@ def transcrever_canary(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave: O
     if opcoes.detectar_entidades:
         avisos.append("Detecção de entidades faladas só existe na AssemblyAI; ficou de fora nesta transcrição.")
     return ResultadoASR(palavras=palavras, motor=MOTOR_CANARY, modelo_usado=r.get("modelo"), avisos=avisos)
+
+
+def transcrever_parakeet(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave: Optional[str] = None) -> ResultadoASR:
+    """NVIDIA Parakeet TDT 0.6B v3 (int8) via sherpa-onnx em subprocesso isolado. Sem diarização própria."""
+    idioma_base = str(opcoes.idioma or "pt").split("-")[0].lower()
+    if idioma_base not in IDIOMAS_PARAKEET:
+        raise ErroASR(f"Parakeet não transcreve '{opcoes.idioma}' (suporta 25 idiomas europeus, incluindo pt/en/es)")
+    _exigir_modelo("parakeet_tdt_v3_int8")
+    from src.services.modelos_locais import pasta_do_modelo
+
+    pasta = pasta_do_modelo("parakeet_tdt_v3_int8")
+    if pasta is None:
+        raise ErroASR("NVIDIA Parakeet TDT 0.6B v3 não encontrado no cache local; baixe em Configurações > Modelos locais")
+    r = _rodar_worker_sherpa("transcrever", audio, pasta)
+    palavras = [{
+        "word": w["word"],
+        "start_time": float(w["start"]),
+        "end_time": float(w["end"]),
+        "speaker_id": "Desconhecido",
+        "confidence": float(w.get("confidence", 1.0)),
+    } for w in (r.get("palavras") or [])]
+    avisos = list(r.get("avisos") or [])
+    if opcoes.detectar_entidades:
+        avisos.append("Detecção de entidades faladas só existe na AssemblyAI; ficou de fora nesta transcrição.")
+    return ResultadoASR(
+        palavras=palavras,
+        motor=MOTOR_PARAKEET,
+        modelo_usado=r.get("modelo") or "nvidia/parakeet-tdt-0.6b-v3 (int8)",
+        avisos=avisos,
+    )
 
 
 def diarizar_pyannote(audio: Path):
@@ -515,6 +614,7 @@ MOTORES: Dict[str, Callable[..., ResultadoASR]] = {
     MOTOR_DEEPGRAM: transcrever_deepgram,
     MOTOR_WHISPER: transcrever_whisper,
     MOTOR_CANARY: transcrever_canary,
+    MOTOR_PARAKEET: transcrever_parakeet,
     MOTOR_SENSEVOICE: transcrever_sensevoice,
 }
 
@@ -531,6 +631,7 @@ def transcrever(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave: Optional
         resultado.avisos.append(f"Possível alucinação do {resultado.motor}: '{loop}' repetido em sequência; confira o trecho.")
     if plano.diarizacao in DIARIZADORES_SEPARADOS and resultado.palavras:
         segmentos, modelo = diarizar_separado(plano.diarizacao, audio)
+        resultado.segmentos_diarizacao = list(segmentos)
         resultado.palavras = atribuir_falantes(resultado.palavras, segmentos)
         resultado.modelo_usado = f"{resultado.modelo_usado or resultado.motor} + {modelo}"
     return resultado
