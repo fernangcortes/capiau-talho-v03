@@ -1,5 +1,7 @@
 # Handoff — ajustes de design da interface (30/09/2026, rodada 3)
 
+> **Histórico (nota de 18/12/2026):** registro da rodada de 30/09. As regras de design continuam valendo, mas o estado da interface mudou desde então (abas de sequência, Índice de Sequência, medidor de áudio, diálogos próprios). Para o estado atual, veja a página [03 da wiki](../../wiki/03.-Design-System-e-Interface-NLE.md) e a skill [`capiau-nle-design-system`](../../.agents/skills/capiau-nle-design-system/SKILL.md).
+
 Para o próximo chat de design. Lê isto primeiro.
 
 - Canvas da revisão: https://claude.ai/artifact/JDhFzyGPU2hnnxjszUZGtr (quadros 1–7; os quadros 2 e 3

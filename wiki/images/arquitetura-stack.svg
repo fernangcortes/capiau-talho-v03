@@ -41,7 +41,7 @@
     <text x="25" y="115" fill="#e2e8f0" font-family="sans-serif" font-size="12">• InsightFace ONNX (CPU)</text>
     <text x="25" y="140" fill="#e2e8f0" font-family="sans-serif" font-size="12">• PySceneDetect (Cortes)</text>
     <text x="25" y="165" fill="#e2e8f0" font-family="sans-serif" font-size="12">• FFmpeg 6.0+ Pipeline</text>
-    <text x="25" y="190" fill="#e2e8f0" font-family="sans-serif" font-size="12">• DeepFilterNet Denoise</text>
+    <text x="25" y="190" fill="#e2e8f0" font-family="sans-serif" font-size="12">• DPDFNet Denoise (IA local)</text>
   </g>
 
   <!-- Arrows -->

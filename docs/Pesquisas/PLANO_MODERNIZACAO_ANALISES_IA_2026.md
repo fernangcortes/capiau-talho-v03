@@ -3,6 +3,9 @@
 **Documento Técnico Master de Arquitetura, Engenharia de Prompts e Roteiro de Migração**  
 **Data**: 2026-09-29  
 **Status**: Aprovado para Implementação  
+
+> **Nota de 18/12/2026 (conferida no código):** este plano descreve a meta, não o estado atual. O reconhecimento facial **ainda usa YuNet + SFace 128-d** (`src/services/pipeline.py`, `src/vision/face_engine.py`, rotas `/api/faces/*`); a migração para SCRFD + ArcFace 512-d **não foi feita**, e o `LocalBackend` sem `data/models/w600k_mbf.onnx` cai num vetor de 512 valores que não é reconhecimento facial. O `PROMPT_REGISTRY` tem 20 prompts, não 19. Os motores do Sistema 1 foram repesquisados em [`PESQUISA_INICIAL_SISTEMA1_2026-12.md`](./PESQUISA_INICIAL_SISTEMA1_2026-12.md). Estado vivo: seção 1.2 do [Grande Plano](../planos/GRANDE_PLANO_UNIFICADO_2026-11.md).
+
 **Versão**: 1.0.0  
 **Autor**: Equipe de Engenharia e Arquitetura CapIAu-Talho  
 **Ambiente Alvo**: Windows Desktop / Python 3.12–3.14 / SQLite / Qdrant Embutido / OpenRouter & Direct Providers  

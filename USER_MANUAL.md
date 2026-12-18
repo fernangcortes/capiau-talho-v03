@@ -136,7 +136,7 @@ Para a IA classificar seus clipes logo na ingestão:
 2. No menu lateral direito, clique em **Transcrever Vídeo Atual**.
 3. A transcrição roda na nuvem (AssemblyAI, usando a sua chave) e o texto completo aparece no painel direito, dividido por falantes (ex.: *Speaker A*, *Speaker B*) com marcas de tempo.
 4. **Dica de ouro:** clique em qualquer palavra ou frase e o player pula exatamente para aquele ponto da fala.
-5. **Assistente de diarização.** Na parte superior direita da transcrição está a **Gaveta de Pistas**, que aponta possíveis erros de atribuição de falante (falas muito longas com silêncio no meio, ou um rosto diferente do falante indicado).
+5. **Assistente de diarização.** Na parte superior direita da transcrição está o **Assistente de Falas & Pistas**, que aponta possíveis erros de atribuição de falante (falas muito longas com silêncio no meio, ou um rosto diferente do falante indicado).
 6. **Inspetor de Balão (waveform).** Clique com o botão direito sobre o nome de um falante em um balão de transcrição. Uma gaveta lateral mostra o **Inspetor de Fala**, com uma forma de onda interativa:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
