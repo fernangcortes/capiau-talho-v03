@@ -501,7 +501,7 @@ def list_timelines(
     )
 
 
-@router.put("/api/timeline/tabs/state")
+@router.put("/api/timeline/tabs/state", dependencies=[Depends(require_local_auth)])
 def sync_timeline_tabs_state(
     payload: TimelineTabsStatePayload,
     conn: sqlite3.Connection = Depends(get_db_conn),
@@ -529,7 +529,7 @@ def get_timeline_detail(timeline_id: int, conn: sqlite3.Connection = Depends(get
     return result
 
 
-@router.patch("/api/timeline/{timeline_id}")
+@router.patch("/api/timeline/{timeline_id}", dependencies=[Depends(require_local_auth)])
 def update_timeline_detail(
     timeline_id: int,
     payload: TimelineUpdate,
@@ -548,9 +548,9 @@ def update_timeline_detail(
         kwargs["tracks"] = [t.model_dump() for t in payload.tracks]
     if "fps" in fields and payload.fps is not None:
         kwargs["fps"] = payload.fps
-    if "width" in fields:
+    if "width" in fields and payload.width is not None:
         kwargs["width"] = payload.width
-    if "height" in fields:
+    if "height" in fields and payload.height is not None:
         kwargs["height"] = payload.height
     if "kind" in fields and payload.kind is not None:
         kwargs["kind"] = payload.kind
@@ -573,7 +573,7 @@ def update_timeline_detail(
     return {"status": "success", "timeline_id": timeline_id, "timeline": detail}
 
 
-@router.post("/api/timeline/{timeline_id}/duplicate")
+@router.post("/api/timeline/{timeline_id}/duplicate", dependencies=[Depends(require_local_auth)])
 def duplicate_timeline(
     timeline_id: int,
     payload: Optional[TimelineDuplicatePayload] = None,
@@ -600,7 +600,7 @@ def duplicate_timeline(
     return {"status": "success", "timeline_id": new_id, "timeline": detail}
 
 
-@router.delete("/api/timeline/{timeline_id}")
+@router.delete("/api/timeline/{timeline_id}", dependencies=[Depends(require_local_auth)])
 def delete_timeline(timeline_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Remove definitivamente uma timeline do banco de dados."""
     deleted = ProjectRepository.delete_timeline(conn, timeline_id)

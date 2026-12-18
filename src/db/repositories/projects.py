@@ -406,6 +406,8 @@ class ProjectRepository:
             params.append(parent_timeline_id)
         if is_open is not _UNSET:
             open_bool = bool(is_open)
+            if is_active is not _UNSET and bool(is_active):
+                open_bool = True  # ativa implica aberta
             sets.append("is_open = ?")
             params.append(int(open_bool))
             if not open_bool and is_active is _UNSET:
@@ -527,21 +529,28 @@ class ProjectRepository:
     ) -> List[Dict[str, Any]]:
         """Sincroniza atomicamente quais abas estão abertas, a ordem (`tab_order`) e qual está ativa no projeto."""
         cursor = conn.cursor()
+        owned = {
+            int(r["id"])
+            for r in cursor.execute("SELECT id FROM timeline WHERE project_id = ?", (project_id,)).fetchall()
+        }
         seen: List[int] = []
         seen_set = set()
         for raw_id in open_timeline_ids or []:
             tid = int(raw_id)
-            if tid not in seen_set:
+            if tid in owned and tid not in seen_set:
                 seen_set.add(tid)
                 seen.append(tid)
 
+        active_int: Optional[int] = None
         if active_timeline_id is not None:
-            active_int = int(active_timeline_id)
-            if active_int not in seen_set:
-                seen_set.add(active_int)
-                seen.append(active_int)
-        else:
-            active_int = seen[0] if seen else None
+            cand = int(active_timeline_id)
+            if cand in owned:
+                active_int = cand
+                if cand not in seen_set:
+                    seen_set.add(cand)
+                    seen.append(cand)
+        if active_int is None and seen:
+            active_int = seen[0]
 
         cursor.execute(
             "UPDATE timeline SET is_open = 0, is_active = 0 WHERE project_id = ?",
