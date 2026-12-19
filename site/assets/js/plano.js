@@ -188,6 +188,16 @@
             delivered: "sherpa_worker.py + sherpa_palavras.py (janelas 25 s ±4 s + remendo de lacunas), catálogo com revisão/SHA-256/CC-BY-4.0 (modelos_locais.py + modelosLocais.js + CREDITOS_TERCEIROS.md), alinhamento.py (Nível 1 lcs_energia −96,1% erro médio na edição; Nível 2 wav2vec2_ctc_ptbr opcional sob demanda), rota POST /api/video/{id}/transcript/realign, sync_dialogue_utterances com is_overlapping (sem duplicar dialogue_word e sem mexer no schema), badge âmbar FALA SOBREPOSTA em sequenceIndex.js, extensão de asr_comparar.py (S/D/I, LCS tempo, --gabarito, --silencio) e docs/MEDICAO_PARAKEET.md. Validado com 106 pytests, 13/13 partes do autoteste Node e timeline 'Teste 4C — Parakeet e Fala Sobreposta' (ID 70) no Making of Monstro.",
             changed: "A sonda no sherpa-onnx 1.13.8 revelou que OfflineRecognizer.from_transducer fixa feature_dim=80 e normalize_samples=True, zerando áudios [-1, 1]; resolvido montando OfflineRecognizerConfig com feature_dim=128 e normalize_samples=False. Janelas ajustadas para 25 s (mitigando bug #4509 do encoder int8) com remendo leve de lacunas já incluído. Como fa-models exige sherpa-onnx v2.0.3+ (quebrando o pin do denoise) e não tem pacote PT-BR pronto, adotamos a Opção A em src/transcription/alinhamento.py.",
         },
+        {
+            id: "4B",
+            title: "Estágio 4B — Legendas Profissionais, Karaokê, Auditoria de Voz e 4B-idx",
+            status: "wip",
+            statusLabel: "🔧 Na branch feat/4b-legendas · falta revisão T4 (Antigravity) e teste manual",
+            commits: "10d29ae · revisão Claude f022cd6 · merge da main ac45fdc · correções dd86a73 / 5580924 · docs 58d8cd4",
+            planned: "Frente C (E0–E9): legendas no padrão de cinema/streaming (42×2, 17 cps, 5/6–7 s), karaokê palavra a palavra com a tipografia do player, trava contra palavras inventadas no silêncio, exportação pelo servidor (matando o gerador JS solto em panels.js) e o gancho 4B-idx no Índice.",
+            delivered: "Assistente Gerar legendas (Alt+Shift+C) com prévia, modo clássico e karaokê, IN–OUT, escolha de pistas e regeneração que preserva as legendas editadas; agrupamento com snap a cortes, desvio de GC, diálogo com travessão e posição para Libras; auditoria de voz e filtro de alucinação no silêncio final (alucinacao.py, legendas_fonte.py); exportação SRT/VTT/ASS/SRV3/DCP (SRT, SMPTE e Interop XML)/REVISAO.md, SRT ao lado do OTIO/XML; 22 configurações legendas.* no painel; 3 ferramentas MCP (get/update/export_sequence_subtitles); aba/filtro Legendas no Índice com selos CPS, 42×2, PISCA CORTE, ÓRFÃ e revisão ESCUTAR/CONFIRMAR.",
+            changed: "A revisão do Claude Code (18/12) achou 12 problemas e o reteste achou mais 2; todos corrigidos em 19/12: OTIO/XML e todo export de legenda pelo modal davam 500 (função inexistente), o assistente quebrava com ReferenceError, karaokê editado não acendia a última palavra e saía com o texto antigo no ASS/VTT, regenerar um trecho apagava o resto, idioma sem validação gravava fora da pasta, 21 das 22 configurações eram ignoradas, karaokê poluía o filtro de avisos, o Índice comparava a legenda errada e não via cortes, DCP fixo em 24 fps, MCP editava GC e criava legenda no centro, e test_mcp_3a com contagem antiga. Timeline de teste pronta: Teste 4B — Legendas (revisão), id 69 no Making of Monstro. Faltam a revisão T4 no Antigravity, o teste manual do Fernando e o merge na main.",
+        },
     ];
 
     const STAGES = [
@@ -643,8 +653,8 @@
             journey: "Concluído e validado com HLG real (IMG_2367.MOV, 39,57 dB proxy×master) e IMG_2826.CR2. A revisão T4 corrigiu bug crítico em media.py (proxy_path SDR virava None), adicionou guarda 409 contra regeneração concorrente e cancelamento em ingest.py/panels.js.",
         },
         {
-            id: "4B", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Planejado",
-            meta: "Estimativa: ~1 semana",
+            id: "4B", stage: 4, track: "v2", status: "wip", statusLabel: "🔧 Na branch · falta revisão T4 e teste manual",
+            meta: "Branch feat/4b-legendas · 10d29ae + correções dd86a73 / 5580924 · aguardando T4 (Antigravity)",
             origin: "C_legendas.md (E0–E9)",
             title: "Legendas Profissionais & Karaokê via D1",
             deps: ["1C"], unlocks: ["4C", "4E"],
@@ -668,7 +678,7 @@
                 ],
             },
             files: ["src/export/subtitles_export.py", "src/ui/js/panels.js"],
-            journey: "Elimina o gerador client-side morto em panels.js:2631-2679. Gancho Índice (Onda IV / 4B-idx): aba/filtro Legendas revisa quebras >42×2 e velocidade >17 cps direto pelo teclado.",
+            journey: "Implementado na branch feat/4b-legendas: o gerador client-side morto de panels.js saiu, as exportações vêm do servidor e o Índice ganhou a aba/filtro Legendas (4B-idx). A revisão do Claude Code achou 12 problemas (2 bloqueavam o merge) e o reteste mais 2; todos corrigidos e cobertos por testes em 19/12. Antes do merge: revisão T4 no Antigravity e teste manual na timeline 69 (Making of Monstro).",
         },
         {
             id: "4C", stage: 4, track: "a2", status: "done", statusLabel: "✅ Concluído",
