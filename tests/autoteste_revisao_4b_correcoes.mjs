@@ -1,7 +1,11 @@
 // tests/autoteste_revisao_4b_correcoes.mjs — regressão dos itens 2, 3 e 4 da revisão do 4B.
 import assert from "node:assert/strict";
 import { estadoTitulo, palavrasKaraokeEfetivas } from "../src/ui/js/tituloRender.js";
-import { mesclarRegeneracao, legendaNoEscopo } from "../src/ui/js/legendaClipes.js";
+import { mesclarRegeneracao, legendaNoEscopo, cuesParaClipes } from "../src/ui/js/legendaClipes.js";
+import { regrasDasConfiguracoes, cpsParaIdioma } from "../src/ui/js/legendaConfig.js";
+import { REGRAS_CLASSICAS_PADRAO, agruparClassico } from "../src/ui/js/legendaAgrupamento.js";
+import { avaliarCue } from "../src/ui/js/legendaAvisos.js";
+import { buildSequenceIndexRows, detectSubtitleStatus } from "../src/ui/js/sequenceIndex.js";
 
 // ---------------------------------------------------------------- item 3
 // Karaokê com texto editado de 3 para 4 palavras: a chave de estado precisa seguir os
@@ -93,4 +97,86 @@ import { mesclarRegeneracao, legendaNoEscopo } from "../src/ui/js/legendaClipes.
     assert.equal(op.maxCps, 15);
 }
 
-console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3 e 4)");
+
+// ---------------------------------------------------------------- item 7
+// As configurações legendas.* do painel chegam ao assistente.
+{
+    const vazio = regrasDasConfiguracoes({});
+    assert.equal(vazio.classicas.cpl, REGRAS_CLASSICAS_PADRAO.cpl, "sem config = padrões antigos");
+    assert.equal(vazio.classicas.pre_roll_quadros, REGRAS_CLASSICAS_PADRAO.pre_roll_quadros);
+    assert.equal(cpsParaIdioma(vazio, "pt-BR"), 17);
+    assert.equal(cpsParaIdioma(vazio, "en-US"), 20);
+
+    const cfg = regrasDasConfiguracoes({
+        "legendas.max_cpl": { value: 30, origin: "project" },
+        "legendas.max_cps": { value: 15, origin: "global" },
+        "legendas.max_cps_en": 22,
+        "legendas.pre_roll_quadros": { value: 3 },
+        "legendas.dinamico_max_palavras": { value: 2 },
+        "legendas.snap_cortes": { value: false },
+        "legendas.silencio_db": { value: -42 },
+        "legendas.preset_classico": { value: "meu_preset" },
+    });
+    assert.equal(cfg.classicas.cpl, 30);
+    assert.equal(cfg.classicas.pre_roll_quadros, 3);
+    assert.equal(cfg.dinamicas.max_palavras, 2);
+    assert.equal(cfg.dialogo.snapCortes, false);
+    assert.equal(cfg.fonte.silencio_db, -42);
+    assert.equal(cfg.presets.classica, "meu_preset");
+    assert.equal(cpsParaIdioma(cfg, "pt-BR"), 15);
+    assert.equal(cpsParaIdioma(cfg, "en"), 22);
+
+    // O limite de caracteres configurado muda de fato a quebra das linhas.
+    const fala = "isso aqui é uma frase razoavelmente comprida para testar a quebra de linha do agrupador".split(" ");
+    const pals = fala.map((t, i) => ({ texto: t, ini: i * 0.3, fim: i * 0.3 + 0.25, falante: "A", conf: 1 }));
+    const cues = agruparClassico(pals, { ...cfg.classicas, fps: 24, cps: 30 });
+    assert.ok(cues.length > 0);
+    for (const c of cues) for (const ln of c.linhas) assert.ok(ln.length <= 30, `linha > 30: "${ln}"`);
+}
+
+// ---------------------------------------------------------------- item 8
+// Karaokê não polui "Leg. c/ aviso": blocos colados e curtos são o desenho.
+{
+    const F = 1 / 24;
+    const curto = { ini: 0, fim: 0.4, texto: "eu sou a Virshna" };
+    const prox = { ini: 0.4 + F };
+    const classica = avaliarCue(curto, prox, { fps: 24 }).map(a => a.codigo);
+    assert.ok(classica.includes("INTERVALO") && classica.includes("DUR_CURTA") && classica.includes("CPS_ALTO"));
+    const dinamica = avaliarCue(curto, prox, { fps: 24, modo: "dinamica" }).map(a => a.codigo);
+    assert.deepEqual(dinamica, [], "karaokê sem INTERVALO/DUR_CURTA/CPS_ALTO");
+    // Sobreposição continua sendo erro no karaokê.
+    assert.ok(avaliarCue(curto, { ini: 0.2 }, { fps: 24, modo: "dinamica" }).some(a => a.codigo === "SOBREPOE_PROXIMA"));
+
+    const [clipDin] = cuesParaClipes([{ ini: 0, fim: 0.4, texto: "eu sou", palavras: [] }], { modo: "dinamica", regras: { cps: 17, dur_min: 0.83 } });
+    assert.equal(clipDin.legenda.regras.modo, "dinamica");
+    assert.equal(clipDin.legenda.regras.dur_min, undefined, "não grava regras clássicas no karaokê");
+    // clipDin ocupa os quadros 0–10; a próxima entra no quadro 11 (1 quadro de folga).
+    const st = detectSubtitleStatus(clipDin, { ...clipDin, timelineStartFrame: 11, timeline_start: 11 / 24 }, 24);
+    assert.deepEqual(st.avisos, [], "karaokê colado sem avisos no índice");
+    assert.equal(st.hasAlert, false, "índice não marca karaokê colado como aviso");
+}
+
+// ---------------------------------------------------------------- item 9
+// Índice: a "próxima" é a próxima no tempo, e o corte de vídeo acende "PISCA CORTE".
+{
+    const leg = (id, ini, dur) => ({
+        id, type: "text", track: "T1", textCategory: "subtitle", text: "Uma fala curta.",
+        timeline_start: ini, in: 0, out: dur, legenda: { v: 1, modo: "classica", tipo: "fala" },
+    });
+    // Ordem de criação invertida: C (20 s) foi criada antes de A (0 s) e B (3 s).
+    const A = leg("A", 0, 2.0), B = leg("B", 2.0 + 1 / 24, 2.0), C = leg("C", 20, 2.0);
+    const video = { id: "v1", type: "video", track: "V1", timeline_start: 0, in: 0, out: 20.2, video_id: 1 };
+    const rows = buildSequenceIndexRows({
+        cuts: [C, video, A, B],
+        tracks: [{ id: "V1", kind: "video" }, { id: "T1", kind: "text" }],
+        fps: 24,
+    });
+    const linha = (id) => rows.find(r => r.targetId === id);
+    assert.ok(linha("A") && linha("C"), "linhas das legendas existem");
+    assert.match(String(linha("A").notes || ""), /Intervalo menor/, "A compara com B (1 quadro depois), não com C");
+    assert.doesNotMatch(String(linha("C").notes || ""), /Intervalo|Sobrepõe/, "C é a última no tempo: sem próxima");
+    assert.ok(linha("C").badges.some(b => b.text === "PISCA CORTE"), "corte de vídeo em 20,2 s acende PISCA CORTE em C");
+    assert.ok(!linha("A").badges.some(b => b.text === "PISCA CORTE"), "A não atravessa corte");
+}
+
+console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3, 4, 7, 8 e 9)");

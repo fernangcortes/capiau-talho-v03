@@ -182,8 +182,8 @@ def test_tool_registry_counts_and_schemas():
     assert len(chat_tools) == 17
     mcp_full = TOOL_REGISTRY.to_mcp_tools(profile="full")
     mcp_lite = TOOL_REGISTRY.to_mcp_tools(profile="lite")
-    assert len(mcp_full) == 29
-    assert len(mcp_lite) == 10
+    assert len(mcp_full) == 32
+    assert len(mcp_lite) == 11
 
     for item in chat_tools:
         params = item["function"]["parameters"]
@@ -272,14 +272,14 @@ def test_mcp_http_security_and_lifecycle(isolated_env, monkeypatch):
         headers=s_headers,
         json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
     )
-    assert len(r_list_full.json()["result"]["tools"]) == 29
+    assert len(r_list_full.json()["result"]["tools"]) == 32
 
     r_list_lite = client.post(
         "/mcp?profile=lite",
         headers=s_headers,
         json={"jsonrpc": "2.0", "id": 4, "method": "tools/list"},
     )
-    assert len(r_list_lite.json()["result"]["tools"]) == 10
+    assert len(r_list_lite.json()["result"]["tools"]) == 11
 
     # 5. tools/call read-only
     r_overview = client.post(
@@ -496,7 +496,7 @@ def test_mcp_http_security_and_lifecycle(isolated_env, monkeypatch):
     r_schemas = client.get("/api/tools/schemas")
     assert r_schemas.status_code == 200
     schemas_payload = r_schemas.json()
-    assert len(schemas_payload["mcp_tools"]) == 29
+    assert len(schemas_payload["mcp_tools"]) == 32
     assert schemas_payload["webmcp_tools"] == export_webmcp_tool_specs()
 
 
@@ -679,10 +679,10 @@ def test_mcp_perfil_lite_bloqueia_execucao_de_tool_full(isolated_env):
     # tools/list numa conexão lite não sobe para full; numa full pode descer para lite
     up = client.post("/mcp?profile=lite", headers=auth, json={
         "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"profile": "full"}})
-    assert len(up.json()["result"]["tools"]) == 10
+    assert len(up.json()["result"]["tools"]) == 11
     down = client.post("/mcp?profile=full", headers=auth, json={
         "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"profile": "lite"}})
-    assert len(down.json()["result"]["tools"]) == 10
+    assert len(down.json()["result"]["tools"]) == 11
 
 
 def test_mcp_falha_do_handler_vira_isError(isolated_env, monkeypatch):
@@ -1050,7 +1050,7 @@ def test_stdio_bridge_e2e_subprocess_and_configs(isolated_env):
         lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
         assert len(lines) == 3  # notification não gera saída
         assert lines[0]["id"] == 1 and lines[0]["result"]["serverInfo"]["name"] == "capiau-talho"
-        assert lines[1]["id"] == 2 and len(lines[1]["result"]["tools"]) == 10
+        assert lines[1]["id"] == 2 and len(lines[1]["result"]["tools"]) == 11
         assert lines[2]["id"] == 3 and lines[2]["result"]["structuredContent"]["counts"]["videos"] == 2
 
         # Healthcheck CLI

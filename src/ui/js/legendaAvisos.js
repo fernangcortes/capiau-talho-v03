@@ -21,6 +21,10 @@ export function avaliarCue(cue, proxCue = null, regrasIn = {}, contexto = {}) {
     const fps = Number(regras.fps) || 24;
     const F = 1 / fps;
     const gapMin = Math.max(1, Number(regras.gap_quadros) || 2) * F;
+    // Karaokê (modo dinâmico): blocos curtos e colados (fim = próximo início − 1 quadro)
+    // são o desenho, e o texto acompanha a fala palavra a palavra. INTERVALO, DUR_CURTA e
+    // CPS_ALTO só poluiriam o filtro "Leg. c/ aviso"; sobreposição e corte continuam valendo.
+    const dinamica = regras.modo === "dinamica" || cue?.modo === "dinamica";
 
     const linhas = Array.isArray(cue?.linhas)
         ? cue.linhas.map(String)
@@ -51,7 +55,7 @@ export function avaliarCue(cue, proxCue = null, regrasIn = {}, contexto = {}) {
     }
 
     // CPS (velocidade de leitura)
-    if (dur > 1e-4 && chars > 0) {
+    if (!dinamica && dur > 1e-4 && chars > 0) {
         const cps = chars / dur;
         if (cps > 20) {
             avisos.push({
@@ -69,7 +73,7 @@ export function avaliarCue(cue, proxCue = null, regrasIn = {}, contexto = {}) {
     }
 
     // Duração mínima e máxima
-    if (dur < regras.dur_min - 1e-3) {
+    if (!dinamica && dur < regras.dur_min - 1e-3) {
         avisos.push({
             codigo: "DUR_CURTA",
             nivel: "warn",
@@ -94,7 +98,7 @@ export function avaliarCue(cue, proxCue = null, regrasIn = {}, contexto = {}) {
                 nivel: "error",
                 mensagem: `Sobrepõe a próxima legenda em ${Math.abs(gap).toFixed(2)} s.`,
             });
-        } else if (gap < gapMin - 0.002) {
+        } else if (!dinamica && gap < gapMin - 0.002) {
             avisos.push({
                 codigo: "INTERVALO",
                 nivel: "warn",

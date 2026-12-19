@@ -18,6 +18,7 @@ import {
     CLIP_COLOR_LABELS
 } from "./timelineState.js";
 import { avaliarCue, metricasCue } from "./legendaAvisos.js";
+import { extrairContextoVisual } from "./legendaProjecao.js";
 
 export const FLASH_FRAME_MAX_FRAMES = 5;
 export const MICRO_GAP_MAX_FRAMES = FLASH_FRAME_MAX_FRAMES;
@@ -164,7 +165,7 @@ export function detectColorStatus(video) {
  * Diagnóstico de legenda (Estágio 4B, gancho 4B-idx): avalia CPS, quebras 42×2,
  * pisca perto de corte, posição topo/GC, CC/som e status de revisão (ESCUTAR/CONFIRMAR/REVISADO).
  */
-export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24) {
+export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24, contexto = {}) {
     if (!cut || cut.type !== "text" || !cut.legenda) return null;
     const leg = cut.legenda;
     const safeFps = Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 24;
@@ -185,15 +186,18 @@ export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24) {
             : Number(nextSubtitleCut.timeline_start || 0);
         proxCue = { ini: pIni };
     }
-    const regras = { ...(leg.regras || {}), fps: safeFps };
-    const avisos = avaliarCue(cue, proxCue, regras);
+    // modo vai junto: no karaokê os blocos são colados de propósito (ver avaliarCue).
+    const regras = { ...(leg.regras || {}), modo: leg.modo || "classica", fps: safeFps };
+    // contexto.cortesVideo: sem ele o selo "PISCA CORTE" nunca aparecia no índice.
+    const avisos = avaliarCue(cue, proxCue, regras, contexto || {});
     const m = metricasCue(cue);
     const rev = leg.revisao || {};
     const statusRev = rev.status === "revisado" ? "revisado" : "pendente";
     const tagRev = String(rev.tag || "").toUpperCase();
     const badges = [];
 
-    if (m.cps > (regras.cps || 17) + 0.5) {
+    // Karaokê acompanha a fala palavra a palavra: ritmo de leitura não se aplica.
+    if (regras.modo !== "dinamica" && m.cps > (regras.cps || 17) + 0.5) {
         badges.push({ kind: "subtitle", text: `CPS ${m.cps.toFixed(1)}`, tone: m.cps > 20 ? "rose" : "amber" });
     }
     if (avisos.some(a => a.codigo === "CPL" || a.codigo === "LINHAS")) {
@@ -621,11 +625,26 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         }
     }
     const nextSubtitleByCut = new Map();
+    const inicioS = (c) => (Number.isFinite(c.timelineStartFrame)
+        ? c.timelineStartFrame / fps
+        : Number(c.timeline_start || 0));
     for (const list of subsByTrack.values()) {
+        // A "próxima" legenda é a próxima NO TEMPO, não no array (que segue a ordem de criação).
+        list.sort((a, b) => inicioS(a) - inicioS(b));
         for (let i = 0; i + 1 < list.length; i++) {
             nextSubtitleByCut.set(list[i], list[i + 1]);
         }
     }
+    // Cortes de vídeo para o aviso PISCA_CORTE: calculados uma vez e só se houver legenda.
+    let _ctxLeg = null;
+    const contextoLegendas = () => {
+        if (!_ctxLeg) {
+            _ctxLeg = extrairContextoVisual(
+                { fps, tracks, cuts, muteHiddenTracksPlayback: timelineState.muteHiddenTracksPlayback },
+            );
+        }
+        return _ctxLeg;
+    };
     const rows = [];
 
     // 1. Clipes
@@ -715,7 +734,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
             : null;
         const overlappingSpeech = Boolean(overlapStatus);
         const nextSubCut = cut.legenda ? (nextSubtitleByCut.get(cut) || null) : null;
-        const subtitleStatus = cut.legenda ? detectSubtitleStatus(cut, nextSubCut, fps) : null;
+        const subtitleStatus = cut.legenda ? detectSubtitleStatus(cut, nextSubCut, fps, contextoLegendas()) : null;
         const isSubtitle = Boolean(subtitleStatus);
         const subtitleAlert = Boolean(subtitleStatus && subtitleStatus.hasAlert);
         const hasAlert = offline || flashFrame || mutedOrDisabled || outOfSync || foraDoProjeto || technicalMismatch || colorAlert || overlappingSpeech || subtitleAlert;

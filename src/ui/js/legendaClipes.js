@@ -74,14 +74,24 @@ export function cuesParaClipes(cues, opcoes = {}) {
             orfa: false,
             gerada_em: geradaEm,
             revisao: cue.revisao ? { ...cue.revisao } : { status: "pendente", tag: "", nota: "" },
-            regras: {
-                cpl: regrasSnapshot.cpl ?? 42,
-                linhas: regrasSnapshot.linhas ?? 2,
-                cps: regrasSnapshot.cps ?? 17,
-                dur_min: regrasSnapshot.dur_min ?? (5 / 6),
-                dur_max: regrasSnapshot.dur_max ?? 7.0,
-                gap_quadros: regrasSnapshot.gap_quadros ?? 2,
-            },
+            // No karaokê as regras clássicas (dur_min 0,83 s, 17 cps) não se aplicam:
+            // guardar só o que vale para ele, com `modo`, para o índice avaliar certo.
+            regras: cueModo === "dinamica"
+                ? {
+                    modo: "dinamica",
+                    linhas: regrasSnapshot.linhas ?? 2,
+                    max_palavras: regrasSnapshot.max_palavras ?? 4,
+                    pausa_s: regrasSnapshot.pausa_s ?? 0.15,
+                    dur_max: regrasSnapshot.dur_max ?? 7.0,
+                }
+                : {
+                    cpl: regrasSnapshot.cpl ?? 42,
+                    linhas: regrasSnapshot.linhas ?? 2,
+                    cps: regrasSnapshot.cps ?? 17,
+                    dur_min: regrasSnapshot.dur_min ?? (5 / 6),
+                    dur_max: regrasSnapshot.dur_max ?? 7.0,
+                    gap_quadros: regrasSnapshot.gap_quadros ?? 2,
+                },
         };
 
         if (cueModo === "dinamica") {

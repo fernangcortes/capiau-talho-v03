@@ -12,6 +12,8 @@ import { projetarPalavras } from "./legendaProjecao.js";
 import { agruparClassico, agruparDinamico } from "./legendaAgrupamento.js";
 import { avaliarCue, metricasCue } from "./legendaAvisos.js";
 import { cuesParaClipes, mesclarRegeneracao } from "./legendaClipes.js";
+import { regrasDasConfiguracoes, cpsParaIdioma } from "./legendaConfig.js";
+import { TEXT_PRESETS } from "./textPresets.js";
 
 function _esc(s) {
     return String(s ?? "")
@@ -34,6 +36,7 @@ export class LegendasUIManager {
         this._fontesCache = null;
         this._ultimoPreview = null;
         this._suspeitasIgnoradas = new Set(); // chaves `${vid}:${indice}` mantidas pelo usuário
+        this._cfg = regrasDasConfiguracoes({}); // configurações legendas.* (recarregadas a cada abertura)
         this._initialized = false;
     }
 
@@ -51,6 +54,42 @@ export class LegendasUIManager {
         this._popularPistasAudio();
         this.modal.classList.add("active");
         this._atualizarStatus("Clique em \"Gerar Prévia\" para carregar transcrições e auditar a voz.");
+        this._carregarConfiguracoes();
+    }
+
+    /** Lê as configurações `legendas.*` (projeto > global > padrão) e põe os valores
+     *  iniciais no diálogo. Falha de rede = padrões antigos, sem travar o diálogo. */
+    async _carregarConfiguracoes() {
+        try {
+            const resp = await CapIAuAPI.fetchSettings(STATE.currentProjectId ?? null);
+            this._cfg = regrasDasConfiguracoes(resp?.values || {});
+        } catch (_) {
+            this._cfg = regrasDasConfiguracoes({});
+        }
+        this._aplicarConfiguracoesNoDialogo();
+    }
+
+    _aplicarConfiguracoesNoDialogo() {
+        const d = this._cfg.dialogo;
+        const marcar = (id, v) => { const el = this._el(id); if (el) el.checked = Boolean(v); };
+        marcar("leg-gen-snap-cuts", d.snapCortes);
+        marcar("leg-gen-avoid-gcs", d.desviarGcs);
+        marcar("leg-gen-dash-dialogue", d.dialogoTravessao);
+        marcar("leg-gen-filter-halluc", d.filtrarAlucinacao);
+        marcar("leg-gen-audit-voice", d.auditarVoz);
+        this._sincronizarCpsComIdioma();
+    }
+
+    _sincronizarCpsComIdioma() {
+        const cpsEl = this._el("leg-gen-max-cps");
+        const idioma = this._el("leg-gen-lang")?.value || "pt-BR";
+        if (cpsEl) cpsEl.value = String(cpsParaIdioma(this._cfg, idioma));
+    }
+
+    /** Preset de texto escolhido no painel para o modo (ou o embutido em cuesParaClipes). */
+    _presetDoModo(modo) {
+        const id = this._cfg.presets[modo === "dinamica" ? "dinamica" : "classica"];
+        return (TEXT_PRESETS || []).find(p => p && p.id === id) || null;
     }
 
     close() {
@@ -94,7 +133,8 @@ export class LegendasUIManager {
         const libras = this._el("leg-gen-libras")?.value || "";
         const regMode = this._el("leg-gen-regen-mode")?.value || "preservar_editadas";
         const desloc = parseInt(this._el("leg-gen-shift-frames")?.value || "0", 10) || 0;
-        const maxCps = parseFloat(this._el("leg-gen-max-cps")?.value || (idioma.startsWith("en") ? "20" : "17")) || 17;
+        const cpsCfg = cpsParaIdioma(this._cfg || regrasDasConfiguracoes({}), idioma);
+        const maxCps = parseFloat(this._el("leg-gen-max-cps")?.value || String(cpsCfg)) || cpsCfg;
         return {
             modo,
             idioma,
@@ -208,6 +248,8 @@ export class LegendasUIManager {
                 ranges_by_video: rangesByVideo,
                 filtrar_alucinacao: op.filtrarAlucinacao,
                 auditar_voz: op.auditarVoz,
+                silencio_db: this._cfg.fonte.silencio_db,
+                silencio_min_s: this._cfg.fonte.silencio_min_s,
             });
             this._fontesCache = resp?.videos || {};
             this._suspeitasIgnoradas.clear();
@@ -272,7 +314,10 @@ export class LegendasUIManager {
             aplicarRemocaoSuspeitas: op.filtrarAlucinacao,
         });
 
+        // Configurações do painel primeiro; as escolhas feitas no diálogo por cima.
         const regras = {
+            ...(op.modo === "dinamica" ? this._cfg.dinamicas : this._cfg.classicas),
+            modo: op.modo,
             fps,
             cps: op.maxCps,
             idioma: op.idioma,
@@ -369,6 +414,7 @@ export class LegendasUIManager {
         const fps = Number(TIMELINE_STATE.fps) || 24;
         const novosClipes = cuesParaClipes(cues, {
             fps,
+            preset: this._presetDoModo(op.modo),
             modo: op.modo,
             idioma: op.idioma,
             regras,
@@ -400,13 +446,19 @@ export class LegendasUIManager {
 
         // Qualquer ajuste de regra recalcula instantaneamente a prévia se já carregada.
         [
-            "leg-gen-mode", "leg-gen-lang", "leg-gen-range", "leg-gen-libras",
+            "leg-gen-mode", "leg-gen-range", "leg-gen-libras",
             "leg-gen-shift-frames", "leg-gen-max-cps", "leg-gen-snap-cuts",
             "leg-gen-avoid-gcs", "leg-gen-dash-dialogue", "leg-gen-speaker-tags",
             "leg-gen-filter-halluc",
         ].forEach(id => {
             const el = this._el(id);
             if (el) el.addEventListener("change", () => this._recalcularPreview());
+        });
+        // Trocar o idioma troca o ritmo máximo para o do idioma (max_cps ou max_cps_en).
+        const langEl = this._el("leg-gen-lang");
+        if (langEl) langEl.addEventListener("change", () => {
+            this._sincronizarCpsComIdioma();
+            this._recalcularPreview();
         });
     }
 }

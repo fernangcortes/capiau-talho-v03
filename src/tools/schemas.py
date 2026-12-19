@@ -520,7 +520,7 @@ class GetSequenceSubtitlesArgs(_StrictToolArgs):
 
 
 class SubtitleUpdateItem(_StrictToolArgs):
-    clip_id: Optional[str] = Field(None, description="ID do clipe de legenda existente (omitir para criar novo som CC/LSE).")
+    clip_id: Optional[str] = Field(None, description="ID de um clipe de LEGENDA existente (GC, lower third e títulos são recusados); omitir para criar novo som CC/LSE.")
     text: Optional[str] = Field(None, description="Novo texto da legenda (quebra com \\n).")
     falante_tag: Optional[str] = Field(None, description="Tag CC/LSE de falante, ex.: '[Thiago]'.")
     posicao: Optional[Literal["centro", "dir", "esq", "topo"]] = Field(None, description="Posição na tela (desvio de GC/Libras).")
@@ -546,5 +546,5 @@ class ExportSequenceSubtitlesArgs(_StrictToolArgs):
     cc: bool = Field(False, description="Se true, inclui versão acessível CC/LSE ([Nome] e sons).")
     somente_legendas: bool = Field(True, description="Se true, ignora GCs e cartelas sem bloco legenda.")
     por_palavra: bool = Field(False, description="Se true, emite VTT com tempos por palavra no modo dinâmico.")
-    fps_destino: int = Field(24, ge=1, le=120, description="FPS destino para retemporização DCP (padrão 24).")
-    idioma: str = Field("pt-BR", min_length=2, max_length=16, description="Código de idioma para o nome/cabeçalho do arquivo.")
+    fps_destino: Optional[int] = Field(None, ge=1, le=120, description="FPS destino para retemporização DCP (padrão: o mais próximo da sequência, ex. 29,97 -> 30).")
+    idioma: str = Field("pt-BR", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$", description="Código de idioma BCP-47 para o nome/cabeçalho do arquivo (ex.: pt-BR, en).")

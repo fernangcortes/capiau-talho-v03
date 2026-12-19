@@ -703,31 +703,36 @@ def export_timeline(
     somente_legendas: bool = True,
     cc: bool = False,
     por_palavra: bool = False,
-    fps_destino: int = 24,
+    fps_destino: Optional[int] = None,
     idioma: str = "pt-BR",
 ):
-    """Exporta a timeline em OTIO/XML/EDL ou legendas (SRT/VTT/ASS/SRV3/DCP/REVISAO.md)."""
+    """Exporta a timeline em OTIO/XML/EDL ou legendas (SRT/VTT/ASS/SRV3/DCP/REVISAO.md).
+
+    `fps_destino` (DCP) ausente = cadência mais próxima da sequência."""
     fmt = str(export_format or "").lower().strip()
     if fmt in FORMATOS_LEGENDA:
         from src.export.subtitles_export import exportar_formato_legenda
         from src.export.video_render.comando import sanear_nome
 
         with get_db() as conn:
-            tl = ProjectRepository.get_timeline_by_id(conn, timeline_id)
+            tl = ProjectRepository.get_timeline(conn, timeline_id)
         if not tl:
             raise HTTPException(status_code=404, detail="Timeline não encontrada.")
         seq = _carregar_sequencia_para_relatorio(timeline_id)
         titulo = str(tl.get("name") or f"timeline_{timeline_id}")
-        conteudo, sufixo, media_type = exportar_formato_legenda(
-            seq,
-            fmt,
-            titulo=titulo,
-            somente_legendas=somente_legendas,
-            incluir_cc=cc,
-            por_palavra=por_palavra,
-            fps_destino=fps_destino,
-            idioma=idioma,
-        )
+        try:
+            conteudo, sufixo, media_type = exportar_formato_legenda(
+                seq,
+                fmt,
+                titulo=titulo,
+                somente_legendas=somente_legendas,
+                incluir_cc=cc,
+                por_palavra=por_palavra,
+                fps_destino=fps_destino,
+                idioma=idioma,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         CONFIG.EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
         out_path = CONFIG.EXPORTS_DIR / f"{sanear_nome(titulo)}{sufixo}"
         out_path.write_text(conteudo, encoding="utf-8")

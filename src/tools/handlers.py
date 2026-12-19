@@ -1537,6 +1537,13 @@ def handle_get_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContex
     )
 
 
+def _eh_clipe_legenda(c: Dict[str, Any]) -> bool:
+    """Legenda = clipe de texto com `legenda` ou categoria `subtitle`. GC/lower third não."""
+    if not isinstance(c, dict) or c.get("type") != "text":
+        return False
+    return isinstance(c.get("legenda"), dict) or c.get("textCategory") == "subtitle"
+
+
 def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     import time
 
@@ -1554,11 +1561,16 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
         atualizados = 0
         criados = 0
         nao_encontrados = []
+        recusados = []
 
         for idx, upd in enumerate(updates):
             cid = upd.get("clip_id")
-            if cid and str(cid) in by_id:
-                c = by_id[str(cid)]
+            alvo = by_id.get(str(cid)) if cid else None
+            if cid and alvo is not None and not _eh_clipe_legenda(alvo):
+                # GC, lower third, título comum ou vídeo: esta ferramenta não mexe neles.
+                recusados.append(cid)
+            elif cid and alvo is not None:
+                c = alvo
                 leg = dict(c.get("legenda") or {"v": 1, "modo": "classica", "tipo": "fala"})
                 rev = dict(leg.get("revisao") or {"status": "pendente", "tag": "", "nota": ""})
                 if upd.get("text") is not None:
@@ -1609,6 +1621,15 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                     "backgroundColor": "transparent",
                     "strokeWidth": 3,
                     "strokeColor": "#000000",
+                    # Mesma posição dos clipes do assistente (cuesParaClipes): 50% + 42% = base 92%.
+                    # Sem isto a legenda aparecia no centro da tela.
+                    "posX": 0,
+                    "posY": 42,
+                    "scale": 1.0,
+                    "rotation": 0,
+                    "opacity": 1.0,
+                    "alignment": "center",
+                    "lineHeight": 1.2,
                     "legenda": {
                         "v": 1,
                         "modo": "classica",
@@ -1631,8 +1652,10 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
 
         seq["tracks"] = tracks
         seq["clips"] = clips
+        # updated_at avança: a aba aberta no editor compara este carimbo com o do
+        # rascunho local e percebe que o banco ficou mais novo (sequenceTabs).
         conn.execute(
-            "UPDATE timeline SET sequence_json = ? WHERE id = ?",
+            "UPDATE timeline SET sequence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
             (json.dumps(seq, ensure_ascii=False), tl_id),
         )
         conn.commit()
@@ -1644,6 +1667,7 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
             "atualizados": atualizados,
             "criados": criados,
             "nao_encontrados": nao_encontrados,
+            "recusados_nao_legenda": recusados,
         },
         ensure_ascii=False,
     )
@@ -1665,16 +1689,19 @@ def handle_export_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
     pasta.mkdir(parents=True, exist_ok=True)
     arquivos = []
     for fmt in args.get("formats") or ["srt", "srv3", "revisao_md"]:
-        conteudo, sufixo, _ = exportar_formato_legenda(
-            seq,
-            fmt,
-            titulo=titulo,
-            somente_legendas=bool(args.get("somente_legendas", True)),
-            incluir_cc=bool(args.get("cc", False)),
-            por_palavra=bool(args.get("por_palavra", False)),
-            fps_destino=int(args.get("fps_destino", 24)),
-            idioma=str(args.get("idioma", "pt-BR")),
-        )
+        try:
+            conteudo, sufixo, _ = exportar_formato_legenda(
+                seq,
+                fmt,
+                titulo=titulo,
+                somente_legendas=bool(args.get("somente_legendas", True)),
+                incluir_cc=bool(args.get("cc", False)),
+                por_palavra=bool(args.get("por_palavra", False)),
+                fps_destino=int(args["fps_destino"]) if args.get("fps_destino") else None,
+                idioma=str(args.get("idioma", "pt-BR")),
+            )
+        except ValueError as e:
+            return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)
         out_path = pasta / f"{sanear_nome(titulo)}{sufixo}"
         out_path.write_text(conteudo, encoding="utf-8")
         arquivos.append({"format": fmt, "path": str(out_path), "bytes": len(conteudo.encode("utf-8"))})

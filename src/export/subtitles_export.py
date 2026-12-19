@@ -643,6 +643,28 @@ def generate_revisao_md(sequence_or_cuts: Any, titulo: str = "Timeline") -> str:
     return f"# {titulo} — revisão das legendas\n\nTempos na timeline. Toda correção vale para todos os formatos exportados.\n\n{corpo}"
 
 
+IDIOMA_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+FPS_DCP_VALIDOS = (24, 25, 30, 48, 50, 60)
+
+
+def validar_idioma(idioma: Any) -> str:
+    """Código de idioma BCP-47 simples ("pt-BR", "en", "spa"). Ele entra no NOME do
+    arquivo exportado: sem esta checagem, `x/../../evil` gravaria fora da pasta."""
+    txt = str(idioma or "").strip()
+    if not IDIOMA_RE.match(txt):
+        raise ValueError(f"Idioma inválido: {idioma!r} (use algo como pt-BR, en ou es).")
+    return txt
+
+
+def fps_dcp_para_sequencia(fps_seq: float) -> int:
+    """Cadência DCP mais próxima da sequência (23,976 -> 24; 29,97 -> 30)."""
+    try:
+        alvo = float(fps_seq or 24.0)
+    except (TypeError, ValueError):
+        alvo = 24.0
+    return min(FPS_DCP_VALIDOS, key=lambda f: (abs(f - alvo), f))
+
+
 def exportar_formato_legenda(
     sequence: Dict[str, Any],
     export_format: str,
@@ -651,12 +673,17 @@ def exportar_formato_legenda(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     por_palavra: bool = False,
-    fps_destino: int = 24,
+    fps_destino: Optional[int] = None,
     idioma: str = "pt-BR",
 ) -> Tuple[str, str, str]:
-    """Despachante único. Devolve `(conteudo, sufixo_arquivo, media_type)`."""
+    """Despachante único. Devolve `(conteudo, sufixo_arquivo, media_type)`.
+
+    `fps_destino` ausente = cadência DCP mais próxima da sequência (não 24 fixo: numa
+    sequência de 30 fps o tempo do XML escorregaria 25%)."""
     fmt = str(export_format or "").lower().strip()
+    idioma = validar_idioma(idioma)
     fps_seq = float(sequence.get("fps") or 24.0)
+    fps_destino = int(fps_destino) if fps_destino else fps_dcp_para_sequencia(fps_seq)
     w = int(sequence.get("width") or 1920)
     h = int(sequence.get("height") or 1080)
     cc_sfx = "_CC" if incluir_cc else ""
