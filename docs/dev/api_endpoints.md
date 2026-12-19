@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 213 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 214 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -623,6 +623,7 @@ Total: 213 rotas em 12 grupos. A documentação interativa completa (parâmetros
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
 | GET | `/api/agent/models` | Retorna os modelos de agente de edição configurados e o padrão do sistema (Fase 1). |
+| POST | `/api/legendas/fonte` | Retorna palavras, sobreposições (4C), suspeitas de alucinação e auditoria de voz (Estágio 4B). |
 | POST | `/api/project/cluster-themes` | Dispara processamento de clustering de temas em background. |
 | POST | `/api/project/{project_id}/chat` | Interface chatbot RAG (legado) ou Agente de Edição ativo (se timeline for enviada). |
 | POST | `/api/project/{project_id}/facets/backfill-palette` | Backfill de paleta/temperatura de cor das FOTOS (E2.D2) a partir dos proxies locais. |
@@ -645,7 +646,7 @@ Total: 213 rotas em 12 grupos. A documentação interativa completa (parâmetros
 | PATCH | `/api/timeline/{timeline_id}` | Atualiza seletivamente metadados, estado de aba e/ou sequence_json de uma timeline existente. |
 | DELETE | `/api/timeline/{timeline_id}` | Remove definitivamente uma timeline do banco de dados. |
 | POST | `/api/timeline/{timeline_id}/duplicate` | Duplica uma timeline existente como nova sequência ou clone isolado (`ai_clone`). |
-| GET | `/api/timeline/{timeline_id}/export/{export_format}` | Exporta a timeline em formato XML/EDL/OTIO e retorna o arquivo para download. |
+| GET | `/api/timeline/{timeline_id}/export/{export_format}` | Exporta a timeline em OTIO/XML/EDL ou legendas (SRT/VTT/ASS/SRV3/DCP/REVISAO.md). |
 | POST | `/api/timeline/{timeline_id}/render` | Valida, recusa em bloqueio e ENFILEIRA o render -- nunca segura o request. |
 | POST | `/api/timeline/{timeline_id}/render/preflight` | Diagnóstico do modal de exportação: NÃO renderiza nada. |
 | GET | `/api/timeline/{timeline_id}/render/ultimo` | Resultado do último render, para o modal reabrir com estado. |
