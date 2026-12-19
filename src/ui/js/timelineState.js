@@ -6448,11 +6448,14 @@ export class CapiauTimelineState {
      * Cria a pista `trackName` ("Legendas") se não existir e `trackName + " 2"` apenas quando
      * algum item trouxer `pistaIndice === 1`.
      */
-    addTextClips(lote = [], { trackName = "Legendas", replaceIds = [], updateOrfasIds = [] } = {}) {
+    addTextClips(lote = [], { trackName = "Legendas", replaceIds = [], updateOrfasIds = [], limparOrfasIds = null } = {}) {
         const fps = this.fps || 24;
         const itens = Array.isArray(lote) ? lote : [];
         const removerSet = new Set((replaceIds || []).map(String));
         const orfasSet = new Set((updateOrfasIds || []).map(String));
+        // limparOrfasIds: regeneração parcial diz quais editadas deixaram de ser órfãs.
+        // null = comportamento antigo (toda editada fora de orfasSet volta a não-órfã).
+        const limparSet = Array.isArray(limparOrfasIds) ? new Set(limparOrfasIds.map(String)) : null;
         if (itens.length === 0 && removerSet.size === 0 && orfasSet.size === 0) return [];
 
         const garantirPistaTexto = (nome) => {
@@ -6476,7 +6479,7 @@ export class CapiauTimelineState {
                     if (c.legenda && orfasSet.has(String(c.id))) {
                         return { ...c, legenda: { ...c.legenda, orfa: true } };
                     }
-                    if (c.legenda && c.legenda.editada) {
+                    if (c.legenda && c.legenda.editada && (!limparSet || limparSet.has(String(c.id)))) {
                         return { ...c, legenda: { ...c.legenda, orfa: false } };
                     }
                     return c;

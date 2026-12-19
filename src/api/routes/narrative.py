@@ -763,10 +763,10 @@ def export_timeline(
             # Estágio 4B: SRT ao lado do OTIO/XML quando legendas.srt_ao_lado estiver ativo.
             if fmt in ("otio", "xml"):
                 from src.export.subtitles_export import generate_srt, selecionar_clipes_legenda
-                from src.services.settings_service import get_setting
+                from src.services.settings_service import SettingsService
 
-                with get_db() as conn:
-                    srt_ao_lado = bool(get_setting(conn, "legendas.srt_ao_lado", True))
+                _srt_cfg = SettingsService.get_settings().get("legendas.srt_ao_lado")
+                srt_ao_lado = True if _srt_cfg is None else bool(_srt_cfg)
                 tem_legenda = any(
                     isinstance(c.get("legenda"), dict)
                     for c in selecionar_clipes_legenda(sequencia, somente_legendas=True)

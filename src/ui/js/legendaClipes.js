@@ -130,17 +130,55 @@ export function cuesParaClipes(cues, opcoes = {}) {
     });
 }
 
+function _intervaloTimeline(c) {
+    const ini = Number(c?.timeline_start ?? 0);
+    return [ini, ini + Math.max(0, Number(c?.out ?? 0) - Number(c?.in ?? 0))];
+}
+
+/**
+ * Diz se uma legenda existente está dentro do escopo de uma regeneração parcial.
+ * - `inOutRange` ([ini, fim] em segundos da timeline): o MEIO da legenda precisa cair dentro.
+ * - `fontes` ({ [video_id]: [[ini_s, fim_s], ...] }, como `_coletarFontesAudio`): quando
+ *   presente, só pistas escolhidas contam; a legenda precisa vir de um desses vídeos e o
+ *   trecho da fonte precisa sobrepor um dos intervalos.
+ * Sem escopo (ou escopo vazio), tudo está dentro: é a regeneração completa.
+ */
+export function legendaNoEscopo(c, escopo = null) {
+    if (!escopo) return true;
+    const { inOutRange = null, fontes = null } = escopo;
+    if (Array.isArray(inOutRange) && inOutRange.length === 2) {
+        const [ini, fim] = _intervaloTimeline(c);
+        const meio = (ini + fim) / 2;
+        if (meio < Number(inOutRange[0]) || meio > Number(inOutRange[1])) return false;
+    }
+    if (fontes && typeof fontes === "object") {
+        const vid = c?.legenda?.fonte?.video_id;
+        if (vid === null || vid === undefined) return false;
+        const faixas = fontes[String(vid)];
+        if (!Array.isArray(faixas) || faixas.length === 0) return false;
+        const fIni = Number(c.legenda.fonte.ini_s ?? 0);
+        const fFim = Number(c.legenda.fonte.fim_s ?? fIni);
+        const sobrepoe = faixas.some(([a, b]) => Math.min(fFim, Number(b)) - Math.max(fIni, Number(a)) > 0
+            || (fFim === fIni && fIni >= Number(a) && fIni <= Number(b)));
+        if (!sobrepoe) return false;
+    }
+    return true;
+}
+
 /**
  * Mescla uma regeneração de legendas com os clipes atuais da timeline.
  * - NUNCA toca clipes de texto sem `clip.legenda`.
+ * - Só mexe nas legendas dentro do `escopo` (IN–OUT e/ou pistas escolhidas; ver
+ *   `legendaNoEscopo`). Legendas fora dele ficam intactas, inclusive a marca de órfã.
  * - No modo `"preservar_editadas"`, mantém clipes `editada === true`, descarta novos clipes
  *   com a mesma `chave` (ou que sobreponham o mesmo intervalo), e marca `orfa = true` quando
  *   a fonte original não gerou mais nenhuma legenda correspondente.
  *
- * @returns {{ manter: Array, removerIds: string[], adicionar: Array, orfasIds: string[] }}
+ * @returns {{ manter: Array, removerIds: string[], adicionar: Array, orfasIds: string[], naoOrfasIds: string[] }}
  */
-export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_editadas") {
-    const atuaisLeg = (clipesAtuais || []).filter(c => c && c.type === "text" && c.legenda);
+export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_editadas", escopo = null) {
+    const todasLeg = (clipesAtuais || []).filter(c => c && c.type === "text" && c.legenda);
+    const atuaisLeg = todasLeg.filter(c => legendaNoEscopo(c, escopo));
     const novasChaves = new Set((novosClipes || []).map(c => c.legenda?.chave).filter(Boolean));
 
     if (modo === "substituir") {
@@ -149,6 +187,7 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
             removerIds: atuaisLeg.map(c => String(c.id)),
             adicionar: [...(novosClipes || [])],
             orfasIds: [],
+            naoOrfasIds: [],
         };
     }
 
@@ -156,10 +195,11 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
     const naoEditadas = atuaisLeg.filter(c => c.legenda.editada !== true);
     const chavesEditadas = new Set(editadas.map(c => c.legenda.chave).filter(Boolean));
     const orfasIds = [];
+    const naoOrfasIds = [];
 
     const editadasAtualizadas = editadas.map(c => {
         const ehOrfa = Boolean(c.legenda.chave && !novasChaves.has(c.legenda.chave));
-        if (ehOrfa) orfasIds.push(String(c.id));
+        (ehOrfa ? orfasIds : naoOrfasIds).push(String(c.id));
         return {
             ...c,
             legenda: {
@@ -169,13 +209,14 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         };
     });
 
+    // Colisão de tempo vale contra QUALQUER editada (mesmo fora do escopo): um novo bloco
+    // nunca é posto por cima de uma correção do usuário.
+    const todasEditadas = todasLeg.filter(c => c.legenda.editada === true);
     const sobrepoeEditada = (novo) => {
-        const nIni = Number(novo.timeline_start ?? 0);
-        const nFim = nIni + Math.max(0, Number(novo.out ?? 0) - Number(novo.in ?? 0));
-        return editadas.some(ed => {
+        const [nIni, nFim] = _intervaloTimeline(novo);
+        return todasEditadas.some(ed => {
             if (ed.legenda.chave && novo.legenda?.chave && ed.legenda.chave === novo.legenda.chave) return true;
-            const eIni = Number(ed.timeline_start ?? 0);
-            const eFim = eIni + Math.max(0, Number(ed.out ?? 0) - Number(ed.in ?? 0));
+            const [eIni, eFim] = _intervaloTimeline(ed);
             return Math.min(nFim, eFim) - Math.max(nIni, eIni) > 0.08;
         });
     };
@@ -190,5 +231,6 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         removerIds: naoEditadas.map(c => String(c.id)),
         adicionar,
         orfasIds,
+        naoOrfasIds,
     };
 }

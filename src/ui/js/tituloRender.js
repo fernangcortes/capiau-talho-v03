@@ -42,6 +42,18 @@ function _temposPalavrasParaTexto(tokens, palavrasOrig, durS) {
     });
 }
 
+/** Tempos das palavras do karaokê para o texto ATUAL do clipe. Se o usuário editou
+ *  o texto e o número de palavras mudou, redistribui os tempos (mesma regra do desenho).
+ *  Desenho e chave de estado usam esta mesma função: senão o player e o export
+ *  reaproveitam um quadro em que a palavra certa não acende. */
+export function palavrasKaraokeEfetivas(clip) {
+    const leg = clip?.legenda;
+    const palavras = Array.isArray(leg?.palavras) ? leg.palavras : [];
+    const tokens = String(clip?.text || "").split(/\s+/).filter(p => p.length > 0);
+    const durS = Math.max(0.1, Number(clip?.out || 1) - Number(clip?.in || 0));
+    return _temposPalavrasParaTexto(tokens, palavras, durS);
+}
+
 /** Propriedades avaliadas do título num instante (serve também para detectar quadros iguais). */
 export function estadoTitulo(clip, relTimeS) {
     const tf = evaluateClipTransform(clip, relTimeS);
@@ -56,7 +68,8 @@ export function estadoTitulo(clip, relTimeS) {
     };
     // INVARIANTE: títulos comuns e legendas clássicas mantêm exatamente as 7 chaves originais.
     if (clip?.legenda?.modo === "dinamica") {
-        estado.palavra = indicePalavraAtiva(clip, relTimeS);
+        estado.palavra = indicePalavraAtiva(
+            { legenda: { palavras: palavrasKaraokeEfetivas(clip) } }, relTimeS);
     }
     return estado;
 }
@@ -189,13 +202,10 @@ export function montarElementoTitulo(doc, clip, relTimeS, escala = 1) {
     if (leg && leg.modo === "dinamica") {
         const texto = String(clip.text || "");
         const partes = texto.split(/(\s+)/);
-        const tokens = partes.filter(p => p.trim().length > 0);
-        const durS = Math.max(0.1, Number(clip.out || 1) - Number(clip.in || 0));
-        const tempos = _temposPalavrasParaTexto(tokens, leg.palavras, durS);
-        let ativoIdx = Number.isInteger(st.palavra) ? st.palavra : indicePalavraAtiva({ ...clip, legenda: { ...leg, palavras: tempos } }, relTimeS);
-        if (tokens.length !== (leg.palavras || []).length && tempos.length > 0) {
-            ativoIdx = indicePalavraAtiva({ ...clip, legenda: { ...leg, palavras: tempos } }, relTimeS);
-        }
+        // st.palavra já vem de palavrasKaraokeEfetivas (estadoTitulo): uma fonte só.
+        const ativoIdx = Number.isInteger(st.palavra)
+            ? st.palavra
+            : indicePalavraAtiva({ legenda: { palavras: palavrasKaraokeEfetivas(clip) } }, relTimeS);
         const corAtiva = leg.cores?.ativa || "#facc15";
         const corApagada = leg.cores?.apagada || "#ffffffb3";
         let wi = 0;

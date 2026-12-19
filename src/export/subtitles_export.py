@@ -216,6 +216,44 @@ def generate_srt(
     return "\n".join(entries)
 
 
+def palavras_karaoke_efetivas(clip: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Palavras do karaokê com o TEXTO ATUAL do clipe (espelho de
+    `palavrasKaraokeEfetivas` em tituloRender.js).
+
+    O usuário pode editar o texto de uma legenda dinâmica; a edição só marca
+    `legenda.editada`, e `legenda.palavras[].t` continua com a transcrição original.
+    - Mesmo número de palavras: texto editado, tempos originais.
+    - Número diferente: tempos redistribuídos pelo tamanho de cada palavra, na
+      mesma janela [primeira.i, última.f] (mesma regra do player).
+    """
+    leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+    orig = leg.get("palavras") if isinstance(leg.get("palavras"), list) else []
+    if not orig:
+        return []
+    tokens = [t for t in str(clip.get("text") or "").split() if t]
+    if len(tokens) == len(orig):
+        return [{**p, "t": tok} for p, tok in zip(orig, tokens)]
+    if not tokens:
+        return []
+    try:
+        dur_s = max(0.1, float(clip.get("out") or 1) - float(clip.get("in") or 0))
+    except (TypeError, ValueError):
+        dur_s = 1.0
+    ini0 = float(orig[0].get("i", 0.0) or 0.0)
+    fim_n = orig[-1].get("f")
+    fim_n = float(fim_n) if fim_n is not None else dur_s
+    span = max(0.1, fim_n - ini0)
+    pesos = [max(1, len(t)) for t in tokens]
+    soma = float(sum(pesos)) or 1.0
+    acc = ini0
+    saida: List[Dict[str, Any]] = []
+    for tok, peso in zip(tokens, pesos):
+        d = peso / soma * span
+        saida.append({"t": tok, "i": acc, "f": acc + d})
+        acc += d
+    return saida
+
+
 def generate_vtt(
     sequence_or_cuts: Any,
     fps: float = 24.0,
@@ -237,7 +275,7 @@ def generate_vtt(
             continue
         start_s, end_s = _janela_clipe(clip)
         leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
-        palavras = leg.get("palavras") if (por_palavra and leg.get("modo") == "dinamica") else None
+        palavras = palavras_karaoke_efetivas(clip) if (por_palavra and leg.get("modo") == "dinamica") else None
 
         if isinstance(palavras, list) and palavras:
             partes = []
@@ -318,7 +356,7 @@ def generate_ass(
         else:
             style_name = "Default"
 
-        palavras = leg.get("palavras") if leg.get("modo") == "dinamica" else None
+        palavras = palavras_karaoke_efetivas(clip) if leg.get("modo") == "dinamica" else None
         if isinstance(palavras, list) and palavras:
             # Soma dos \k garante exatamente dur_cs (±1 cs).
             ks: List[int] = []

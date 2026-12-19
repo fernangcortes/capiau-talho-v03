@@ -101,7 +101,7 @@ export class LegendasUIManager {
             faixa,
             trackIds: tracksSel,
             librasPadrao: libras || null,
-            regenMode,
+            regenMode: regMode,
             deslocarQuadros: desloc,
             maxCps,
             snapCortes: Boolean(this._el("leg-gen-snap-cuts")?.checked ?? true),
@@ -157,6 +157,17 @@ export class LegendasUIManager {
             videoIds: [...ids],
             rangesByVideo,
         };
+    }
+
+    /** Escopo da regeneração: IN–OUT (se escolhido) e, se só algumas pistas de áudio foram
+     *  marcadas, os trechos de fonte delas. Legendas fora dele não são removidas. */
+    _escopoRegeneracao(op, inOutRange) {
+        const todas = typeof TIMELINE_STATE.getAudioTracks === "function" ? TIMELINE_STATE.getAudioTracks() : [];
+        const sel = new Set((op.trackIds || []).map(String));
+        const parcialPistas = sel.size > 0 && todas.some(t => !sel.has(String(t.id)));
+        const fontes = parcialPistas ? this._coletarFontesAudio(op.trackIds, inOutRange).rangesByVideo : null;
+        if (!inOutRange && !fontes) return null;
+        return { inOutRange: inOutRange || null, fontes };
     }
 
     _coletarVideoIdsAudio(trackIds) {
@@ -282,7 +293,7 @@ export class LegendasUIManager {
             return avaliarCue(cue, prox, regras, ctx);
         });
 
-        this._ultimoPreview = { cues, avisosPorCue, op, regras, falhas, proj };
+        this._ultimoPreview = { cues, avisosPorCue, op, regras, falhas, proj, escopo: this._escopoRegeneracao(op, inOutRange) };
         this._renderizarPreview(cues, avisosPorCue, suspeitasLista);
 
         const nWarn = avisosPorCue.filter(a => a.length > 0).length;
@@ -354,7 +365,7 @@ export class LegendasUIManager {
 
     aplicarNaTimeline() {
         if (!this._ultimoPreview || !this._ultimoPreview.cues?.length) return;
-        const { cues, op, regras } = this._ultimoPreview;
+        const { cues, op, regras, escopo } = this._ultimoPreview;
         const fps = Number(TIMELINE_STATE.fps) || 24;
         const novosClipes = cuesParaClipes(cues, {
             fps,
@@ -362,12 +373,13 @@ export class LegendasUIManager {
             idioma: op.idioma,
             regras,
         });
-        const merge = mesclarRegeneracao(STATE.activeTimelineCuts || [], novosClipes, op.regenMode);
+        const merge = mesclarRegeneracao(STATE.activeTimelineCuts || [], novosClipes, op.regenMode, escopo);
         if (typeof TIMELINE_STATE.addTextClips === "function") {
             TIMELINE_STATE.addTextClips(merge.adicionar, {
                 trackName: "Legendas",
                 replaceIds: merge.removerIds,
                 updateOrfasIds: merge.orfasIds,
+                limparOrfasIds: escopo ? merge.naoOrfasIds : null,
             });
         }
         if (typeof window !== "undefined" && typeof window.showToast === "function") {
