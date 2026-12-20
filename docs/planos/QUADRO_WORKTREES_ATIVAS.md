@@ -43,7 +43,7 @@ As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **wo
 | `wt-2b-audio` / `feat/2b-audio-completo` | **2B** ✅ Integrado na `main` (`4d0f65e`; revisão `T4` backend `a6b92eb`; pendências `H1`/`H2` pós-`4B`, worktree removida) | `D4` | `H1` (`audioCadeia.js`) liberado | *(concluído e removido pós-merge)* |
 | `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** (Task 25 Abas & base Clones) | `D3` | `H2` (`timelineState.js`) + `renderCache.js` *(coordenar `H1` pós `2B.1`)* | `git worktree add ../.worktrees/wt-2d-abas -b feat/2d-multi-timelines origin/main` |
 | `wt-4b-legendas` / `feat/4b-legendas` | **4B** (Legendas `Frente C`) | `D2/D3` | `H6` (isolado em `subtitles_export.py`) | `git worktree add ../.worktrees/wt-4b-legendas -b feat/4b-legendas origin/main` |
-| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`, sem revisão `T4`, docs `d178af0`) | `D3` | Sem hotspot + `H5` (`4C-idx`) liberados | *(concluído pós-merge na `main`)* |
+| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`; revisão `T4` lote sem conflito `8f76089`; pendências `H4`/`H5` pós-`4B`, docs `d178af0`) | `D3` | Sem hotspot + `H5` (`4C-idx`) liberados | *(concluído pós-merge na `main`)* |
 | `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**
