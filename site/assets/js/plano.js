@@ -192,11 +192,11 @@
             id: "4B",
             title: "Estágio 4B — Legendas Profissionais, Karaokê, Auditoria de Voz e 4B-idx",
             status: "wip",
-            statusLabel: "🔧 Na branch feat/4b-legendas · falta revisão T4 (Antigravity) e teste manual",
-            commits: "10d29ae · revisão Claude f022cd6 · merge da main ac45fdc · correções dd86a73 / 5580924 · docs 58d8cd4",
+            statusLabel: "🔧 Na branch feat/4b-legendas · teste manual feito · falta revisão T4 (Antigravity)",
+            commits: "10d29ae · revisão Claude f022cd6 · merge da main ac45fdc · correções dd86a73 / 5580924 · docs 58d8cd4 · teste manual 3eb4d5f",
             planned: "Frente C (E0–E9): legendas no padrão de cinema/streaming (42×2, 17 cps, 5/6–7 s), karaokê palavra a palavra com a tipografia do player, trava contra palavras inventadas no silêncio, exportação pelo servidor (matando o gerador JS solto em panels.js) e o gancho 4B-idx no Índice.",
             delivered: "Assistente Gerar legendas (Alt+Shift+C) com prévia, modo clássico e karaokê, IN–OUT, escolha de pistas e regeneração que preserva as legendas editadas; agrupamento com snap a cortes, desvio de GC, diálogo com travessão e posição para Libras; auditoria de voz e filtro de alucinação no silêncio final (alucinacao.py, legendas_fonte.py); exportação SRT/VTT/ASS/SRV3/DCP (SRT, SMPTE e Interop XML)/REVISAO.md, SRT ao lado do OTIO/XML; 22 configurações legendas.* no painel; 3 ferramentas MCP (get/update/export_sequence_subtitles); aba/filtro Legendas no Índice com selos CPS, 42×2, PISCA CORTE, ÓRFÃ e revisão ESCUTAR/CONFIRMAR.",
-            changed: "A revisão do Claude Code (18/12) achou 12 problemas e o reteste achou mais 2; todos corrigidos em 19/12: OTIO/XML e todo export de legenda pelo modal davam 500 (função inexistente), o assistente quebrava com ReferenceError, karaokê editado não acendia a última palavra e saía com o texto antigo no ASS/VTT, regenerar um trecho apagava o resto, idioma sem validação gravava fora da pasta, 21 das 22 configurações eram ignoradas, karaokê poluía o filtro de avisos, o Índice comparava a legenda errada e não via cortes, DCP fixo em 24 fps, MCP editava GC e criava legenda no centro, e test_mcp_3a com contagem antiga. Timeline de teste pronta: Teste 4B — Legendas (revisão), id 69 no Making of Monstro. Faltam a revisão T4 no Antigravity, o teste manual do Fernando e o merge na main.",
+            changed: "A revisão do Claude Code (18/12) achou 12 problemas e o reteste achou mais 2; todos corrigidos em 19/12: OTIO/XML e todo export de legenda pelo modal davam 500 (função inexistente), o assistente quebrava com ReferenceError, karaokê editado não acendia a última palavra e saía com o texto antigo no ASS/VTT, regenerar um trecho apagava o resto, idioma sem validação gravava fora da pasta, 21 das 22 configurações eram ignoradas, karaokê poluía o filtro de avisos, o Índice comparava a legenda errada e não via cortes, DCP fixo em 24 fps, MCP editava GC e criava legenda no centro, e test_mcp_3a com contagem antiga. Teste manual do Fernando (20/12, timelines 69 e 70 no Making of Monstro) achou legendas fora de sincronia, duas legendas no mesmo lugar, caixa de seleção torta, categoria sem efeito e a legenda do Daniel deslocada — esta por causa do proxy do vídeo 8, 4,14 s adiantado em relação ao original (realinhado provisoriamente). A timeline completa gerada pelo assistente achou mais 7: dedupe apagando palavras, CPS picando frases, falantes de vídeos diferentes misturados, falas simultâneas embaralhadas e uma sobre a outra, travessão entre entrevistas e MCP criando legenda na pista de GC. Tudo corrigido em 3eb4d5f. Faltam a revisão T4 no Antigravity e o merge na main.",
         },
     ];
 
@@ -653,8 +653,8 @@
             journey: "Concluído e validado com HLG real (IMG_2367.MOV, 39,57 dB proxy×master) e IMG_2826.CR2. A revisão T4 corrigiu bug crítico em media.py (proxy_path SDR virava None), adicionou guarda 409 contra regeneração concorrente e cancelamento em ingest.py/panels.js.",
         },
         {
-            id: "4B", stage: 4, track: "v2", status: "wip", statusLabel: "🔧 Na branch · falta revisão T4 e teste manual",
-            meta: "Branch feat/4b-legendas · 10d29ae + correções dd86a73 / 5580924 · aguardando T4 (Antigravity)",
+            id: "4B", stage: 4, track: "v2", status: "wip", statusLabel: "🔧 Na branch · teste manual feito · falta revisão T4",
+            meta: "Branch feat/4b-legendas · 10d29ae + correções dd86a73 / 5580924 / 3eb4d5f · aguardando T4 (Antigravity)",
             origin: "C_legendas.md (E0–E9)",
             title: "Legendas Profissionais & Karaokê via D1",
             deps: ["1C"], unlocks: ["4C", "4E"],
@@ -678,7 +678,7 @@
                 ],
             },
             files: ["src/export/subtitles_export.py", "src/ui/js/panels.js"],
-            journey: "Implementado na branch feat/4b-legendas: o gerador client-side morto de panels.js saiu, as exportações vêm do servidor e o Índice ganhou a aba/filtro Legendas (4B-idx). A revisão do Claude Code achou 12 problemas (2 bloqueavam o merge) e o reteste mais 2; todos corrigidos e cobertos por testes em 19/12. Antes do merge: revisão T4 no Antigravity e teste manual na timeline 69 (Making of Monstro).",
+            journey: "Implementado na branch feat/4b-legendas: o gerador client-side morto de panels.js saiu, as exportações vêm do servidor e o Índice ganhou a aba/filtro Legendas (4B-idx). A revisão do Claude Code achou 12 problemas (2 bloqueavam o merge) e o reteste mais 2; todos corrigidos e cobertos por testes em 19/12. O teste manual de 20/12 (timelines 69 e 70) achou mais problemas — inclusive o proxy do vídeo 8 desalinhado 4,14 s — corrigidos em 3eb4d5f. Antes do merge: revisão T4 no Antigravity.",
         },
         {
             id: "4C", stage: 4, track: "a2", status: "done", statusLabel: "✅ Concluído",
