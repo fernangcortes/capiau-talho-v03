@@ -297,7 +297,7 @@ def main():
 
             plano = resolver_motores(motor, args.diarizacao, opcoes.idioma, opcoes.whisper_modelo)
             if plano.transcricao != motor or (
-                args.diarizacao in ("nemotron_3_diarization",) and plano.diarizacao != args.diarizacao
+                args.diarizacao in ("nemotron_3_diarization", "pyannote_40") and plano.diarizacao != args.diarizacao
             ):
                 print(f"  {motor:<26} não ligado ainda")
                 totais[motor]["falhas"] += 1
@@ -320,6 +320,8 @@ def main():
                 "palavras": r.palavras,
                 "avisos": r.avisos,
             }
+            if r.pico_ram_mb is not None:
+                dados["pico_ram_mb"] = r.pico_ram_mb
             json_cache.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
             resultados_clip[motor] = dados
 

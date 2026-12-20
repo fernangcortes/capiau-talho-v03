@@ -24,15 +24,18 @@ def _ler_wav_16k(caminho_wav: Path) -> np.ndarray:
         canais = wf.getnchannels()
         largura = wf.getsampwidth()
         taxa = wf.getframerate()
-        quadros = wf.readframes(wf.getnframes())
+        n_frames = wf.getnframes()
+        quadros = wf.readframes(n_frames) if n_frames > 0 else b""
     if taxa != 16000:
         raise ValueError(f"Esperado WAV 16000 Hz, recebido {taxa} Hz")
+    if largura not in (2, 4):
+        raise ValueError(f"Largura de amostra WAV não suportada: {largura} bytes")
+    if n_frames == 0:
+        return np.zeros(0, dtype=np.float32)
     if largura == 2:
         arr = np.frombuffer(quadros, dtype=np.int16).astype(np.float32) / 32768.0
-    elif largura == 4:
-        arr = np.frombuffer(quadros, dtype=np.int32).astype(np.float32) / 2147483648.0
     else:
-        raise ValueError(f"Largura de amostra WAV não suportada: {largura} bytes")
+        arr = np.frombuffer(quadros, dtype=np.int32).astype(np.float32) / 2147483648.0
     if canais > 1:
         arr = arr.reshape(-1, canais).mean(axis=1)
     return np.ascontiguousarray(arr, dtype=np.float32)
@@ -56,6 +59,26 @@ def criar_reconhecedor_parakeet(pasta_modelo: Path, threads: int = 8) -> Any:
     """
     import sherpa_onnx
 
+    arquivos_obrigatorios = (
+        "encoder.int8.onnx",
+        "decoder.int8.onnx",
+        "joiner.int8.onnx",
+        "tokens.txt",
+    )
+    faltantes = [nome for nome in arquivos_obrigatorios if not (pasta_modelo / nome).is_file()]
+    if faltantes:
+        raise FileNotFoundError(
+            f"Arquivos do Parakeet ausentes em {pasta_modelo}: {', '.join(faltantes)}"
+        )
+
+    modulo_rec = getattr(sherpa_onnx, "offline_recognizer", None)
+    if not hasattr(modulo_rec, "_Recognizer"):
+        versao = getattr(sherpa_onnx, "__version__", "?")
+        raise RuntimeError(
+            f"sherpa-onnx {versao} não expõe offline_recognizer._Recognizer necessário "
+            "para contornar feature_dim=128 / normalize_samples=False no Parakeet TDT v3."
+        )
+
     model_config = sherpa_onnx.OfflineModelConfig(
         transducer=sherpa_onnx.OfflineTransducerModelConfig(
             encoder_filename=str(pasta_modelo / "encoder.int8.onnx"),
@@ -78,7 +101,7 @@ def criar_reconhecedor_parakeet(pasta_modelo: Path, threads: int = 8) -> Any:
         decoding_method="greedy_search",
     )
     rec = sherpa_onnx.OfflineRecognizer.__new__(sherpa_onnx.OfflineRecognizer)
-    rec.recognizer = sherpa_onnx.offline_recognizer._Recognizer(recognizer_config)
+    rec.recognizer = modulo_rec._Recognizer(recognizer_config)
     rec.config = recognizer_config
     return rec
 

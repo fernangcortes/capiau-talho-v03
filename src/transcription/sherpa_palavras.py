@@ -76,7 +76,8 @@ def tokens_para_palavras(
         if limpo in _PONTUACAO_COLA_ANTERIOR and grupos and not prefixo_proximo:
             grupos[-1]["word"] += limpo
             if dur_tok > 0.0:
-                grupos[-1]["end"] = max(grupos[-1]["end"], t_ini + dur_tok)
+                fim_tok = t_ini + dur_tok
+                grupos[-1]["end"] = fim_tok if grupos[-1]["end"] is None else max(grupos[-1]["end"], fim_tok)
             if lp_tok is not None:
                 grupos[-1]["log_probs"].append(lp_tok)
             continue
@@ -248,13 +249,31 @@ def emendar_trecho(
     fim_s: float,
 ) -> List[Dict[str, Any]]:
     """Insere palavras redecodificadas dentro de ``[ini_s, fim_s]`` sem duplicar bordas."""
-    antes = [dict(p) for p in palavras_base if float(p["end"]) <= ini_s + 0.08]
-    depois = [dict(p) for p in palavras_base if float(p["start"]) >= fim_s - 0.08]
-
     meio = [
         dict(p) for p in palavras_novas
         if float(p["start"]) >= ini_s - 0.25 and float(p["end"]) <= fim_s + 0.25
     ]
+
+    if not meio:
+        combinado = [dict(p) for p in palavras_base]
+        combinado.sort(key=lambda x: (float(x["start"]), float(x["end"])))
+        ultimo_ini = 0.0
+        for p in combinado:
+            p["start"] = round(max(ultimo_ini, float(p["start"])), 4)
+            p["end"] = round(max(p["start"], float(p["end"])), 4)
+            ultimo_ini = p["start"]
+        return combinado
+
+    antes: List[Dict[str, Any]] = []
+    depois: List[Dict[str, Any]] = []
+    for p in palavras_base:
+        p_ini = float(p["start"])
+        p_fim = float(p["end"])
+        mid = 0.5 * (p_ini + p_fim)
+        if p_fim <= ini_s + 0.08 or mid <= ini_s:
+            antes.append(dict(p))
+        elif p_ini >= fim_s - 0.08 or mid >= fim_s:
+            depois.append(dict(p))
 
     # Remove possível palavra duplicada exata na borda esquerda ou direita.
     if antes and meio:

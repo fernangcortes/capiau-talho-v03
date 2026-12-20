@@ -91,6 +91,7 @@ class ResultadoASR:
     entidades: List[Dict[str, Any]] = field(default_factory=list)
     avisos: List[str] = field(default_factory=list)
     segmentos_diarizacao: List[Dict[str, Any]] = field(default_factory=list)
+    pico_ram_mb: Optional[float] = None
 
 
 def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Optional[str],
@@ -460,7 +461,10 @@ def _rodar_worker_sherpa(
             raise ErroASR(f"Parakeet (sherpa_worker) passou de {timeout_s} s") from e
         if r.returncode != 0 or not saida.exists():
             cauda = r.stderr.decode(errors="replace").strip().splitlines()[-3:]
-            raise ErroASR(f"Parakeet (sherpa_worker) falhou: {' | '.join(cauda)[:300]}")
+            detalhe = " | ".join(cauda)[:300]
+            if detalhe:
+                raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode}): {detalhe}")
+            raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode})")
         return json.loads(saida.read_text(encoding="utf-8"))
 
 
@@ -508,6 +512,7 @@ def transcrever_parakeet(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave:
         motor=MOTOR_PARAKEET,
         modelo_usado=r.get("modelo") or "nvidia/parakeet-tdt-0.6b-v3 (int8)",
         avisos=avisos,
+        pico_ram_mb=r.get("pico_ram_mb"),
     )
 
 

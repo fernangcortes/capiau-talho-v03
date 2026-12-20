@@ -110,10 +110,11 @@ def test_detectar_sobreposicoes_e_sync_dialogue_utterance_sem_dialogue_word():
     assert conn.execute("SELECT count(*) FROM dialogue_word").fetchone()[0] == 0
 
     utts = conn.execute("SELECT * FROM dialogue_utterance WHERE video_id = 10 ORDER BY start_s").fetchall()
-    assert len(utts) == 3
-    assert utts[0]["is_overlapping"] == 1  # turno 0.5..2.8 intercepta 2.1..3.0
-    assert utts[1]["is_overlapping"] == 1  # turno 2.5..3.2 intercepta 2.1..3.0
-    assert utts[2]["is_overlapping"] == 0  # turno 6.5..7.0 sem sobreposição
+    assert len(utts) == 4
+    assert utts[0]["text"] == "Oi" and utts[0]["is_overlapping"] == 0
+    assert utts[1]["text"] == "tudo" and utts[1]["is_overlapping"] == 1  # turno 2.2..2.8 intercepta 2.1..3.0
+    assert utts[2]["text"] == "bem" and utts[2]["is_overlapping"] == 1   # turno 2.5..3.2 intercepta 2.1..3.0
+    assert utts[3]["text"] == "sim" and utts[3]["is_overlapping"] == 0   # turno 6.5..7.0 sem sobreposição
 
     mapa = NarrativeRepository.get_overlapping_utterances_by_project(conn, 1)
     assert 10 in mapa and len(mapa[10]) == 2
@@ -124,6 +125,8 @@ def test_detectar_sobreposicoes_e_sync_dialogue_utterance_sem_dialogue_word():
     )
     assert modo == "lcs"
     utts_pos = conn.execute("SELECT * FROM dialogue_utterance WHERE video_id = 10 ORDER BY start_s").fetchall()
-    assert utts_pos[0]["is_overlapping"] == 1
-    assert utts_pos[2]["text"] == "certo"
-    assert utts_pos[2]["is_overlapping"] == 0
+    assert len(utts_pos) == 4
+    assert utts_pos[0]["text"] == "Oi" and utts_pos[0]["is_overlapping"] == 0
+    assert utts_pos[1]["text"] == "tudo" and utts_pos[1]["is_overlapping"] == 1
+    assert utts_pos[2]["text"] == "bem" and utts_pos[2]["is_overlapping"] == 1
+    assert utts_pos[3]["text"] == "certo" and utts_pos[3]["is_overlapping"] == 0

@@ -79,7 +79,9 @@ class NarrativeRepository:
             for w in words
         ]
         cursor.executemany(query, data)
-        NarrativeRepository.sync_dialogue_utterances(conn, video_id, words=words, raw_segments=raw_segments)
+        NarrativeRepository.sync_dialogue_utterances(
+            conn, video_id, words=words, raw_segments=raw_segments if raw_segments is not None else []
+        )
 
     @staticmethod
     def sync_dialogue_utterances(
@@ -115,23 +117,51 @@ class NarrativeRepository:
         else:
             rows = sorted((dict(w) for w in words), key=lambda x: float(x["start_time"]))
 
-        # Também detecta sobreposição direta entre palavras consecutivas de falantes diferentes.
-        for idx in range(1, len(rows)):
-            prev_w = rows[idx - 1]
-            curr_w = rows[idx]
-            if prev_w.get("speaker_id") != curr_w.get("speaker_id"):
-                ov = min(float(prev_w["end_time"]), float(curr_w["end_time"])) - max(
-                    float(prev_w["start_time"]), float(curr_w["start_time"])
-                )
-                if ov >= 0.10:
-                    overlaps.append((
-                        max(float(prev_w["start_time"]), float(curr_w["start_time"])),
-                        min(float(prev_w["end_time"]), float(curr_w["end_time"])),
-                    ))
+        # Também detecta sobreposição direta entre palavras de falantes diferentes (sweep-line).
+        for i in range(len(rows)):
+            w_a = rows[i]
+            ini_a = float(w_a["start_time"])
+            fim_a = max(ini_a, float(w_a["end_time"]))
+            spk_a = w_a.get("speaker_id")
+            for j in range(i + 1, len(rows)):
+                w_b = rows[j]
+                ini_b = float(w_b["start_time"])
+                if ini_b >= fim_a:
+                    break
+                if w_b.get("speaker_id") == spk_a:
+                    continue
+                fim_b = max(ini_b, float(w_b["end_time"]))
+                ov_ini = max(ini_a, ini_b)
+                ov_fim = min(fim_a, fim_b)
+                if ov_fim - ov_ini >= 0.10:
+                    overlaps.append((ov_ini, ov_fim))
+
+        # Mescla intervalos de sobreposição ordenados (sobrepostos ou adjacentes até 50 ms).
+        if overlaps:
+            overlaps.sort()
+            mesclados: List[Tuple[float, float]] = [overlaps[0]]
+            for ov_ini, ov_fim in overlaps[1:]:
+                u_ini, u_fim = mesclados[-1]
+                if ov_ini <= u_fim + 0.05:
+                    mesclados[-1] = (u_ini, max(u_fim, ov_fim))
+                else:
+                    mesclados.append((ov_ini, ov_fim))
+            overlaps = mesclados
 
         cursor.execute("DELETE FROM dialogue_utterance WHERE video_id = ?", (video_id,))
         if not rows:
             return 0
+
+        def _palavra_sobreposta(p_ini: float, p_fim: float) -> bool:
+            if not overlaps:
+                return False
+            if p_fim == p_ini:
+                return any(ov_ini <= p_ini <= ov_fim for ov_ini, ov_fim in overlaps)
+            limiar_ov = min(0.05, max(0.001, p_fim - p_ini))
+            return any(
+                min(p_fim, ov_fim) - max(p_ini, ov_ini) >= limiar_ov
+                for ov_ini, ov_fim in overlaps
+            )
 
         turnos: List[Dict[str, Any]] = []
         atual: Optional[Dict[str, Any]] = None
@@ -141,9 +171,15 @@ class NarrativeRepository:
             ini = float(r["start_time"])
             fim = max(ini, float(r["end_time"]))
             conf = float(r.get("confidence", 1.0))
+            word_overlapping = _palavra_sobreposta(ini, fim)
 
             quebra_pausa = atual is not None and (ini - float(atual["end_s"]) > 2.0)
-            if atual is None or atual["speaker_id"] != spk or quebra_pausa:
+            if (
+                atual is None
+                or atual["speaker_id"] != spk
+                or quebra_pausa
+                or atual["is_overlapping"] != word_overlapping
+            ):
                 if atual is not None:
                     turnos.append(atual)
                 atual = {
@@ -152,6 +188,7 @@ class NarrativeRepository:
                     "end_s": fim,
                     "text": w,
                     "confs": [conf],
+                    "is_overlapping": word_overlapping,
                 }
             else:
                 atual["end_s"] = max(float(atual["end_s"]), fim)
@@ -163,10 +200,6 @@ class NarrativeRepository:
         inserts = []
         for t in turnos:
             t_ini, t_fim = float(t["start_s"]), float(t["end_s"])
-            tem_overlap = any(
-                min(t_fim, ov_fim) - max(t_ini, ov_ini) >= 0.05
-                for ov_ini, ov_fim in overlaps
-            )
             media_conf = sum(t["confs"]) / float(len(t["confs"])) if t["confs"] else 1.0
             inserts.append((
                 video_id,
@@ -176,7 +209,7 @@ class NarrativeRepository:
                 t["text"].strip(),
                 round(media_conf, 4),
                 0,
-                1 if tem_overlap else 0,
+                1 if t["is_overlapping"] else 0,
             ))
 
         cursor.executemany(
@@ -399,17 +432,27 @@ class NarrativeRepository:
 
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT word, start_time, end_time, speaker_id, confidence
+            SELECT id, word, start_time, end_time, speaker_id, confidence
             FROM transcript
             WHERE video_id = ? AND start_time >= ? AND end_time <= ?
             ORDER BY start_time
         """, (video_id, start_time - 0.05, end_time + 0.05))
-        antigas = [dict(r) for r in cursor.fetchall()]
+        todas_no_intervalo = [dict(r) for r in cursor.fetchall()]
 
-        cursor.execute("""
-            DELETE FROM transcript
-            WHERE video_id = ? AND start_time >= ? AND end_time <= ?
-        """, (video_id, start_time - 0.05, end_time + 0.05))
+        mesmo_falante = [r for r in todas_no_intervalo if r["speaker_id"] == speaker_id]
+        if mesmo_falante:
+            antigas = mesmo_falante
+            ids_apagar = [r["id"] for r in mesmo_falante]
+        elif len({r["speaker_id"] for r in todas_no_intervalo}) == 1:
+            antigas = todas_no_intervalo
+            ids_apagar = [r["id"] for r in todas_no_intervalo]
+        else:
+            antigas = []
+            ids_apagar = []
+
+        if ids_apagar:
+            placeholders = ",".join("?" for _ in ids_apagar)
+            cursor.execute(f"DELETE FROM transcript WHERE id IN ({placeholders})", ids_apagar)
 
         alinhadas, modo = realinhar_trecho(
             audio_path=audio_path,

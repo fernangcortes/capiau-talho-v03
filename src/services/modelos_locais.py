@@ -44,6 +44,7 @@ class ModeloLocal:
     obs: str = ""
     revisao: Optional[str] = None
     hashes: Tuple[Tuple[str, int, str], ...] = ()  # (arquivo, bytes, sha256)
+    marcadores_qualquer: Tuple[str, ...] = ()      # pelo menos um com > 0 bytes no snapshot
     licenca: str = ""
     creditos: str = ""
 
@@ -143,6 +144,7 @@ CATALOGO: Dict[str, ModeloLocal] = {m.id: m for m in [
         padroes=("config.json", "preprocessor_config.json", "vocab.json", "tokenizer_config.json",
                  "pytorch_model.bin", "model.safetensors"),
         marcadores=("config.json", "vocab.json"),
+        marcadores_qualquer=("pytorch_model.bin", "model.safetensors"),
         configuracao=("asr.forced_aligner=ctc_ptbr",),
         idiomas=("pt",),
         licenca="Apache-2.0",
@@ -225,6 +227,17 @@ def _no_cache_hf(repo: str, arquivo: str) -> bool:
     return any(Path(p).is_file() for p in glob.glob(str(pasta / "*" / arquivo)))
 
 
+def _snapshot_tem_marcadores(pasta: Path, m: ModeloLocal) -> bool:
+    if not all((pasta / a).is_file() for a in m.marcadores):
+        return False
+    if m.marcadores_qualquer:
+        return any(
+            (pasta / a).is_file() and (pasta / a).stat().st_size > 0
+            for a in m.marcadores_qualquer
+        )
+    return True
+
+
 def _snapshot_hf(m: ModeloLocal) -> Optional[Path]:
     """Localiza a pasta do snapshot do modelo no cache do Hugging Face."""
     if not m.repo:
@@ -232,12 +245,13 @@ def _snapshot_hf(m: ModeloLocal) -> Optional[Path]:
     snapshots = _cache_hf() / ("models--" + m.repo.replace("/", "--")) / "snapshots"
     if not snapshots.is_dir():
         return None
-    candidatos: List[Path] = []
-    if m.revisao and (snapshots / m.revisao).is_dir():
-        candidatos.append(snapshots / m.revisao)
-    candidatos.extend(p for p in sorted(snapshots.iterdir()) if p.is_dir() and p not in candidatos)
+    if m.revisao:
+        pasta_rev = snapshots / m.revisao
+        candidatos: List[Path] = [pasta_rev] if pasta_rev.is_dir() else []
+    else:
+        candidatos = [p for p in sorted(snapshots.iterdir()) if p.is_dir()]
     for pasta in candidatos:
-        if all((pasta / a).is_file() for a in m.marcadores):
+        if _snapshot_tem_marcadores(pasta, m):
             return pasta
     return None
 
@@ -302,7 +316,7 @@ def baixado(m: ModeloLocal) -> bool:
         return (pesos / "yolov8s-worldv2.pt").is_file() and (pesos / "clip" / "ViT-B-32.pt").is_file()
     if not m.repo:
         return False
-    if m.revisao or m.hashes:
+    if m.revisao or m.hashes or m.marcadores_qualquer:
         pasta = _snapshot_hf(m)
         if pasta is None:
             return False

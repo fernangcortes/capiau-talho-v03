@@ -16,6 +16,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -23,6 +24,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 _LIMPAR_RE = re.compile(r"[^\w]+", re.UNICODE)
+_ctc_modelos: Dict[str, Tuple[Any, Any]] = {}
+_ctc_trava = threading.Lock()
+_CTC_MAX_DURACAO_S = 120.0
+_CTC_MAX_CELULAS = 50_000_000
 
 
 def _norm_palavra(texto: str) -> str:
@@ -100,25 +105,25 @@ def refinar_bordas_por_energia(
 
         b_ini_min = max(limite_esq, ini - janela_s)
         b_ini_max = min(fim - 0.01, ini + janela_s)
-        q0 = max(0, int((b_ini_min - offset_audio_s) / 0.01))
-        q1 = min(n_quadros - 1, int((b_ini_max - offset_audio_s) / 0.01))
+        q0 = max(0, int(math.floor((b_ini_min - offset_audio_s) / 0.01 + 1e-9)))
+        q1 = min(n_quadros - 1, int(math.floor((b_ini_max - offset_audio_s) / 0.01 + 1e-9)))
         if q1 > q0:
             ativos = np.where(rms[q0 : q1 + 1] >= limiar)[0]
-            if len(ativos) > 0:
+            if len(ativos) > 0 and int(ativos[0]) > 0:
                 novo_ini = offset_audio_s + (q0 + int(ativos[0])) * 0.01
-                if limite_esq <= novo_ini < fim - 0.01:
-                    ini = novo_ini
+                if b_ini_min - 1e-9 <= novo_ini <= b_ini_max + 1e-9 and limite_esq <= novo_ini < fim - 0.01:
+                    ini = max(b_ini_min, min(b_ini_max, novo_ini))
 
         b_fim_min = max(ini + 0.01, fim - janela_s)
         b_fim_max = min(limite_dir, fim + janela_s)
-        qf0 = max(0, int((b_fim_min - offset_audio_s) / 0.01))
-        qf1 = min(n_quadros - 1, int((b_fim_max - offset_audio_s) / 0.01))
+        qf0 = max(0, int(math.floor((b_fim_min - offset_audio_s) / 0.01 + 1e-9)))
+        qf1 = min(n_quadros - 1, int(math.floor((b_fim_max - offset_audio_s) / 0.01 + 1e-9)) - 1)
         if qf1 > qf0:
             ativos_f = np.where(rms[qf0 : qf1 + 1] >= limiar)[0]
-            if len(ativos_f) > 0:
+            if len(ativos_f) > 0 and int(ativos_f[-1]) < (qf1 - qf0):
                 novo_fim = offset_audio_s + (qf0 + int(ativos_f[-1]) + 1) * 0.01
-                if ini + 0.01 <= novo_fim <= limite_dir:
-                    fim = novo_fim
+                if b_fim_min - 1e-9 <= novo_fim <= b_fim_max + 1e-9 and ini + 0.01 <= novo_fim <= limite_dir:
+                    fim = max(b_fim_min, min(b_fim_max, novo_fim))
 
         p["start_time"] = round(ini, 3)
         p["end_time"] = round(max(ini + 0.01, fim), 3)
@@ -208,16 +213,27 @@ def alinhar_edicao_lcs(
             if resultado[j_prox] is not None:
                 w_dir = float(resultado[j_prox]["start_time"])
                 break
+        tem_ancora_dir = w_dir is not None
         if w_dir is None:
             if i2 < len(antigas):
                 w_dir = float(antigas[i2]["start_time"])
             else:
                 w_dir = t_fim
 
+        fatia_novas = novas[j1:j2]
         if w_dir <= w_esq:
+            if tem_ancora_dir:
+                for offset_j, w in enumerate(fatia_novas):
+                    resultado[j1 + offset_j] = {
+                        "word": w,
+                        "start_time": round(w_esq, 3),
+                        "end_time": round(w_esq + 0.01, 3),
+                        "speaker_id": speaker_id,
+                        "confidence": 1.0,
+                    }
+                continue
             w_dir = w_esq + 0.08 * (j2 - j1)
 
-        fatia_novas = novas[j1:j2]
         pesos = [_peso_palavra(w) for w in fatia_novas]
         soma = sum(pesos) or float(len(fatia_novas))
         cursor = w_esq
@@ -264,37 +280,58 @@ def viterbi_ctc_align(
     L = len(token_ids)
     # Sequência expandida com blanks: [b, t0, b, t1, ..., b] -> tamanho 2L + 1
     S = 2 * L + 1
-    if T < L:
-        raise ValueError(f"Áudio muito curto ({T} quadros) para {L} tokens CTC")
+    repetidos = sum(1 for i in range(1, L) if int(token_ids[i]) == int(token_ids[i - 1]))
+    min_quadros = L + repetidos
+    if T < min_quadros:
+        raise ValueError(
+            f"Áudio muito curto ({T} quadros) para {L} tokens CTC ({repetidos} repetição(ões) consecutiva(s); mínimo {min_quadros})"
+        )
+    if T * S > _CTC_MAX_CELULAS:
+        raise ValueError(
+            f"Alinhamento CTC muito grande ({T}x{S}={T * S} células > {_CTC_MAX_CELULAS}); divida o trecho."
+        )
 
-    seq = [blank_id] * S
-    for idx, tid in enumerate(token_ids):
-        seq[2 * idx + 1] = int(tid)
+    seq_arr = np.full(S, blank_id, dtype=np.int64)
+    seq_arr[1::2] = np.asarray(token_ids, dtype=np.int64)
+    pode_pular = np.zeros(S, dtype=bool)
+    if S > 2:
+        pode_pular[2:] = (seq_arr[2:] != blank_id) & (seq_arr[2:] != seq_arr[:-2])
 
     neg_inf = -1e30
-    dp = np.full((T, S), neg_inf, dtype=np.float64)
+    prev = np.full(S, neg_inf, dtype=np.float64)
     bp = np.zeros((T, S), dtype=np.int32)
+    estados = np.arange(S, dtype=np.int32)
 
-    dp[0, 0] = float(log_probs[0, seq[0]])
-    dp[0, 1] = float(log_probs[0, seq[1]])
+    prev[0] = float(log_probs[0, seq_arr[0]])
+    prev[1] = float(log_probs[0, seq_arr[1]])
 
     for t in range(1, T):
         lp_t = log_probs[t]
-        prev = dp[t - 1]
-        for s in range(S):
-            melhor_val = prev[s]
-            melhor_prev = s
-            if s >= 1 and prev[s - 1] > melhor_val:
-                melhor_val = prev[s - 1]
-                melhor_prev = s - 1
-            if s >= 2 and seq[s] != blank_id and seq[s] != seq[s - 2] and prev[s - 2] > melhor_val:
-                melhor_val = prev[s - 2]
-                melhor_prev = s - 2
-            if melhor_val > neg_inf / 2:
-                dp[t, s] = melhor_val + float(lp_t[seq[s]])
-                bp[t, s] = melhor_prev
+        melhor_val = prev.copy()
+        melhor_prev = estados.copy()
 
-    estado = S - 1 if dp[T - 1, S - 1] >= dp[T - 1, S - 2] else S - 2
+        if S > 1:
+            cand1 = prev[:-1]
+            mask1 = cand1 > melhor_val[1:]
+            melhor_val[1:] = np.where(mask1, cand1, melhor_val[1:])
+            melhor_prev[1:] = np.where(mask1, estados[:-1], melhor_prev[1:])
+
+        if S > 2:
+            cand2 = prev[:-2]
+            mask2 = pode_pular[2:] & (cand2 > melhor_val[2:])
+            melhor_val[2:] = np.where(mask2, cand2, melhor_val[2:])
+            melhor_prev[2:] = np.where(mask2, estados[:-2], melhor_prev[2:])
+
+        validos = melhor_val > neg_inf / 2
+        curr = np.full(S, neg_inf, dtype=np.float64)
+        curr[validos] = melhor_val[validos] + lp_t[seq_arr[validos]].astype(np.float64, copy=False)
+        bp[t, validos] = melhor_prev[validos]
+        prev = curr
+
+    if prev[S - 1] <= neg_inf / 2 and prev[S - 2] <= neg_inf / 2:
+        raise ValueError("Caminho CTC inviável para a sequência de tokens fornecida")
+
+    estado = S - 1 if prev[S - 1] >= prev[S - 2] else S - 2
     caminho = [0] * T
     for t in range(T - 1, -1, -1):
         caminho[t] = estado
@@ -343,10 +380,22 @@ def alinhar_ctc_ptbr(
     amostras = _carregar_trecho_16k(audio_path, inicio_s=max(0.0, inicio_s), fim_s=fim_s)
     if len(amostras) < 400:
         raise RuntimeError("Trecho de áudio insuficiente para alinhamento CTC.")
+    dur_s = len(amostras) / 16000.0
+    if dur_s > _CTC_MAX_DURACAO_S:
+        raise ValueError(
+            f"Trecho muito longo ({dur_s:.1f} s) para alinhamento CTC neural; divida em trechos de até {int(_CTC_MAX_DURACAO_S)} s."
+        )
 
-    processor = AutoProcessor.from_pretrained(str(pasta), local_files_only=True)
-    model = AutoModelForCTC.from_pretrained(str(pasta), local_files_only=True)
-    model.eval()
+    chave_pasta = str(pasta)
+    with _ctc_trava:
+        cached = _ctc_modelos.get(chave_pasta)
+        if cached is None:
+            processor = AutoProcessor.from_pretrained(chave_pasta, local_files_only=True)
+            model = AutoModelForCTC.from_pretrained(chave_pasta, local_files_only=True)
+            model.eval()
+            cached = (processor, model)
+            _ctc_modelos[chave_pasta] = cached
+        processor, model = cached
 
     inputs = processor(amostras, sampling_rate=16000, return_tensors="pt", padding=True)
     with torch.no_grad():
@@ -357,37 +406,77 @@ def alinhar_ctc_ptbr(
     blank_id = int(getattr(processor.tokenizer, "pad_token_id", 0) or 0)
     sep_token = getattr(processor.tokenizer, "word_delimiter_token", "|") or "|"
 
+    # Converte cada palavra em IDs do vocab (tenta caractere original e depois sem acento).
+    tokens_por_palavra: List[Tuple[str, List[int]]] = []
+    for w in palavras:
+        tids_w: List[int] = []
+        for ch in w.lower():
+            if ch in vocab:
+                tids_w.append(int(vocab[ch]))
+            else:
+                base = _norm_palavra(ch)
+                for bch in base:
+                    if bch in vocab:
+                        tids_w.append(int(vocab[bch]))
+        tokens_por_palavra.append((w, tids_w))
+
     token_ids: List[int] = []
     mapa_palavra_tokens: List[Tuple[str, int, int]] = []
-    for idx_w, w in enumerate(palavras):
+    indices_com_tokens = [idx_w for idx_w, (_, tids_w) in enumerate(tokens_por_palavra) if tids_w]
+    ultimo_valido = indices_com_tokens[-1] if indices_com_tokens else -1
+    for idx_w, (w, tids_w) in enumerate(tokens_por_palavra):
         ini_tok = len(token_ids)
-        chars = list(w.lower())
-        for ch in chars:
-            if ch in vocab:
-                token_ids.append(int(vocab[ch]))
+        if tids_w:
+            token_ids.extend(tids_w)
         fim_tok = len(token_ids)
         mapa_palavra_tokens.append((w, ini_tok, fim_tok))
-        if idx_w + 1 < len(palavras) and sep_token in vocab:
+        if tids_w and idx_w < ultimo_valido and sep_token in vocab:
             token_ids.append(int(vocab[sep_token]))
 
+    base_s = max(0.0, inicio_s)
+    if not token_ids:
+        pesos = [_peso_palavra(w) for w in palavras]
+        soma = sum(pesos) or float(len(palavras))
+        cursor = base_s
+        saida_vazia: List[Dict[str, Any]] = []
+        for w, peso in zip(palavras, pesos):
+            dt = dur_s * (peso / soma)
+            saida_vazia.append({
+                "word": w,
+                "start_time": round(cursor, 3),
+                "end_time": round(max(cursor + 0.01, cursor + dt), 3),
+                "speaker_id": speaker_id,
+                "confidence": 1.0,
+            })
+            cursor += dt
+        return saida_vazia
+
     spans = viterbi_ctc_align(log_probs, token_ids, blank_id=blank_id)
-    dur_s = len(amostras) / 16000.0
     stride_s = dur_s / float(log_probs.shape[0])
 
     saida: List[Dict[str, Any]] = []
-    for w, ini_tok, fim_tok in mapa_palavra_tokens:
+    for idx_m, (w, ini_tok, fim_tok) in enumerate(mapa_palavra_tokens):
         if fim_tok <= ini_tok:
-            t0 = saida[-1]["end_time"] if saida else max(0.0, inicio_s)
+            t0 = saida[-1]["end_time"] if saida else base_s
+            prox_t0 = None
+            for _, p_ini, p_fim in mapa_palavra_tokens[idx_m + 1 :]:
+                if p_fim > p_ini:
+                    prox_t0 = base_s + spans[p_ini][1] * stride_s
+                    break
+            t1 = prox_t0 if (prox_t0 is not None and prox_t0 > t0) else (t0 + 0.1)
             saida.append({
-                "word": w, "start_time": round(t0, 3), "end_time": round(t0 + 0.1, 3),
-                "speaker_id": speaker_id, "confidence": 1.0,
+                "word": w,
+                "start_time": round(t0, 3),
+                "end_time": round(max(t0 + 0.01, t1), 3),
+                "speaker_id": speaker_id,
+                "confidence": 1.0,
             })
             continue
         q0 = spans[ini_tok][1]
         q1 = spans[fim_tok - 1][2]
         conf = sum(spans[k][3] for k in range(ini_tok, fim_tok)) / float(fim_tok - ini_tok)
-        t0 = max(0.0, inicio_s) + q0 * stride_s
-        t1 = max(t0 + 0.01, max(0.0, inicio_s) + q1 * stride_s)
+        t0 = base_s + q0 * stride_s
+        t1 = max(t0 + 0.01, base_s + q1 * stride_s)
         saida.append({
             "word": w,
             "start_time": round(t0, 3),
@@ -395,6 +484,12 @@ def alinhar_ctc_ptbr(
             "speaker_id": speaker_id,
             "confidence": round(conf, 4),
         })
+
+    piso = 0.0
+    for p in saida:
+        p["start_time"] = round(max(piso, float(p["start_time"])), 3)
+        p["end_time"] = round(max(p["start_time"] + 0.01, float(p["end_time"])), 3)
+        piso = p["start_time"]
     return saida
 
 
