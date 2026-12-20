@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -181,7 +182,7 @@ def comando_prepasse(
     multicanal: bool = False,
 ) -> List[str]:
     """Monta o comando FFmpeg de pré-passe (retime + volume/fade -> WAV f32le 48 kHz estéreo)."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y"]
+    cmd = ["ffmpeg", "-hide_banner", "-v", "error", "-nostats", "-nostdin", "-y"]
     if ss is not None and float(ss) > 0.0:
         cmd += ["-ss", _num_ffmpeg(float(ss))]
     if t is not None and float(t) > 0.0:
@@ -216,7 +217,7 @@ def _obter_ou_criar_pagina(
     pagina_ctx: Dict[str, Any],
     *,
     forcar_nova: bool = False,
-) -> Tuple_Pagina:
+) -> Any:
     pg = pagina_ctx.get("pagina")
     segundos = float(pagina_ctx.get("segundos_processados") or 0.0)
     precisa_nova = (
@@ -496,6 +497,31 @@ def _executar_subprocesso(cmd: List[str], cancelado: Optional[Callable[[], bool]
         stderr=subprocess.PIPE,
         startupinfo=_startupinfo(),
     )
+    stderr_partes: List[bytes] = []
+    stderr_bytes_lidos = 0
+    _MAX_STDERR_BYTES = 64 * 1024
+
+    def _drenar_stderr() -> None:
+        nonlocal stderr_bytes_lidos
+        if proc.stderr is None:
+            return
+        try:
+            while True:
+                bloco = proc.stderr.read(4096)
+                if not bloco:
+                    break
+                if stderr_bytes_lidos < _MAX_STDERR_BYTES:
+                    stderr_partes.append(bloco)
+                    stderr_bytes_lidos += len(bloco)
+                elif len(stderr_partes) > 1:
+                    # Mantem a cauda recente sem deixar o pipe bloquear o processo filho.
+                    stderr_partes.pop(0)
+                    stderr_partes.append(bloco)
+        except (ValueError, OSError):
+            pass
+
+    dreno = threading.Thread(target=_drenar_stderr, daemon=True)
+    dreno.start()
     try:
         while proc.poll() is None:
             if cancelado is not None and cancelado():
@@ -510,11 +536,13 @@ def _executar_subprocesso(cmd: List[str], cancelado: Optional[Callable[[], bool]
                         pass
                 raise CapturaCancelada("Pré-passe de áudio cancelado.")
             time.sleep(0.05)
-        stderr_bytes = proc.stderr.read() if proc.stderr else b""
+        dreno.join(timeout=5.0)
         if proc.returncode != 0:
+            stderr_bytes = b"".join(stderr_partes)
             msg = stderr_bytes.decode("utf-8", errors="replace").strip()[-400:]
             raise RuntimeError(f"FFmpeg pré-passe falhou (rc={proc.returncode}): {msg}")
     finally:
+        dreno.join(timeout=2.0)
         if proc.stderr is not None:
             try:
                 proc.stderr.close()

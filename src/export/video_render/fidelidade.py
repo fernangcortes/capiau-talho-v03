@@ -18,6 +18,7 @@ nenhuma -- o editor pediu para sair, e sai.
 from typing import Any, Dict, List, Optional
 
 from . import automacao
+from . import grafo_audio
 from .comando import (
     config_render,
     parametros_saida,
@@ -99,6 +100,8 @@ def _ducking_desatualizado(clipe, seq) -> bool:
     if not isinstance(meta, dict) or meta.get("origem") != "ducking":
         return False
     por_id = {str(c.id).split("__", 1)[0]: c for c in getattr(seq, "clipes", [])}
+    fps = _numero(getattr(seq, "fps", None))
+    fps_val = fps if (fps is not None and fps > 0.0) else 24.0
     snapshots = meta.get("fontes_snapshot")
     if isinstance(snapshots, list) and snapshots:
         for snap in snapshots:
@@ -108,13 +111,39 @@ def _ducking_desatualizado(clipe, seq) -> bool:
             atual = por_id.get(cid.split("__", 1)[0])
             if atual is None or getattr(atual, "reverso", False):
                 return True
-            if abs(float(atual.inicio_s) - float(snap.get("timeline_start_s", atual.inicio_s))) > 0.05:
+
+            snap_inicio = _numero(snap.get("timeline_start_s"))
+            if snap_inicio is None:
+                snap_inicio = _numero(snap.get("timeline_start"))
+            if snap_inicio is None:
+                snap_frame = _numero(snap.get("timelineStartFrame"))
+                if snap_frame is not None:
+                    snap_inicio = snap_frame / fps_val
+            if snap_inicio is not None and abs(float(atual.inicio_s) - snap_inicio) > 0.05:
                 return True
-            if abs(float(atual.in_s) - float(snap.get("in_s", atual.in_s))) > 0.05:
+
+            snap_in = _numero(snap.get("in_s"))
+            if snap_in is None:
+                snap_in = _numero(snap.get("in"))
+            if snap_in is None:
+                snap_in_f = _numero(snap.get("inFrame"))
+                if snap_in_f is not None:
+                    snap_in = snap_in_f / fps_val
+            if snap_in is not None and abs(float(atual.in_s) - snap_in) > 0.05:
                 return True
-            if abs(float(atual.out_s) - float(snap.get("out_s", atual.out_s))) > 0.05:
+
+            snap_out = _numero(snap.get("out_s"))
+            if snap_out is None:
+                snap_out = _numero(snap.get("out"))
+            if snap_out is None:
+                snap_out_f = _numero(snap.get("outFrame"))
+                if snap_out_f is not None:
+                    snap_out = snap_out_f / fps_val
+            if snap_out is not None and abs(float(atual.out_s) - snap_out) > 0.05:
                 return True
-            if abs(float(atual.velocidade) - float(snap.get("speed", atual.velocidade))) > 1e-4:
+
+            snap_speed = _numero(snap.get("speed"))
+            if snap_speed is not None and abs(float(atual.velocidade) - snap_speed) > 1e-4:
                 return True
         return False
     fontes = meta.get("fontes")
@@ -193,19 +222,30 @@ def relatorio(seq, pedido, relatorio_midia, *, audio_navegador: Optional[Dict[st
             "a resolucao da fonte e que e menor.",
             sorted(set(relatorio_midia.clipes_proxy))))
 
-    # audio_dynamics: so interessa se a categoria esta LIGADA (escopo desligado
-    # e escolha do editor, nao limitacao do motor) e o bloco nao esta bypassed.
+    # audio_dynamics: so interessa em pistas de audio ativas (nao mudas e ligadas
+    # no escopo) e quando a categoria audio_fx esta LIGADA. Campos omitidos usam
+    # os mesmos defaults do player e de grafo_audio._parametros_fx.
+    pistas_audio_ativas = {
+        p.id for p in seq.pistas_audio()
+        if not p.muted and pedido.escopo.pista_ligada(p.id)
+    }
     clipes_comp: List[str] = []
     clipes_gate: List[str] = []
     for clipe in em_cena:
+        if clipe.track not in pistas_audio_ativas:
+            continue
         din = clipe.efeito("audio_dynamics")  # ja respeita disabled:true (regra P5)
         if din is None or not pedido.escopo.categoria_ligada("audio_fx"):
             continue
         ratio = _numero(din.get("comp_ratio"))
-        if ratio is not None and ratio > 1.0:
+        if ratio is None:
+            ratio = grafo_audio.DEFAULT_COMP_RATIO
+        if ratio > 1.0:
             clipes_comp.append(clipe.id)
         gate_db = _numero(din.get("gate_db"))
-        if gate_db is not None and gate_db > -90.0:
+        if gate_db is None:
+            gate_db = grafo_audio.DEFAULT_GATE_DB
+        if gate_db > grafo_audio.GATE_DB_DESLIGADO:
             clipes_gate.append(clipe.id)
 
     clipes_dinamica = sorted(set(clipes_comp) | set(clipes_gate))

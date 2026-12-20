@@ -492,6 +492,9 @@ def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
         if dados.ndim == 2 and not por_canal:
             # Canais coerentes (corr >= 0,95): somar para mono e seguro (secao 5).
             dados = dados.mean(axis=1, dtype=dados.dtype)
+        elif dados.ndim == 2 and dados.shape[1] == 1:
+            # Fonte mono lida com always_2d=True: achatar para 1D evita broadcast (N,) + (N,1) -> (N,N) no mix.
+            dados = dados[:, 0]
         canais_efetivos = 1 if dados.ndim == 1 else dados.shape[1]
         if por_canal and canais_efetivos < 2:
             resultado["avisos"].append("por_canal pedido mas a fonte e mono: "
@@ -530,7 +533,7 @@ def denoisar(src, dest, atenuacao_db: float, motor: str = "dpdfnet",
 
         # Renomeio atomico so no fim: ou o destino nasce pronto, ou nao nasce.
         os.replace(str(out_tmp), str(destino))
-    except (RuntimeError, OSError, ValueError) as e:
+    except (RuntimeError, OSError, ValueError, AttributeError, TypeError) as e:
         resultado["erro"] = f"Falha durante o denoise ({type(e).__name__}): {e}"
         return resultado
     finally:

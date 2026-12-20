@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -187,6 +188,7 @@ def gerar_ducking(
     intervalos_silencio_tl: List[Tuple[float, float]] = []
     fontes: List[str] = []
     fontes_sem_midia: List[int] = []
+    fontes_erro_midia: List[str] = []
     aproximado = False
 
     for clipe in payload.vozes:
@@ -229,22 +231,35 @@ def gerar_ducking(
             if src_path is None:
                 fontes_sem_midia.append(int(clipe.video_id))
                 continue
+            try:
+                ivs_rel = detectar_silencio(src_path, in_s=in_s, out_s=out_s)
+            except (FileNotFoundError, ValueError, RuntimeError, subprocess.TimeoutExpired) as err:
+                fontes_erro_midia.append(f"video {clipe.video_id}: {err}")
+                continue
             fontes.append(str(clipe.id if clipe.id is not None else clipe.video_id))
             aproximado = True
-            ivs_rel = detectar_silencio(src_path, in_s=in_s, out_s=out_s)
             for s_rel, e_rel in ivs_rel:
                 tl_s = clipe.timeline_start + s_rel / clipe.speed
                 tl_e = clipe.timeline_start + e_rel / clipe.speed
                 if tl_e > tl_s:
                     intervalos_silencio_tl.append((tl_s, tl_e))
 
-    if not fontes and fontes_sem_midia:
+    if not fontes and (fontes_sem_midia or fontes_erro_midia):
+        if fontes_erro_midia and not fontes_sem_midia:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Falha ao analisar audio dos clipes de voz para ducking: "
+                    + "; ".join(fontes_erro_midia)
+                ),
+            )
         ids_txt = ", ".join(str(v) for v in fontes_sem_midia)
+        extra_err = f"; erros de leitura: {'; '.join(fontes_erro_midia)}" if fontes_erro_midia else ""
         raise HTTPException(
             status_code=404,
             detail=(
                 f"Nenhum clipe de voz com transcricao ou midia acessivel "
-                f"(videos indisponiveis: {ids_txt})."
+                f"(videos indisponiveis: {ids_txt}{extra_err})."
             ),
         )
 
@@ -334,7 +349,7 @@ def gerar_nivelador(
 
     try:
         amostras = decodificar_mono_f32(src_path, in_s=in_s, out_s=out_s, taxa=16000)
-    except (FileNotFoundError, ValueError, RuntimeError) as err:
+    except (FileNotFoundError, ValueError, RuntimeError, subprocess.TimeoutExpired) as err:
         raise HTTPException(status_code=400, detail=str(err))
 
     res = calcular_nivelador(

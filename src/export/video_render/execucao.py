@@ -536,10 +536,17 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
             (modo_audio == "navegador")
             or (modo_audio == "auto" and fidelidade.AUDIO_NAVEGADOR_PARIDADE_MEDIDA)
         )
+        pistas_audio_ativas = {
+            p.id for p in sequencia.pistas_audio()
+            if not p.muted and pedido.escopo.pista_ligada(p.id)
+        }
         precisa_audio_nav = (
             not param["mute_audio"]
             and habilita_audio_nav
-            and any(cadeia_audio.precisa_cadeia(c, pedido.escopo) for c in em_cena)
+            and any(
+                c.track in pistas_audio_ativas and cadeia_audio.precisa_cadeia(c, pedido.escopo)
+                for c in em_cena
+            )
         )
 
         if tem_titulos or precisa_audio_nav:
@@ -711,11 +718,11 @@ def _render_job(sequencia, pedido) -> Dict[str, Any]:
         TASK_MANAGER.update_progress(chave, 0.0, "failed", "render", label="Falhou")
         return {"ok": False, "cancelado": False, "erro": str(e)}
     finally:
-        # Redundancia deliberada com os excepts acima: o tmpdir NUNCA sobra,
-        # nem num caminho de retorno esquecido.
+        # Fecha paginas/navegador ANTES de apagar tmpdir_audio (no Windows, pasta_nav
+        # pode viver dentro de tmpdir_audio e travar o rmtree se ainda estiver aberta).
         _desregistrar_navegador(timeline_id)
-        _limpar(scripts_filtro, [p for p in (tmpdir, tmpdir_audio) if p])
         if gerador_titulos is not None:
             gerador_titulos.fechar()  # fecha pagina associada
         if navegador_job is not None:
             navegador_job.fechar()    # o navegador headless nao pode sobrar aberto
+        _limpar(scripts_filtro, [p for p in (tmpdir, tmpdir_audio) if p])
