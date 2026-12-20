@@ -1544,6 +1544,82 @@ def _eh_clipe_legenda(c: Dict[str, Any]) -> bool:
     return isinstance(c.get("legenda"), dict) or c.get("textCategory") == "subtitle"
 
 
+# Invariante da timeline (igual a timelineState.addTextClips no editor): dois clipes nunca
+# ocupam o mesmo tempo na mesma pista. O clipe que JÁ está lá nunca é mexido; o que chega é
+# aparado se o choque for pequeno (<= 0,25 s, sobrando >= 0,5 s), senão vai para outra pista.
+_APARA_MAX_S = 0.25
+_DUR_MIN_S = 0.5
+
+
+def _intervalo_quadros(c: Dict[str, Any], fps: float) -> Tuple[int, int]:
+    s = int(round(float(c.get("timeline_start") or 0.0) * fps))
+    d = max(1, int(round((float(c.get("out") or 0.0) - float(c.get("in") or 0.0)) * fps)))
+    return s, s + d
+
+
+def _encaixar_na_pista(
+    clips: List[Dict[str, Any]], track_id: str, s: int, e: int, fps: float,
+    pode_aparar_inicio: bool = True, ignorar_id: Optional[str] = None,
+) -> Optional[Tuple[int, int]]:
+    """Devolve (ini, fim) em quadros que cabe na pista sem sobrepor ninguém, ou None."""
+    max_apara = max(1, int(round(_APARA_MAX_S * fps)))
+    min_dur = max(1, int(round(_DUR_MIN_S * fps)))
+
+    def ocupantes(a: int, b: int) -> List[Dict[str, Any]]:
+        out = []
+        for c in clips:
+            if not isinstance(c, dict) or str(c.get("track")) != str(track_id):
+                continue
+            if ignorar_id is not None and str(c.get("id")) == str(ignorar_id):
+                continue
+            cs, ce = _intervalo_quadros(c, fps)
+            if cs < b and a < ce:
+                out.append(c)
+        return out
+
+    ns, ne = s, e
+    for c in ocupantes(s, e):
+        cs, ce = _intervalo_quadros(c, fps)
+        if pode_aparar_inicio and cs <= ns < ce < ne and ce - ns <= max_apara:
+            ns = ce
+        elif ns < cs < ne and ce >= ne and ne - cs <= max_apara:
+            ne = cs
+        else:
+            return None
+    if ne - ns < min(min_dur, e - s):
+        return None
+    return (ns, ne) if not ocupantes(ns, ne) else None
+
+
+def _garantir_pista_texto(tracks: List[Dict[str, Any]], nome: str) -> Dict[str, Any]:
+    """Pista de texto pelo nome; cria (T<n>, logo após a última pista de texto) se faltar."""
+    for t in tracks:
+        if t.get("kind") == "text" and str(t.get("name") or "").strip().lower() == nome.lower():
+            return t
+    n = 1
+    while any(t.get("id") == f"T{n}" for t in tracks):
+        n += 1
+    nova = {"id": f"T{n}", "name": nome, "kind": "text", "muted": False, "hidden": False, "locked": False,
+            "volume": 1.0, "magnetic": False}
+    ultimos = [i for i, t in enumerate(tracks) if t.get("kind") == "text"]
+    tracks.insert((ultimos[-1] + 1) if ultimos else 0, nova)
+    for i, t in enumerate(tracks):
+        t["order"] = i
+    return nova
+
+
+def _pistas_candidatas_legenda(tracks: List[Dict[str, Any]], clips: List[Dict[str, Any]]):
+    """Pista das legendas (nunca a de GC), depois "Legendas 2" … "Legendas 9"."""
+    base = next((t for t in tracks if t.get("kind") == "text"
+                 and str(t.get("name") or "").strip().lower() == "legendas"), None)
+    if base is None:
+        base = next((t for t in tracks if t.get("kind") == "text"
+                     and any(_eh_clipe_legenda(c) and c.get("track") == t.get("id") for c in clips)), None)
+    yield base or _garantir_pista_texto(tracks, "Legendas")
+    for k in range(2, 10):
+        yield _garantir_pista_texto(tracks, f"Legendas {k}")
+
+
 def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     import time
 
@@ -1562,6 +1638,10 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
         criados = 0
         nao_encontrados = []
         recusados = []
+        recusados_sobreposicao = []
+        aparados = []
+        realocados = []
+        fps = float(seq.get("fps") or 24.0)
 
         for idx, upd in enumerate(updates):
             cid = upd.get("clip_id")
@@ -1589,19 +1669,51 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                     rev["tag"] = str(upd["revisao_tag"])
                 if upd.get("revisao_nota") is not None:
                     rev["nota"] = str(upd["revisao_nota"])
-                if upd.get("start_s") is not None:
-                    c["timeline_start"] = max(0.0, float(upd["start_s"]))
-                if upd.get("duration_s") is not None:
-                    c["in"] = 0.0
-                    c["out"] = max(0.1, float(upd["duration_s"]))
+                if upd.get("start_s") is not None or upd.get("duration_s") is not None:
+                    novo_ini = max(0.0, float(upd["start_s"])) if upd.get("start_s") is not None \
+                        else float(c.get("timeline_start") or 0.0)
+                    nova_dur = max(0.1, float(upd["duration_s"])) if upd.get("duration_s") is not None \
+                        else float(c.get("out") or 0.0) - float(c.get("in") or 0.0)
+                    s_q = int(round(novo_ini * fps))
+                    e_q = s_q + max(1, int(round(nova_dur * fps)))
+                    karaoke = bool((c.get("legenda") or {}).get("palavras"))
+                    faixa = _encaixar_na_pista(clips, c.get("track"), s_q, e_q, fps,
+                                               pode_aparar_inicio=not karaoke, ignorar_id=c.get("id"))
+                    if faixa is None:
+                        # Tempo novo cairia em cima de outro clipe: não aplica o tempo (o resto do
+                        # pedido, como texto e revisão, segue) e diz com quem colidiria.
+                        conflito = [str(o.get("id")) for o in clips if isinstance(o, dict)
+                                    and o.get("track") == c.get("track") and o.get("id") != c.get("id")
+                                    and _intervalo_quadros(o, fps)[0] < e_q and s_q < _intervalo_quadros(o, fps)[1]]
+                        recusados_sobreposicao.append({"clip_id": cid, "colidiria_com": conflito})
+                    else:
+                        if faixa != (s_q, e_q):
+                            aparados.append(cid)
+                        c["timeline_start"] = round(faixa[0] / fps, 6)
+                        c["in"] = 0.0 if upd.get("duration_s") is not None else float(c.get("in") or 0.0)
+                        c["out"] = round(float(c["in"]) + (faixa[1] - faixa[0]) / fps, 6)
                 leg["revisao"] = rev
                 c["legenda"] = leg
                 atualizados += 1
             elif not cid and upd.get("text"):
-                pista_txt = next((t["id"] for t in tracks if t.get("kind") == "text"), "T1")
-                if not any(t.get("id") == pista_txt for t in tracks):
-                    tracks.append({"id": pista_txt, "name": "Legendas", "kind": "text", "muted": False, "hidden": False, "locked": False})
                 dur_s = max(0.5, float(upd.get("duration_s") or 2.0))
+                s_q = int(round(max(0.0, float(upd.get("start_s") or 0.0)) * fps))
+                e_q = s_q + max(1, int(round(dur_s * fps)))
+                pista_txt, faixa = None, None
+                for k, pista in enumerate(_pistas_candidatas_legenda(tracks, clips)):
+                    if pista.get("locked"):
+                        continue
+                    faixa = _encaixar_na_pista(clips, pista["id"], s_q, e_q, fps)
+                    if faixa:
+                        pista_txt = pista["id"]
+                        if k > 0:
+                            realocados.append(pista.get("name"))
+                        break
+                if not faixa:
+                    recusados_sobreposicao.append({"novo_indice": idx, "colidiria_com": "Legendas 1–9 ocupadas"})
+                    continue
+                if faixa != (s_q, e_q):
+                    aparados.append(f"novo_{idx}")
                 pos = str(upd.get("posicao") or "centro")
                 novo = {
                     "id": f"leg_mcp_{int(time.time() * 1000)}_{idx}",
@@ -1611,9 +1723,9 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                     "text": str(upd["text"]),
                     "subtext": "",
                     "track": pista_txt,
-                    "timeline_start": max(0.0, float(upd.get("start_s") or 0.0)),
+                    "timeline_start": round(faixa[0] / fps, 6),
                     "in": 0.0,
-                    "out": dur_s,
+                    "out": round((faixa[1] - faixa[0]) / fps, 6),
                     "fontFamily": "Inter",
                     "fontSize": 44,
                     "fontWeight": "600",
@@ -1668,6 +1780,10 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
             "criados": criados,
             "nao_encontrados": nao_encontrados,
             "recusados_nao_legenda": recusados,
+            # Tempo pedido cairia em cima de outro clipe da mesma pista (nada foi sobreposto).
+            "recusados_sobreposicao": recusados_sobreposicao,
+            "aparados_para_nao_sobrepor": aparados,
+            "criados_em_outra_pista": realocados,
         },
         ensure_ascii=False,
     )

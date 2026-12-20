@@ -6485,21 +6485,76 @@ export class CapiauTimelineState {
                     return c;
                 });
 
+            // Invariante: dois clipes nunca ocupam o mesmo tempo na mesma pista. A legenda que JÁ
+            // está na pista (do usuário ou de outra geração) nunca é mexida; a nova é aparada se o
+            // choque for pequeno, senão desce para "<trackName> 2", "<trackName> 3"…
+            const intervalo = (c) => {
+                const s = Number.isFinite(c.timelineStartFrame)
+                    ? Math.round(c.timelineStartFrame)
+                    : Math.round((Number(c.timeline_start) || 0) * fps);
+                const d = Number.isFinite(c.outFrame) && Number.isFinite(c.inFrame) && c.outFrame > c.inFrame
+                    ? Math.round(c.outFrame - c.inFrame)
+                    : Math.max(1, Math.round(((Number(c.out) || 0) - (Number(c.in) || 0)) * fps));
+                return [s, s + d];
+            };
+            const ocupantes = (trackId, s, e) => currentCuts.filter(c => {
+                if (c.track !== trackId) return false;
+                const [cs, ce] = intervalo(c);
+                return cs < e && s < ce;
+            });
+            const maxApara = Math.max(1, Math.round(0.25 * fps));
+            const minDur = Math.max(1, Math.round(0.5 * fps));
+            const encaixar = (trackId, s, e, podeApararInicio) => {
+                let ns = s, ne = e;
+                for (const c of ocupantes(trackId, s, e)) {
+                    const [cs, ce] = intervalo(c);
+                    if (podeApararInicio && cs <= ns && ce > ns && ce < ne && ce - ns <= maxApara) ns = ce;
+                    else if (cs > ns && cs < ne && ce >= ne && ne - cs <= maxApara) ne = cs;
+                    else return null;
+                }
+                if (ne - ns < Math.min(minDur, e - s)) return null;
+                return ocupantes(trackId, ns, ne).length === 0 ? [ns, ne] : null;
+            };
+            const pistasCandidatas = function* (preferida) {
+                if (preferida) yield preferida;
+                for (let k = 2; k <= 9; k++) {
+                    const nome = `${trackName} ${k}`;
+                    const existente = this.getTextTracks().find(t => String(t.name || "").trim().toLowerCase() === nome.toLowerCase());
+                    if (existente && existente.id === preferida?.id) continue;
+                    yield existente || garantirPistaTexto(nome);
+                }
+            }.bind(this);
+            let realocadas = 0, aparadas = 0;
+
             const stamp = Date.now();
             itens.forEach((raw, idx) => {
                 const { pistaIndice, ...dados } = raw || {};
                 const trackObj = (pistaIndice === 1 && pista2) ? pista2 : (pista1 || garantirPistaTexto(trackName));
-                const sFrame = Number.isFinite(dados.timelineStartFrame)
+                const sFrame0 = Number.isFinite(dados.timelineStartFrame)
                     ? Math.max(0, Math.round(dados.timelineStartFrame))
                     : Math.max(0, Math.round((Number(dados.timeline_start) || 0) * fps));
-                const durFrames = Number.isFinite(dados.outFrame) && Number.isFinite(dados.inFrame) && dados.outFrame > dados.inFrame
+                const durFrames0 = Number.isFinite(dados.outFrame) && Number.isFinite(dados.inFrame) && dados.outFrame > dados.inFrame
                     ? Math.round(dados.outFrame - dados.inFrame)
                     : Math.max(1, Math.round(((Number(dados.out) || 1) - (Number(dados.in) || 0)) * fps));
+                // Karaokê: tempos das palavras contam do início do clipe; aparar o início os deslocaria.
+                const podeApararInicio = !(Array.isArray(dados.legenda?.palavras) && dados.legenda.palavras.length);
+                const preferida = (dados.track && this.getTrack(dados.track)) || trackObj;
+                let destino = null, faixa = null;
+                for (const pista of pistasCandidatas(preferida)) {
+                    if (!pista || pista.locked) continue;
+                    faixa = encaixar(pista.id, sFrame0, sFrame0 + durFrames0, podeApararInicio);
+                    if (faixa) { destino = pista; break; }
+                }
+                if (!destino) { destino = preferida; faixa = [sFrame0, sFrame0 + durFrames0]; }
+                if (destino.id !== preferida.id) realocadas++;
+                else if (faixa[0] !== sFrame0 || faixa[1] !== sFrame0 + durFrames0) aparadas++;
+                const sFrame = faixa[0];
+                const durFrames = faixa[1] - faixa[0];
                 const clip = {
                     ...dados,
                     id: dados.id || `leg_${stamp}_${idx}`,
                     type: "text",
-                    track: dados.track || trackObj.id,
+                    track: destino.id,
                     inFrame: 0,
                     outFrame: durFrames,
                     in: 0,
@@ -6513,6 +6568,12 @@ export class CapiauTimelineState {
             });
 
             this._setCuts(currentCuts);
+            if ((realocadas || aparadas) && typeof window !== "undefined" && typeof window.showToast === "function") {
+                const partes = [];
+                if (realocadas) partes.push(`${realocadas} foram para outra pista de legendas`);
+                if (aparadas) partes.push(`${aparadas} foram encurtadas`);
+                window.showToast(`Para não sobrepor legendas que já estavam na pista: ${partes.join(" e ")}.`, "info");
+            }
             if (inseridos.length > 0) {
                 this.selectedClipId = inseridos[0].id;
                 this.selectedClipIds.clear();

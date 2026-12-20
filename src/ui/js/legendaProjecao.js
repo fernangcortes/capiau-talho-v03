@@ -172,15 +172,19 @@ export function projetarPalavras(sequencia, palavrasPorVideo = {}, opcoes = {}) 
     }
 
     const projetadas = [];
-    const vistas = []; // para dedupe (±1 quadro)
+    // Dedupe: a MESMA palavra da transcrição (mesmo vídeo + mesmo índice) chegando por dois
+    // clipes no mesmo ponto da timeline (ex.: entrevista em A1 e A2). Antes comparava só o
+    // tempo (±1 quadro) e apagava palavras DIFERENTES ditas rápido ("eu fazia" a 50 ms).
+    const vistas = new Map(); // "vid|indice" -> [tlIniQ, ...]
 
-    const ehDuplicada = (vid, srcIniQ, tlIniQ) => {
-        for (const v of vistas) {
-            if (v.vid === vid && Math.abs(v.srcIniQ - srcIniQ) <= 1 && Math.abs(v.tlIniQ - tlIniQ) <= 1) {
-                return true;
-            }
-        }
-        return false;
+    const ehDuplicada = (vid, indice, tlIniQ) => {
+        const lista = vistas.get(`${vid}|${indice}`);
+        return Boolean(lista && lista.some(q => Math.abs(q - tlIniQ) <= 1));
+    };
+    const marcarVista = (vid, indice, tlIniQ) => {
+        const k = `${vid}|${indice}`;
+        if (!vistas.has(k)) vistas.set(k, []);
+        vistas.get(k).push(tlIniQ);
     };
 
     for (const [tid, clipesPista] of porPista.entries()) {
@@ -255,10 +259,9 @@ export function projetarPalavras(sequencia, palavrasPorVideo = {}, opcoes = {}) 
 
                 if (inOutRange && (tlWFim < inOutRange[0] || tlWIni > inOutRange[1])) continue;
 
-                const srcIniQ = Math.round(wIni * fps);
                 const tlIniQ = Math.round(tlWIni * fps);
-                if (ehDuplicada(String(vid), srcIniQ, tlIniQ)) continue;
-                vistas.push({ vid: String(vid), srcIniQ, tlIniQ });
+                if (ehDuplicada(String(vid), wi, tlIniQ)) continue;
+                marcarVista(String(vid), wi, tlIniQ);
 
                 const overlapping = ovSegs.some(seg =>
                     Math.min(wFim, Number(seg.end_s)) - Math.max(wIni, Number(seg.start_s)) >= 0.05
@@ -275,6 +278,8 @@ export function projetarPalavras(sequencia, palavrasPorVideo = {}, opcoes = {}) 
                     ini: tlWIni,
                     fim: tlWFim,
                     falante: String(w.speaker_id || "Falante"),
+                    // "Falante B" é rótulo POR VÍDEO: em duas entrevistas são pessoas diferentes.
+                    falante_chave: `${vid}|${String(w.speaker_id || "Falante")}`,
                     conf: Number.isFinite(Number(w.confidence)) ? Number(w.confidence) : 1.0,
                     video_id: vid,
                     fonte_ini: wIni,

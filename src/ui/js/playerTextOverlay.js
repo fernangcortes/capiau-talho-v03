@@ -2,7 +2,7 @@
 import { STATE } from "./state.js";
 import { TIMELINE_STATE, TIMELINE_HISTORY } from "./timelineState.js";
 import { evaluateClipTransform, evaluateClipProperty, hasKeyframes, addOrUpdateKeyframe } from "./keyframeEngine.js";
-import { montarElementoTitulo, estiloTitulo, estadoTitulo } from "./tituloRender.js";
+import { montarElementoTitulo, estiloTitulo, estadoTitulo, geometriaTitulo, transformTitulo, transformCaixaTitulo } from "./tituloRender.js";
 import { ensureFontLoaded } from "./fontManager.js";
 import { getActiveElement } from "./workspaceManager.js";
 
@@ -230,11 +230,32 @@ export class PlayerTextOverlayManager {
         box.className = "text-bounding-box active";
         box.dataset.clipId = String(clip.id);
         box.style.position = "absolute";
-        box.style.left = `calc(50% + ${posX}%)`;
-        box.style.top = `calc(50% + ${posY}%)`;
-        box.style.width = `${Math.max(40, unscaledW)}px`;
-        box.style.height = `${Math.max(24, unscaledH)}px`;
-        box.style.transform = `translate(-50%, -50%) scale(${tf.scale}) rotate(${tf.rotation}deg)`;
+        // Mesma geometria do texto (âncora/posição da legenda): a caixa fica justa em volta dele.
+        const geo = geometriaTitulo(clip, posX, posY);
+        box.style.left = geo.left;
+        box.style.top = geo.top;
+        // Tamanho exato do texto (sem mínimo): com âncora na base, um mínimo maior que o texto
+        // estourava a caixa para cima e ela deixava de ficar justa em volta dele.
+        // A escala muda só a ÁREA da caixa (largura/altura); borda tracejada, alças e âncora
+        // ficam com tamanho fixo. Com CSS scale() a caixa inteira engordava junto com o texto.
+        // Texto muito pequeno: o tracejado continua justo; as alças do meio somem quando não cabem
+        // entre os cantos (senão se amontoam e cobrem o texto) e só abaixo de 12 px a caixa ganha
+        // um mínimo para continuar pegável. Cantos e giro ficam sempre visíveis, tamanho fixo.
+        const MIN_PEGA = 12, ALCA = 8;
+        const tamanhoCaixa = (escala) => {
+            const w = Math.max(MIN_PEGA, unscaledW * escala);
+            const h = Math.max(MIN_PEGA, unscaledH * escala);
+            box.style.width = `${w}px`;
+            box.style.height = `${h}px`;
+            const meioH = w >= ALCA * 4, meioV = h >= ALCA * 4;
+            box.querySelectorAll(".transform-handle.tc, .transform-handle.bc").forEach(a => { a.style.display = meioH ? "" : "none"; });
+            box.querySelectorAll(".transform-handle.ml, .transform-handle.mr").forEach(a => { a.style.display = meioV ? "" : "none"; });
+        };
+        // Usados pelos arrastos de girar/escalar (attachInteractiveBoxListeners, outro método).
+        box._tamanhoCaixa = tamanhoCaixa;
+        box._alturaTexto = unscaledH;
+        tamanhoCaixa(tf.scale || 1.0);
+        box.style.transform = transformCaixaTitulo(geo, unscaledH, tf.rotation);
         box.style.transformOrigin = "center center";
         box.style.border = "1.5px dashed var(--color-cyan)";
         box.style.boxShadow = "0 0 10px rgba(6, 182, 212, 0.4), inset 0 0 10px rgba(6, 182, 212, 0.08)";
@@ -262,6 +283,7 @@ export class PlayerTextOverlayManager {
             <div class="transform-handle br" data-handle="br"></div>
         `;
 
+        tamanhoCaixa(tf.scale || 1.0);   // de novo, agora que as alças existem
         this.attachInteractiveBoxListeners(box, clip, relTimeS);
         this.interactiveLayer.appendChild(box);
     }
@@ -363,11 +385,12 @@ export class PlayerTextOverlayManager {
                     }
 
                     // Atualiza visual ao vivo sem recriar elementos
-                    box.style.left = `calc(50% + ${finalX}%)`;
-                    box.style.top = `calc(50% + ${finalY}%)`;
+                    const geoMov = geometriaTitulo(targetClip, finalX, finalY);
+                    box.style.left = geoMov.left;
+                    box.style.top = geoMov.top;
                     if (renderedEl) {
-                        renderedEl.style.left = `calc(50% + ${finalX}%)`;
-                        renderedEl.style.top = `calc(50% + ${finalY}%)`;
+                        renderedEl.style.left = geoMov.left;
+                        renderedEl.style.top = geoMov.top;
                     }
 
                 } else if (handleType === "rot") {
@@ -395,9 +418,10 @@ export class PlayerTextOverlayManager {
                     }
 
                     const curScale = targetClip.scale !== undefined ? targetClip.scale : initialScale;
-                    box.style.transform = `translate(-50%, -50%) scale(${curScale}) rotate(${newRot}deg)`;
+                    const geoRot = geometriaTitulo(targetClip, initialX, initialY);
+                    box.style.transform = transformCaixaTitulo(geoRot, box._alturaTexto || 0, newRot);
                     if (renderedEl) {
-                        renderedEl.style.transform = `translate(-50%, -50%) scale(${curScale}) rotate(${newRot}deg)`;
+                        renderedEl.style.transform = transformTitulo(geoRot, curScale, newRot);
                     }
 
                 } else {
@@ -422,9 +446,11 @@ export class PlayerTextOverlayManager {
                         }
 
                         const curRot = targetClip.rotation !== undefined ? targetClip.rotation : initialRot;
-                        box.style.transform = `translate(-50%, -50%) scale(${newScale}) rotate(${curRot}deg)`;
+                        const geoEsc = geometriaTitulo(targetClip, initialX, initialY);
+                        if (box._tamanhoCaixa) box._tamanhoCaixa(newScale);
+                        box.style.transform = transformCaixaTitulo(geoEsc, box._alturaTexto || 0, curRot);
                         if (renderedEl) {
-                            renderedEl.style.transform = `translate(-50%, -50%) scale(${newScale}) rotate(${curRot}deg)`;
+                            renderedEl.style.transform = transformTitulo(geoEsc, newScale, curRot);
                         }
                     }
                 }

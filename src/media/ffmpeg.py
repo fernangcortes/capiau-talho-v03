@@ -148,11 +148,20 @@ def has_audio_stream(filepath: Path) -> bool:
         print(f"[FFmpeg] Erro ao checar streams de áudio para {filepath.name}: {e}")
         return False
 
+# Áudio extraído para ASR/VAD no RELÓGIO DO ARQUIVO. Quando a trilha de áudio começa depois
+# do vídeo (ex.: entrevista-ator-felipe.mov, +4,14 s), um WAV/MP3 sem isso "encosta" o áudio
+# no zero e todas as palavras saem adiantadas em relação ao proxy/player. first_pts=0 preenche
+# com silêncio o atraso real da trilha (relativo ao início do arquivo, que o ffmpeg já desconta:
+# um .MTS que começa em 1,4 s não ganha silêncio falso). Provado em teste sintético (20/12/2026).
+FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO = "aresample=async=1:first_pts=0"
+
+
 def extract_audio_mono(video_path: Path, output_path: Path) -> bool:
     """Extrai áudio mono de 16kHz do vídeo em formato leve MP3 para transcrição (ASR)."""
     cmd = [
         'ffmpeg', '-y', '-i', str(video_path),
-        '-vn', '-acodec', 'libmp3lame', '-ar', '16000', '-ac', '1',
+        '-vn', '-af', FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
+        '-acodec', 'libmp3lame', '-ar', '16000', '-ac', '1',
         str(output_path)
     ]
     try:

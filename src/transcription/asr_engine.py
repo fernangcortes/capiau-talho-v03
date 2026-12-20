@@ -8,6 +8,7 @@ import numpy as np
 import scipy.signal
 import assemblyai as aai
 from src.config import CONFIG
+from src.media.ffmpeg import FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.db.operations import save_transcript_words, get_video_transcript, update_video_status
 from src.search.semantic import SemanticSearch
 
@@ -27,7 +28,8 @@ def detect_voice_activity_offline(video_path: Path, video_id: int) -> bool:
     
     cmd = [
         'ffmpeg', '-y', '-i', str(video_path),
-        '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1',
+        '-vn', '-af', FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
+        '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1',
         str(temp_wav_path)
     ]
     try:
@@ -188,7 +190,8 @@ def transcribe_video_api(video_id: int, video_path: Path) -> bool:
         print(f"  [ASSEMBLY] Extraindo áudio mono de 16kHz do vídeo...")
         cmd = [
             'ffmpeg', '-y', '-i', str(video_path),
-            '-vn', '-acodec', 'libmp3lame', '-ar', '16000', '-ac', '1',
+            '-vn', '-af', FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
+            '-acodec', 'libmp3lame', '-ar', '16000', '-ac', '1',
             str(temp_audio_path)
         ]
         try:

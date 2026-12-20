@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 import re
+import unicodedata
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
@@ -216,41 +217,126 @@ def generate_srt(
     return "\n".join(entries)
 
 
-def palavras_karaoke_efetivas(clip: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Palavras do karaokê com o TEXTO ATUAL do clipe (espelho de
-    `palavrasKaraokeEfetivas` em tituloRender.js).
+def _norm_palavra(t: Any) -> str:
+    """Forma de comparação: minúsculas, sem acento e sem pontuação (espelho de _normPalavra)."""
+    s = unicodedata.normalize("NFD", str(t or ""))
+    s = "".join(ch for ch in s if not ("\u0300" <= ch <= "\u036f")).lower()
+    return re.sub(r"[^0-9a-z]", "", s)
 
-    O usuário pode editar o texto de uma legenda dinâmica; a edição só marca
-    `legenda.editada`, e `legenda.palavras[].t` continua com a transcrição original.
-    - Mesmo número de palavras: texto editado, tempos originais.
-    - Número diferente: tempos redistribuídos pelo tamanho de cada palavra, na
-      mesma janela [primeira.i, última.f] (mesma regra do player).
+
+def _distribuir_por_caracteres(tokens: List[str], ini: float, fim: float) -> List[Dict[str, Any]]:
+    pesos = [max(1, len(t)) for t in tokens]
+    soma = float(sum(pesos)) or 1.0
+    span = max(0.0, fim - ini)
+    acc = ini
+    saida: List[Dict[str, Any]] = []
+    for tok, peso in zip(tokens, pesos):
+        d = peso / soma * span
+        saida.append({"t": tok, "i": acc, "f": acc + d})
+        acc += d
+    return saida
+
+
+_FOLGA_INSERCAO_S = 0.12
+
+
+def palavras_karaoke_efetivas(clip: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Palavras do karaokê com o TEXTO ATUAL do clipe (espelho exato de
+    `palavrasKaraokeEfetivas`/`_temposPalavrasParaTexto` em tituloRender.js).
+
+    Alinha o texto editado às palavras da transcrição pela maior subsequência
+    comum (LCS) das formas normalizadas:
+    - palavra mantida: tempo original dela (o karaokê segue o ritmo da fala);
+    - trecho trocado ("Virgínia" -> "Virshna"): reparte a janela das originais trocadas;
+    - palavra apagada: some sem empurrar as outras;
+    - palavra inserida: ocupa o silêncio entre as vizinhas ou divide o tempo da vizinha.
     """
     leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
-    orig = leg.get("palavras") if isinstance(leg.get("palavras"), list) else []
-    if not orig:
+    orig_raw = leg.get("palavras") if isinstance(leg.get("palavras"), list) else []
+    if not orig_raw:
         return []
     tokens = [t for t in str(clip.get("text") or "").split() if t]
-    if len(tokens) == len(orig):
-        return [{**p, "t": tok} for p, tok in zip(orig, tokens)]
     if not tokens:
         return []
     try:
         dur_s = max(0.1, float(clip.get("out") or 1) - float(clip.get("in") or 0))
     except (TypeError, ValueError):
         dur_s = 1.0
-    ini0 = float(orig[0].get("i", 0.0) or 0.0)
-    fim_n = orig[-1].get("f")
-    fim_n = float(fim_n) if fim_n is not None else dur_s
-    span = max(0.1, fim_n - ini0)
-    pesos = [max(1, len(t)) for t in tokens]
-    soma = float(sum(pesos)) or 1.0
-    acc = ini0
+
+    def _num(v: Any, padrao: float) -> float:
+        try:
+            return float(v) if v is not None else padrao
+        except (TypeError, ValueError):
+            return padrao
+
+    orig = []
+    for p in orig_raw:
+        p = p if isinstance(p, dict) else {}
+        i = _num(p.get("i"), 0.0)
+        orig.append({"i": i, "f": _num(p.get("f"), i)})
+    a = [_norm_palavra((p or {}).get("t") if isinstance(p, dict) else "") for p in orig_raw]
+    b = [_norm_palavra(t) for t in tokens]
+    n, m = len(a), len(b)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            if a[i] and a[i] == b[j]:
+                dp[i][j] = dp[i + 1][j + 1] + 1
+            else:
+                dp[i][j] = max(dp[i + 1][j], dp[i][j + 1])
+
+    # Texto reescrito (menos da metade das palavras reconhecida): coincidências soltas
+    # ("é" x "E") distorceriam a linha; reparte a janela da fala inteira por caracteres.
+    if 2 * dp[0][0] < m:
+        return _distribuir_por_caracteres(tokens, orig[0]["i"], max(orig[0]["i"], orig[-1]["f"]))
+
+    blocos: List[Dict[str, Any]] = []
+    i = j = oi = tj = 0
+
+    def fechar_lacuna(ate_i: int, ate_j: int) -> None:
+        if ate_i > oi or ate_j > tj:
+            blocos.append({"eq": False, "o0": oi, "o1": ate_i, "t0": tj, "t1": ate_j})
+
+    while i < n and j < m:
+        if a[i] and a[i] == b[j]:
+            fechar_lacuna(i, j)
+            blocos.append({"eq": True, "o0": i, "o1": i + 1, "t0": j, "t1": j + 1})
+            i += 1
+            j += 1
+            oi, tj = i, j
+        elif dp[i + 1][j] >= dp[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    fechar_lacuna(n, m)
+
     saida: List[Dict[str, Any]] = []
-    for tok, peso in zip(tokens, pesos):
-        d = peso / soma * span
-        saida.append({"t": tok, "i": acc, "f": acc + d})
-        acc += d
+    tempo_cedido: Optional[Dict[str, Any]] = None
+    for k, bl in enumerate(blocos):
+        toks = tokens[bl["t0"]:bl["t1"]]
+        if not toks:
+            continue
+        if bl["eq"]:
+            o = orig[bl["o0"]]
+            saida.append(tempo_cedido or {"t": toks[0], "i": o["i"], "f": o["f"]})
+            tempo_cedido = None
+            continue
+        if bl["o1"] > bl["o0"]:
+            saida.extend(_distribuir_por_caracteres(toks, orig[bl["o0"]]["i"], orig[bl["o1"] - 1]["f"]))
+            continue
+        ant = blocos[k - 1] if k > 0 else None
+        prox = blocos[k + 1] if k + 1 < len(blocos) else None
+        gap_ini = orig[ant["o0"]]["f"] if ant else 0.0
+        gap_fim = orig[prox["o0"]]["i"] if prox else max(gap_ini, dur_s)
+        if gap_fim - gap_ini >= _FOLGA_INSERCAO_S * len(toks) or (not ant and not prox):
+            saida.extend(_distribuir_por_caracteres(toks, gap_ini, gap_fim))
+        elif ant:
+            prev = saida.pop()
+            saida.extend(_distribuir_por_caracteres([prev["t"], *toks], prev["i"], gap_fim))
+        else:
+            dist = _distribuir_por_caracteres([*toks, tokens[prox["t0"]]], gap_ini, orig[prox["o0"]]["f"])
+            saida.extend(dist[: len(toks)])
+            tempo_cedido = dist[-1]
     return saida
 
 

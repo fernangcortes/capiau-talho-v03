@@ -227,6 +227,70 @@ function _escolherMelhorCorte(cur) {
     return melhorK;
 }
 
+/** Quem fala. "Falante B" é rótulo POR VÍDEO (falante_chave = "vid|rótulo"): em duas
+ *  entrevistas são pessoas diferentes e não podem virar a mesma legenda/diálogo. */
+function _quem(x) {
+    return x?.falante_chave ?? x?.falante;
+}
+
+/**
+ * Fluxos de voz = pista de áudio de origem. Pistas diferentes tocando ao mesmo tempo são
+ * pessoas falando junto: cada fluxo é agrupado SOZINHO (frases inteiras) e só no fim as
+ * legendas que colidem descem para "Legendas 2". Numa fila única as palavras dos dois se
+ * intercalavam por tempo e viravam "diálogos" de uma palavra de cada lado.
+ */
+function _separarFluxos(palavras) {
+    const fluxos = new Map();
+    for (const w of palavras || []) {
+        const k = w?.pista ?? "_";
+        if (!fluxos.has(k)) fluxos.set(k, []);
+        fluxos.get(k).push(w);
+    }
+    return [...fluxos.values()];
+}
+
+/**
+ * Distribui cues (já ordenados por início) entre Legendas (0) e Legendas 2 (1).
+ * Vai para a 2 só quem colide com a 1. Uma voz que já está na 2 CONTINUA nela enquanto
+ * a conversa cruzada durar (pausa < 1,5 s), em vez de saltar de pista a cada frase e
+ * encurtar a legenda da outra pessoa.
+ */
+function _distribuirPistas(cues, fimDe) {
+    const fimPista = [0, 0];
+    const ultima = new Map(); // fluxo -> { pista, fimFala }
+    for (const c of cues) {
+        const livre = p => !(c.ini < fimPista[p] - 1e-4 && c.ini_fala < fimPista[p] - 0.05);
+        const ant = ultima.get(c.fluxo ?? "_");
+        let pista;
+        if (c.pistaIndice === 1) pista = 1; // sobreposição dentro do mesmo áudio (travessão não coube)
+        else if (ant && ant.pista === 1 && livre(1) && c.ini_fala - ant.fimFala < 1.5) pista = 1;
+        else pista = livre(0) ? 0 : 1;
+        c.pistaIndice = pista;
+        fimPista[pista] = Math.max(fimPista[pista], fimDe(c));
+        ultima.set(c.fluxo ?? "_", { pista, fimFala: c.fim_fala });
+    }
+}
+
+/**
+ * Legendas 2 = outra pessoa falando AO MESMO TEMPO: desenhada no mesmo lugar, uma cobriria a
+ * outra. Fica no lado oposto ao da legenda de Legendas 1 que está na tela junto (normalmente o
+ * topo; se a de Legendas 1 já subiu para desviar de um GC, a de Legendas 2 fica embaixo).
+ */
+function _posicionarPista2(cues) {
+    const p1 = cues.filter(c => (c.pistaIndice || 0) === 0);
+    for (const c of cues) {
+        if (c.pistaIndice !== 1) continue;
+        const junto = p1.filter(o => o.ini < c.fim && c.ini < o.fim);
+        if (junto.some(o => o.ancora === "topo")) {
+            c.posicao = "centro";
+            c.ancora = "baixo";
+        } else {
+            c.posicao = "topo";
+            c.ancora = "topo";
+        }
+    }
+}
+
 function _construirCueDePalavras(pals, regras, linhasForcadas = null, extras = {}) {
     const fps = Number(regras.fps) || 24;
     const txt = linhasForcadas ? linhasForcadas.join("\n") : _juntarTexto(pals);
@@ -247,6 +311,8 @@ function _construirCueDePalavras(pals, regras, linhasForcadas = null, extras = {
         ini: first.ini,
         fim: last.fim,
         falante: first.falante,
+        falante_chave: _quem(first),
+        fluxo: first.pista ?? "_",
         falante_tag: extras.falante_tag ?? "",
         video_id: first.video_id,
         fonte_ini: first.fonte_ini ?? first.ini,
@@ -297,17 +363,7 @@ function _aplicarTemposECortes(cues, regras, contexto) {
     cues.sort((a, b) => a.ini - b.ini || a.ini_fala - b.ini_fala);
 
     // Passo 2: particiona por pista (0 = Legendas, 1 = Legendas 2) se houver colisão.
-    const fimPista = [0, 0];
-    for (const c of cues) {
-        if (c.pistaIndice === 1) continue;
-        if (c.ini < fimPista[0] - 1e-4 && c.ini_fala < fimPista[0] - 0.05) {
-            c.pistaIndice = 1;
-            fimPista[1] = Math.max(fimPista[1], c.fim_fala);
-        } else {
-            c.pistaIndice = 0;
-            fimPista[0] = Math.max(fimPista[0], c.fim_fala);
-        }
-    }
+    _distribuirPistas(cues, c => c.fim_fala);
 
     // Passo 3: saída, emenda (<0,5 s) e snap de saída por pista independente.
     for (const pIdx of [0, 1]) {
@@ -344,6 +400,7 @@ function _aplicarTemposECortes(cues, regras, contexto) {
         }
     }
 
+    _posicionarPista2(cues);
     return cues;
 }
 
@@ -361,6 +418,16 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         idioma,
     };
 
+    const cues = [];
+    for (const fluxo of _separarFluxos(palavrasBrutas)) {
+        cues.push(..._agruparFluxoClassico(fluxo, regras, idioma));
+    }
+    if (cues.length === 0) return [];
+    return _aplicarTemposECortes(cues, regras, contexto);
+}
+
+/** Agrupa UM fluxo de voz (uma pista de áudio): frases, diálogo com travessão e tags. */
+function _agruparFluxoClassico(palavrasBrutas, regras, idioma) {
     const pals = limparEColarPontuacao(palavrasBrutas);
     if (pals.length === 0) return [];
 
@@ -380,7 +447,7 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         if (cur.length > 0) {
             const ult = cur[cur.length - 1];
             const pausa = w.ini - ult.fim;
-            if (w.falante !== ult.falante || pausa >= regras.pausa_dura_s) {
+            if (_quem(w) !== _quem(ult) || pausa >= regras.pausa_dura_s) {
                 fecharAtual();
             }
         }
@@ -389,9 +456,11 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         const candTxt = _juntarTexto(cand);
         const linhasCand = quebrarLinhas(candTxt, regras.cpl, regras.linhas);
         const durCand = (w.fim + regras.pos_roll_s) - (cand[0].ini - regras.pre_roll_quadros / regras.fps);
-        const cpsCand = durCand > 0.05 ? candTxt.length / durCand : Infinity;
 
-        if (cur.length > 0 && (linhasCand === null || durCand > regras.dur_max || (cpsCand > regras.cps && durCand >= 1.2))) {
+        // Corta por espaço (42×2) e duração máxima. Velocidade de leitura (CPS) NÃO corta:
+        // fala rápida continua rápida em pedaços menores, que só viravam migalhas ilegíveis
+        // ("Vim" com 0,03 s). CPS alto vira aviso CPS_ALTO para a revisão condensar o texto.
+        if (cur.length > 0 && (linhasCand === null || durCand > regras.dur_max)) {
             const k = _escolherMelhorCorte(cur);
             const bloco = cur.slice(0, k);
             const resto = cur.slice(k);
@@ -428,7 +497,10 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         const a = brutos[i];
         const b = brutos[i + 1];
         const querTravessao = regras.dialogo_travessao !== false && regras.sobreposicao_modo !== "pista2";
-        if (b && querTravessao && a.falante !== b.falante) {
+        // Travessão é para duas pessoas na MESMA cena: entre vídeos diferentes (corte de uma
+        // entrevista para outra) a fala da segunda apareceria com a primeira ainda na tela.
+        const mesmaCena = String(a?.video_id ?? "") === String(b?.video_id ?? "");
+        if (b && querTravessao && mesmaCena && _quem(a) !== _quem(b)) {
             const gapAB = b.ini_fala - a.fim_fala;
             const sobrepoe = gapAB < 0.05 || a.overlapping || b.overlapping;
             const trocaCurta = gapAB < 0.45 && (a.fim_fala - a.ini_fala) < 1.8 && (b.fim_fala - b.ini_fala) < 1.8;
@@ -453,9 +525,9 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
     let ultimoFalante = null;
     for (const c of combinados) {
         if (regras.incluir_falante_tag !== false && !c.dialogo) {
-            if (c.falante !== ultimoFalante) {
+            if (_quem(c) !== ultimoFalante) {
                 c.falante_tag = formatarTagFalante(c.falante);
-                ultimoFalante = c.falante;
+                ultimoFalante = _quem(c);
             } else {
                 c.falante_tag = "";
             }
@@ -484,7 +556,7 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         }
     }
 
-    return _aplicarTemposECortes(combinados, regras, contexto);
+    return combinados;
 }
 
 /**
@@ -500,8 +572,9 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
     const regras = { ...REGRAS_DINAMICAS_PADRAO, ...regrasIn };
     const fps = Number(regras.fps) || 24;
     const F = 1 / fps;
-    const pals = limparEColarPontuacao(palavrasBrutas);
-    if (pals.length === 0) return [];
+    // Um fluxo de voz por pista de áudio (ver _separarFluxos): falas simultâneas não se misturam.
+    const fluxosPals = _separarFluxos(palavrasBrutas).map(f => limparEColarPontuacao(f)).filter(f => f.length > 0);
+    if (fluxosPals.length === 0) return [];
 
     const medir = typeof medirTexto === "function"
         ? medirTexto
@@ -540,13 +613,15 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
         return [grupo.slice(0, meio).map(p => p.texto).join(" "), grupo.slice(meio).map(p => p.texto).join(" ")];
     };
 
+    const cues = [];
+    for (const pals of fluxosPals) {
     const grupos = [];
     let g = [];
     for (let i = 0; i < pals.length; i++) {
         const w = pals[i];
         if (g.length > 0 && (
             g.length + 1 > regras.max_palavras ||
-            w.falante !== g[g.length - 1].falante ||
+            _quem(w) !== _quem(g[g.length - 1]) ||
             !cabeDuasLinhas([...g, w], regras.tam_base)
         )) {
             grupos.push(g);
@@ -560,7 +635,7 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
             !prox ||
             /[,.:!?…]$/.test(w.texto) ||
             pausaProx >= regras.pausa_s ||
-            prox.falante !== w.falante
+            _quem(prox) !== _quem(w)
         ) {
             grupos.push(g);
             g = [];
@@ -569,7 +644,6 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
     if (g.length > 0) grupos.push(g);
 
     const desloc = (Number(regras.deslocar_quadros) || 0) * F;
-    const cues = [];
     for (let gi = 0; gi < grupos.length; gi++) {
         const grp = grupos[gi];
         const proxGrp = grupos[gi + 1];
@@ -604,6 +678,8 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
             posicao: pos.posicao,
             ancora: pos.ancora,
             falante: first.falante,
+            falante_chave: _quem(first),
+            fluxo: first.pista ?? "_",
             falante_tag: "",
             video_id: first.video_id,
             fonte_ini: first.fonte_ini ?? first.ini,
@@ -625,5 +701,11 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
                 : { status: "pendente", tag: "", nota: "" },
         });
     }
+    }
+
+    // Falas simultâneas (fluxos diferentes) que colidem no tempo descem para Legendas 2.
+    cues.sort((a, b) => a.ini - b.ini || a.ini_fala - b.ini_fala);
+    _distribuirPistas(cues, c => c.fim);
+    _posicionarPista2(cues);
     return cues;
 }

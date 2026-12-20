@@ -244,3 +244,77 @@ def test_mcp_recusa_gc_cria_legenda_na_base_e_avanca_updated_at(tmp_path, monkey
     novo = next(x for x in clips.values() if x["id"].startswith("leg_mcp_"))
     assert novo["posY"] == 42 and novo["posX"] == 0            # base da tela, não o centro
     assert updated_at > "2000-01-01 00:00:00"
+
+
+# ------------------------------------------- karaokê editado no ritmo da fala
+# Palavras reais da entrevista (vídeo 6, 23,92 s a 25,97 s), relativas ao início do clipe.
+_FALA_VIRGINIA = [
+    {"t": "E", "i": 0.046, "f": 0.196}, {"t": "eu", "i": 0.776, "f": 0.806},
+    {"t": "sou", "i": 1.006, "f": 1.096}, {"t": "a", "i": 1.096, "f": 1.276},
+    {"t": "Virgínia", "i": 1.326, "f": 1.756}, {"t": "Cunha,", "i": 1.756, "f": 2.096},
+]
+
+_CASOS_ALINHAMENTO = [
+    ("troca_e_apaga", _FALA_VIRGINIA, "Eu sou a Virshna Cunha,"),
+    ("sem_edicao", _FALA_VIRGINIA, "E eu sou a Virgínia Cunha,"),
+    ("insere_no_silencio", _FALA_VIRGINIA, "E então eu sou a Virgínia Cunha,"),
+    ("insere_sem_folga", _FALA_VIRGINIA, "E eu sou a jovem Virgínia Cunha,"),
+    ("insere_no_comeco", _FALA_VIRGINIA, "Oi E eu sou a Virgínia Cunha,"),
+    ("apaga_no_fim", _FALA_VIRGINIA, "E eu sou a Virgínia"),
+    ("reescreve_tudo", _FALA_VIRGINIA, "Meu nome é Virshna"),
+    ("insere_no_fim", _FALA_VIRGINIA, "E eu sou a Virgínia Cunha, viu"),
+]
+
+
+def _clip_dinamico(palavras, texto, dur=2.4):
+    return {"type": "text", "text": texto, "in": 0.0, "out": dur,
+            "legenda": {"modo": "dinamica", "editada": True, "palavras": palavras}}
+
+
+def test_karaoke_editado_mantem_o_tempo_de_cada_palavra_falada():
+    """"E eu sou a Virgínia Cunha," -> "Eu sou a Virshna Cunha,": cada palavra mantida acende
+    quando é dita; antes a janela era repartida por letras e "Eu" acendia 0,7 s antes da fala."""
+    pal = se.palavras_karaoke_efetivas(_clip_dinamico(_FALA_VIRGINIA, "Eu sou a Virshna Cunha,"))
+    assert [p["t"] for p in pal] == ["Eu", "sou", "a", "Virshna", "Cunha,"]
+    assert [round(p["i"], 3) for p in pal] == [0.776, 1.006, 1.096, 1.326, 1.756]
+    assert [round(p["f"], 3) for p in pal] == [0.806, 1.096, 1.276, 1.756, 2.096]
+
+
+def test_karaoke_insercao_sem_folga_divide_a_vizinha_e_nunca_volta_no_tempo():
+    for _nome, fala, texto in _CASOS_ALINHAMENTO:
+        pal = se.palavras_karaoke_efetivas(_clip_dinamico(fala, texto))
+        assert [p["t"] for p in pal] == texto.split()
+        assert all(p["f"] >= p["i"] for p in pal)
+        assert all(b["i"] >= a["i"] - 1e-9 for a, b in zip(pal, pal[1:])), _nome
+
+
+def test_karaoke_alinhamento_igual_no_player_e_no_export():
+    """Paridade: tituloRender.js (preview/render) e subtitles_export.py (ASS/VTT) dão os mesmos tempos."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node não encontrado")
+    raiz = Path(__file__).resolve().parent.parent
+    casos = [{"nome": n, "clip": _clip_dinamico(f, t)} for n, f, t in _CASOS_ALINHAMENTO]
+    script = (
+        "const m = await import(process.argv[1]);"
+        "const casos = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "console.log(JSON.stringify(casos.map(c => m.palavrasKaraokeEfetivas(c.clip))));"
+    )
+    url = (raiz / "src" / "ui" / "js" / "tituloRender.js").as_uri()
+    proc = subprocess.run([node, "--input-type=commonjs", "-e",
+                           f"(async()=>{{{script}}})()", url],
+                          input=json.dumps(casos), capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    js = json.loads(proc.stdout)
+    for caso, saida_js in zip(casos, js):
+        py = se.palavras_karaoke_efetivas(caso["clip"])
+        assert [p["t"] for p in py] == [p["t"] for p in saida_js], caso["nome"]
+        for a, b in zip(py, saida_js):
+            assert a["i"] == pytest.approx(b["i"], abs=1e-9), caso["nome"]
+            assert a["f"] == pytest.approx(b["f"], abs=1e-9), caso["nome"]

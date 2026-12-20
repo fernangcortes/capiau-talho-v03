@@ -503,3 +503,72 @@ export function createTextClipFromPreset(presetId, textContent = "Novo Texto", s
         link_id: null
     };
 }
+
+// ── Troca de categoria no painel (GC, Citação, Legenda, Capítulo, Título) ──
+const _CAMPOS_ESTILO_PRESET = [
+    "fontFamily", "fontSize", "fontWeight", "fontStyle", "color", "backgroundColor",
+    "boxPadding", "boxBorderRadius", "alignment", "tracking",
+];
+
+/** Preset padrão de uma categoria. Legenda: karaokê se o clipe for dinâmico, senão documentário. */
+export function presetPadraoDaCategoria(categoria, clip = null) {
+    if (categoria === "subtitle") {
+        const modo = clip?.legenda?.modo || clip?.legendaGuardada?.modo;
+        const id = modo === "dinamica" ? "subtitle_dinamica_palavra" : "subtitle_documentario";
+        return TEXT_PRESETS.find(p => p.id === id) || null;
+    }
+    return TEXT_PRESETS.find(p => p.category === categoria) || null;
+}
+
+/**
+ * Troca a categoria de um clipe de texto (função pura: devolve um clipe novo).
+ * - Funcionamento: "ser legenda" no sistema é ter o bloco `legenda` (SRT/VTT/ASS, Índice,
+ *   regeneração, MCP). Virar legenda cria o bloco (ou devolve o guardado); sair de legenda
+ *   guarda o bloco em `legendaGuardada` (karaokê, fonte e revisão voltam se voltar a ser legenda).
+ * - Visual: aplica estilo e posição do preset padrão da categoria; texto, tempo e animações
+ *   de opacidade ficam. Keyframes de posição saem (a posição agora é a da categoria).
+ */
+export function aplicarCategoriaTexto(clip, categoria) {
+    if (!clip || clip.type !== "text" || !categoria) return clip;
+    const novo = { ...clip, textCategory: categoria };
+
+    if (categoria === "subtitle") {
+        if (!novo.legenda || typeof novo.legenda !== "object") {
+            novo.legenda = novo.legendaGuardada && typeof novo.legendaGuardada === "object"
+                ? { ...novo.legendaGuardada }
+                : {
+                    v: 1, modo: "classica", tipo: "fala", ancora: "baixo", posicao: "centro",
+                    idioma: "pt-BR", falante_tag: "", fonte: null, chave: "",
+                    editada: true, orfa: false,
+                    revisao: { status: "pendente", tag: "", nota: "" },
+                };
+        }
+        delete novo.legendaGuardada;
+    } else if (novo.legenda) {
+        novo.legendaGuardada = novo.legenda;
+        delete novo.legenda;
+    }
+
+    const preset = presetPadraoDaCategoria(categoria, novo);
+    if (preset) {
+        for (const campo of _CAMPOS_ESTILO_PRESET) {
+            if (preset[campo] !== undefined) novo[campo] = preset[campo];
+        }
+        novo.strokeWidth = preset.strokeWidth !== undefined ? preset.strokeWidth : 0;
+        if (preset.strokeColor !== undefined) novo.strokeColor = preset.strokeColor;
+        novo.presetId = preset.id;
+        novo.posX = novo.x = preset.posX;
+        novo.posY = novo.y = preset.posY;
+        if (Array.isArray(novo.effects)) {
+            novo.effects = novo.effects.map(ef => (ef && ef.type === "transform")
+                ? { ...ef, x: preset.posX, y: preset.posY, posX: preset.posX, posY: preset.posY }
+                : ef);
+        }
+        if (novo.keyframes && typeof novo.keyframes === "object") {
+            const kf = { ...novo.keyframes };
+            for (const k of ["x", "y", "posX", "posY"]) delete kf[k];
+            novo.keyframes = kf;
+        }
+    }
+    return novo;
+}
