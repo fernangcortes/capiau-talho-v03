@@ -217,7 +217,7 @@ def search_visual(
     limit: int = Query(20),
     shot_scale: Optional[str] = Query(None, description="Faceta E2.D3: detalhe|close|plano_medio|plano_americano|plano_geral|aereo"),
     category: Optional[str] = Query(None, description="Faceta E2.D3: categoria da triagem (obra, processo...)"),
-    camera_motion: Optional[str] = Query(None, description="Faceta E2.D3: static|pan|tilt|walk|handheld|whip"),
+    camera_motion: Optional[str] = Query(None, description="Faceta E2.D3: static|handheld|walk|chaotic"),
     palette_temp: Optional[str] = Query(None, description="Faceta E2.D2: quente|neutro|frio"),
 ):
     """Busca visual pura por CLIP local (texto → imagem, sem custo de API), com facetas."""

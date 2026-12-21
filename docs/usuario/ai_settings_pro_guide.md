@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 189 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 190 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -683,7 +683,8 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `segment.beat_drift_threshold` | Segmentação: deriva visual p/ novo beat | `0.35` | 0.05 a 0.9 | pro | both | sim | Quanto o visual precisa mudar para abrir um novo trecho dentro do mesmo plano. Menor = mais beats. |
 | `segment.beat_sample_interval_s` | Segmentação: intervalo de amostragem dos beats (s) | `1.5` | 0.5 a 5.0 | pro | both | sim | A cada quantos segundos um frame é amostrado para medir a deriva visual dentro de planos longos. |
 | `segment.min_keyframe_gap_s` | Segmentação: distância mínima entre keyframes (s) | `2.0` | 0.0 a 15.0 | pro | both | sim | Keyframes mais próximos que isso são fundidos, evitando frames quase idênticos de cortes rápidos. 0 = não funde nada. |
-| `segment.motion_enabled` | Segmentação: classificar movimento de câmera | desligado |  | pro | both | sim | Rotula cada trecho como parado, pan, tilt, caminhando, câmera na mão ou chicote. Desligado por padrão porque o fluxo óptico é lento na CPU; ligue quando quiser as facetas de movimento. |
+| `segment.motion_enabled` | Segmentação: classificar movimento de câmera | desligado |  | pro | both | sim | Rotula cada trecho como estável (tripé ou mão firme), na mão, provável deslocamento ou provável REC sem querer (movimento caótico). Desligado por padrão porque o fluxo óptico é lento na CPU; ligue quando quiser as facetas de movimento. |
+| `segment.motion_max_pairs` | Segmentação: pares de quadros por trecho no movimento | `10` | 2 a 60 | pro | both | sim | Quantos pares de quadros o detector de movimento mede em cada trecho. 10 é o padrão leve para computador sem placa de vídeo; numa máquina mais forte, valores maiores medem o movimento mais de perto (60 chega perto de quadro a quadro). Os limites foram calibrados com 10. |
 | `analysis.effort_overrides` | Análise: esforço por categoria (JSON) | (vazio) |  | pro | both | sim | Quanto de análise cara cada tipo de material recebe. Vazio = padrão: cena/bastidor/depoimento/evento recebem análise completa; teste/terceiros/documento recebem 1 frame por plano; convivio recebe só 2 frames (e material marcado como fora do projeto também). Categoria incerta sempre recebe a completa. Para mudar, escreva um JSON como {"convivio": "completo", "terceiros": "triagem"}. Esforços válidos: completo \| reduzido \| triagem. |
 | `clip.shot_scale_enabled` | Escala de plano automática (CLIP) | ligado |  | pro | both |  | Classifica cada quadro/foto por escala de plano (close, plano médio, plano geral...) usando o CLIP local. Custo zero de API; vira filtro na busca. |
 | `triage.feedback_examples` | Triagem: exemplos de correções (few-shot) | `6` | 0 a 12 | pro | both |  | Quantas correções manuais recentes de categoria entram nos prompts de triagem como exemplos do que a IA errou neste projeto. 0 desliga. |

@@ -137,75 +137,109 @@ def detect_beats(
     return beats
 
 
-def classify_motion(video_path: Path, start: float, end: float) -> str:
-    """Classifica o movimento de câmera dominante do trecho.
+# Movimento de câmera, calibrado em 21/12/2026 com o gabarito do autor: 40 trechos do
+# Making of Monstro para ajustar e 30 de outros vídeos para validar (79% na validação,
+# contra 24% da regra anterior). Evidência: evidencias/2026-12-21_{calibracao,validacao}-movimento.
+#
+# Rótulos (chaves estáveis da faceta camera_motion):
+#   static   — estável: tripé ou câmera na mão bem firme (os dois saem iguais nos números)
+#   handheld — na mão, com balanço visível
+#   walk     — provável deslocamento da câmera (a imagem se expande/encolhe junto com o
+#              tremor); classe rara, acertou ~metade na validação
+#   chaotic  — provável REC sem querer ou câmera sem olhar: movimento forte e sem padrão
+# Direção do pan e zoom ficaram de fora: o movimento de quem está em quadro engana a
+# translação média e um rótulo por trecho perde a sequência interna (pan, depois zoom...).
+MOTION_LABELS = ("static", "handheld", "walk", "chaotic")
 
-    Fluxo esparso (goodFeaturesToTrack + Lucas-Kanade) → translação média e
-    jitter → `static | pan | tilt | walk | handheld | whip`.
-    """
+# Densidade padrão, pensada para CPU: até 10 pares por trecho, 1 a cada ~0,5 s. É ajuste
+# (segment.motion_max_pairs): numa máquina melhor, mais pares deixam os pares mais juntos
+# (60 -> ~1 a cada 0,08 s). Os limites abaixo foram calibrados com 10.
+MOTION_MAX_PARES_PADRAO = 10
+_MOTION_DT = 0.2         # distância entre os dois quadros de cada par (s)
+
+
+def motion_signals(video_path: Path, start: float, end: float,
+                   max_pares: int = MOTION_MAX_PARES_PADRAO) -> List[Dict[str, float]]:
+    """Mede o fluxo óptico do trecho: um dict por par de quadros com translação (px/s na
+    resolução 480x270), variação de escala por segundo (zoom) e resíduo (fração de pontos
+    que não seguem o movimento global — gente se mexendo, paralaxe, borrão)."""
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        return ""
-
+        return []
+    pares: List[Dict[str, float]] = []
     try:
         span = max(end - start, 0.5)
-        n_pairs = min(6, max(2, int(span)))  # até 6 pares de frames pelo trecho
-        step = span / (n_pairs + 1)
-        dxs, dys, residuals = [], [], []
-
-        for i in range(n_pairs):
-            t0 = start + step * (i + 1)
+        max_pares = max(2, int(max_pares))
+        espaco = 0.5 * MOTION_MAX_PARES_PADRAO / max_pares  # 10 pares -> 0,5 s, como na calibração
+        n = min(max_pares, max(2, int(span / espaco)))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        pulo = max(0, int(round(_MOTION_DT * fps)) - 1)  # quadros entre os dois do par
+        passo = span / (n + 1)
+        for i in range(n):
+            t0 = start + passo * (i + 1)
             cap.set(cv2.CAP_PROP_POS_MSEC, t0 * 1000.0)
             ok0, f0 = cap.read()
-            cap.set(cv2.CAP_PROP_POS_MSEC, (t0 + 0.2) * 1000.0)
+            # o 2º quadro vem lendo adiante, não com outro seek: cada seek redecodifica
+            # desde o último quadro-chave e era metade do custo do detector
+            for _ in range(pulo):
+                cap.grab()
             ok1, f1 = cap.read()
             if not (ok0 and ok1) or f0 is None or f1 is None:
                 continue
-
             g0 = cv2.cvtColor(cv2.resize(f0, (480, 270)), cv2.COLOR_BGR2GRAY)
             g1 = cv2.cvtColor(cv2.resize(f1, (480, 270)), cv2.COLOR_BGR2GRAY)
             pts = cv2.goodFeaturesToTrack(g0, maxCorners=120, qualityLevel=0.01, minDistance=8)
             if pts is None or len(pts) < 8:
                 continue
             nxt, status, _ = cv2.calcOpticalFlowPyrLK(g0, g1, pts, None)
-            good0 = pts[status.flatten() == 1]
-            good1 = nxt[status.flatten() == 1]
-            if len(good0) < 8:
+            a, b = pts[status.flatten() == 1], nxt[status.flatten() == 1]
+            if len(a) < 8:
                 continue
-
-            m, inliers = cv2.estimateAffinePartial2D(good0, good1)
+            m, inliers = cv2.estimateAffinePartial2D(a, b)
             if m is None:
                 continue
-            # px/s na resolução reduzida (par separado por 0.2s)
-            dxs.append(m[0, 2] / 0.2)
-            dys.append(m[1, 2] / 0.2)
-            residuals.append(1.0 - (float(np.sum(inliers)) / len(good0) if inliers is not None else 0.0))
-
-        if not dxs:
-            return ""
-
-        dx, dy = float(np.mean(dxs)), float(np.mean(dys))
-        mag = float(np.hypot(dx, dy))
-        jitter = float(np.std(dxs) + np.std(dys))
-        residual = float(np.mean(residuals))
-
-        if mag < 4.0 and jitter < 6.0:
-            return "static"
-        if mag > 200.0:
-            return "whip"
-        if jitter > 40.0 or residual > 0.5:
-            # movimento sustentado + muito jitter = deslocamento a pé
-            return "walk" if mag > 25.0 else "handheld"
-        if abs(dx) > 2.5 * abs(dy):
-            return "pan"
-        if abs(dy) > 2.5 * abs(dx):
-            return "tilt"
-        return "handheld" if jitter > 15.0 else "pan"
+            escala = float(np.hypot(m[0, 0], m[1, 0]))
+            pares.append({
+                "dx": float(m[0, 2]) / _MOTION_DT,
+                "dy": float(m[1, 2]) / _MOTION_DT,
+                "zoom": (escala - 1.0) / _MOTION_DT,
+                "residuo": 1.0 - (float(np.sum(inliers)) / len(a) if inliers is not None else 0.0),
+            })
     except Exception as e:
         print(f"[Segmentation] Falha no fluxo óptico ({start:.1f}-{end:.1f}s): {e}")
-        return ""
     finally:
         cap.release()
+    return pares
+
+
+def classify_motion_signals(pares: List[Dict[str, float]]) -> str:
+    """Rótulo de movimento a partir dos sinais de motion_signals ('' sem sinal)."""
+    if not pares:
+        return ""
+    dx = np.array([p["dx"] for p in pares])
+    dy = np.array([p["dy"] for p in pares])
+    zoom = np.array([p["zoom"] for p in pares])
+    residuo = np.array([p["residuo"] for p in pares])
+    mag = np.hypot(dx, dy)
+    med, p90 = float(np.median(mag)), float(np.percentile(mag, 90))
+    tremor = float(dx.std() + dy.std())
+    res = float(np.median(residuo))
+    zoom_medio = float(np.abs(zoom).mean())
+    zoom_coerente = float(abs(zoom.sum()) / (np.abs(zoom).sum() + 1e-9))
+
+    if res >= 0.78 and tremor >= 500:
+        return "chaotic"
+    if med < 12 and p90 < 25:
+        return "static"
+    if med >= 80 and res >= 0.5 and zoom_medio >= 0.1 and zoom_coerente >= 0.5:
+        return "walk"
+    return "handheld"
+
+
+def classify_motion(video_path: Path, start: float, end: float,
+                    max_pares: int = MOTION_MAX_PARES_PADRAO) -> str:
+    """Movimento de câmera dominante do trecho: static | handheld | walk | chaotic."""
+    return classify_motion_signals(motion_signals(video_path, start, end, max_pares))
 
 
 def segment_video(
@@ -216,6 +250,7 @@ def segment_video(
     sample_interval_s: float = 1.5,
     drift_threshold: float = 0.35,
     motion_enabled: bool = True,
+    motion_max_pairs: int = MOTION_MAX_PARES_PADRAO,
     embed_fn: Optional[Callable[[np.ndarray], np.ndarray]] = None,
     detect_beats_enabled: bool = True,
     shots: Optional[List[Dict[str, float]]] = None,
@@ -265,6 +300,6 @@ def segment_video(
 
     if motion_enabled:
         for seg in segments:
-            seg["motion_label"] = classify_motion(video_path, seg["start"], seg["end"])
+            seg["motion_label"] = classify_motion(video_path, seg["start"], seg["end"], motion_max_pairs)
 
     return segments

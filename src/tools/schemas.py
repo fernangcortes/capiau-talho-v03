@@ -346,7 +346,7 @@ class SearchVisualArgs(_StrictToolArgs):
     )
     category: Optional[str] = Field(None, description="Categoria editorial opcional.")
     camera_motion: Optional[str] = Field(
-        None, description="Movimento opcional: static|pan|tilt|walk|handheld|whip"
+        None, description="Movimento opcional: static (estável) | handheld (na mão) | walk (provável deslocamento) | chaotic (provável REC sem querer)"
     )
     palette_temp: Optional[str] = Field(None, description="Paleta opcional: quente|neutro|frio")
 

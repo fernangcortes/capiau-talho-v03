@@ -401,8 +401,15 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     {
         "key": "segment.motion_enabled", "type": "bool", "default": False,
         "label": "Segmentação: classificar movimento de câmera",
-        "help": "Rotula cada trecho como parado, pan, tilt, caminhando, câmera na mão ou chicote. Desligado por padrão porque o fluxo óptico é lento na CPU; ligue quando quiser as facetas de movimento.",
-        "help_tech": "classify_motion (fluxo óptico esparso LK) grava motion_label em media_segment.",
+        "help": "Rotula cada trecho como estável (tripé ou mão firme), na mão, provável deslocamento ou provável REC sem querer (movimento caótico). Desligado por padrão porque o fluxo óptico é lento na CPU; ligue quando quiser as facetas de movimento.",
+        "help_tech": "classify_motion (fluxo óptico esparso LK, até 10 pares por trecho; regras calibradas em 21/12/2026) grava motion_label em media_segment: static|handheld|walk|chaotic.",
+        "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": True,
+    },
+    {
+        "key": "segment.motion_max_pairs", "type": "int", "default": 10, "min": 2, "max": 60, "step": 1,
+        "label": "Segmentação: pares de quadros por trecho no movimento",
+        "help": "Quantos pares de quadros o detector de movimento mede em cada trecho. 10 é o padrão leve para computador sem placa de vídeo; numa máquina mais forte, valores maiores medem o movimento mais de perto (60 chega perto de quadro a quadro). Os limites foram calibrados com 10.",
+        "help_tech": "max_pares de motion_signals/classify_motion; o espaçamento entre pares é 0,5 s x 10 / max_pares. Regras de classify_motion_signals calibradas com 10 em 21/12/2026.",
         "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {

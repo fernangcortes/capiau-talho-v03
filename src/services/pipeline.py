@@ -1233,6 +1233,7 @@ class PipelineService:
                     sample_interval_s=S.get("segment.beat_sample_interval_s"),
                     drift_threshold=S.get("segment.beat_drift_threshold"),
                     motion_enabled=S.get("segment.motion_enabled"),
+                    motion_max_pairs=S.get("segment.motion_max_pairs") or 10,
                     embed_fn=embed_fn,
                     detect_beats_enabled=profile.detect_beats,
                     shots=shots,
