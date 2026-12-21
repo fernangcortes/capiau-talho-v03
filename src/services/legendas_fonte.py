@@ -17,6 +17,7 @@ from src.transcription.alucinacao import (
     calcular_energia_db_10ms,
     parse_silencedetect,
 )
+from src.transcription.refino_tempos import refinar_tempos_palavras
 
 
 def _kw_subprocess() -> Dict[str, Any]:
@@ -95,10 +96,18 @@ def _detectar_silencios_finais(
     return parse_silencedetect(r.stderr, offset_s=offset)
 
 
+# Auditoria de voz: banda da fala (limiares calibrados nela).
+FILTRO_AUDITORIA = "highpass=f=250,lowpass=f=3500"
+# Refino dos tempos: banda larga, para que fricativas ("s", "f", "ch") e o começo baixinho da fala
+# contem como voz e o início da palavra não seja empurrado para a vogal.
+FILTRO_REFINO = "highpass=f=120,lowpass=f=7500"
+
+
 def _extrair_energia_voz_10ms(
     arquivo: Path,
     inicio_s: float = 0.0,
     duracao_s: Optional[float] = None,
+    filtro: str = FILTRO_AUDITORIA,
 ) -> Optional[np.ndarray]:
     cmd = ["ffmpeg", "-nostdin", "-v", "error"]
     if inicio_s > 0.0:
@@ -108,7 +117,7 @@ def _extrair_energia_voz_10ms(
     cmd += [
         "-i", str(arquivo),
         "-vn",
-        "-af", "highpass=f=250,lowpass=f=3500",
+        "-af", filtro,
         "-f", "s16le", "-ac", "1", "-ar", "16000",
         "pipe:1",
     ]
@@ -157,8 +166,14 @@ def carregar_fontes_legendas(
     silencio_db: float = -35.0,
     silencio_min_s: float = 0.6,
     ranges_by_video: Optional[Dict[str, Sequence[Sequence[float]]]] = None,
+    refinar_tempos: bool = True,
 ) -> Dict[str, Any]:
     """Carrega palavras, overlaps (4C) e auditoria de alucinacao/voz por `video_id`.
+
+    Com `refinar_tempos`, os tempos das palavras são ajustados pela voz do áudio antes da
+    auditoria (`refino_tempos.refinar_tempos_palavras`: colapsos redistribuídos e inícios
+    no silêncio levados ao início da voz). Só em memória: a tabela `transcript` não muda; os
+    tempos do ASR ficam em `start_time_asr`/`end_time_asr` e a lista vai em `ajustes_tempo`.
 
     Quando `ranges_by_video` informa intervalos `[inicio_s, fim_s]` realmente usados na
     timeline, filtra palavras para essas janelas, busca silêncio final apenas se algum
@@ -196,7 +211,9 @@ def carregar_fontes_legendas(
         energia: Optional[np.ndarray] = None
         avisos_fonte: List[str] = []
         suspeitas_voz_ranges: List[Dict[str, Any]] = []
+        ajustes_tempo: List[Dict[str, Any]] = []
         auditar_voz_global = auditar_voz
+        precisa_energia = auditar_voz or refinar_tempos
 
         toca_ultimos_60s = (
             not tem_ranges
@@ -213,7 +230,7 @@ def carregar_fontes_legendas(
                 except Exception as exc:
                     avisos_fonte.append(f"silencedetect indisponível: {exc}")
 
-            if auditar_voz and palavras:
+            if precisa_energia and palavras:
                 if tem_ranges:
                     # Audita apenas as janelas realmente usadas, com -1,5 s antes (piso p10) e +1,0 s depois.
                     auditar_voz_global = False
@@ -232,31 +249,53 @@ def carregar_fontes_legendas(
                         if not idxs:
                             continue
                         auditados.update(idxs)
+                        dur_pad = max(0.1, fim_pad - ini_pad)
                         sub_en: Optional[np.ndarray] = None
-                        try:
-                            sub_en = _extrair_energia_voz_10ms(
-                                arquivo,
-                                inicio_s=ini_pad,
-                                duracao_s=max(0.1, fim_pad - ini_pad),
-                            )
-                        except Exception as exc:
-                            avisos_fonte.append(f"auditoria de voz indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}")
+                        if auditar_voz:
+                            try:
+                                sub_en = _extrair_energia_voz_10ms(arquivo, inicio_s=ini_pad, duracao_s=dur_pad)
+                            except Exception as exc:
+                                avisos_fonte.append(f"auditoria de voz indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}")
+                        sub_en_ref: Optional[np.ndarray] = None
+                        if refinar_tempos:
+                            try:
+                                sub_en_ref = _extrair_energia_voz_10ms(
+                                    arquivo, inicio_s=ini_pad, duracao_s=dur_pad, filtro=FILTRO_REFINO
+                                )
+                            except Exception as exc:
+                                avisos_fonte.append(f"refino de tempos indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}")
                         sub_palavras = [palavras[i] for i in idxs]
-                        for item in auditar_sincronia_voz(sub_palavras, sub_en, offset_s=ini_pad):
-                            novo = dict(item)
-                            novo["indice"] = idxs[int(item["indice"])]
-                            suspeitas_voz_ranges.append(novo)
+                        if sub_en_ref is not None:
+                            sub_palavras, sub_ajustes = refinar_tempos_palavras(sub_palavras, sub_en_ref, offset_s=ini_pad)
+                            for pos, i in enumerate(idxs):
+                                palavras[i] = sub_palavras[pos]
+                            for aj in sub_ajustes:
+                                ajustes_tempo.append({**aj, "indice": idxs[int(aj["indice"])]})
+                        if auditar_voz:
+                            for item in auditar_sincronia_voz(sub_palavras, sub_en, offset_s=ini_pad):
+                                novo = dict(item)
+                                novo["indice"] = idxs[int(item["indice"])]
+                                suspeitas_voz_ranges.append(novo)
                 elif duracao_s > 600.0:
                     auditar_voz_global = False
                     avisos_fonte.append(
                         f"Auditoria de voz global pulada (vídeo com {duracao_s / 60:.1f} min > 10 min sem intervalo especificado)."
                     )
-                    suspeitas_voz_ranges = auditar_sincronia_voz(palavras, None)
+                    if auditar_voz:
+                        suspeitas_voz_ranges = auditar_sincronia_voz(palavras, None)
                 else:
-                    try:
-                        energia = _extrair_energia_voz_10ms(arquivo)
-                    except Exception as exc:
-                        avisos_fonte.append(f"auditoria de voz indisponível: {exc}")
+                    if refinar_tempos:
+                        try:
+                            en_ref = _extrair_energia_voz_10ms(arquivo, filtro=FILTRO_REFINO)
+                            if en_ref is not None:
+                                palavras, ajustes_tempo = refinar_tempos_palavras(palavras, en_ref)
+                        except Exception as exc:
+                            avisos_fonte.append(f"refino de tempos indisponível: {exc}")
+                    if auditar_voz:
+                        try:
+                            energia = _extrair_energia_voz_10ms(arquivo)
+                        except Exception as exc:
+                            avisos_fonte.append(f"auditoria de voz indisponível: {exc}")
         elif (filtrar_alucinacao or auditar_voz) and palavras:
             avisos_fonte.append("Arquivo de áudio/proxy não acessível localmente; checagens acústicas puladas.")
 
@@ -282,6 +321,7 @@ def carregar_fontes_legendas(
             "motivo_falha": aval["motivo_falha"],
             "qualidade": aval["qualidade"],
             "avisos": avisos_fonte,
+            "ajustes_tempo": sorted(ajustes_tempo, key=lambda a: a["indice"]),
         }
 
     return {"videos": videos_out}

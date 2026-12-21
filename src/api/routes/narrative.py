@@ -70,6 +70,7 @@ class LegendasFontePayload(BaseModel):
     silencio_db: float = -35.0
     silencio_min_s: float = 0.6
     ranges_by_video: Optional[Dict[str, List[List[float]]]] = None
+    refinar_tempos: bool = True
 
 
 @router.post("/api/legendas/fonte")
@@ -85,6 +86,7 @@ def post_legendas_fonte(payload: LegendasFontePayload, conn: sqlite3.Connection 
         silencio_db=payload.silencio_db,
         silencio_min_s=payload.silencio_min_s,
         ranges_by_video=payload.ranges_by_video,
+        refinar_tempos=payload.refinar_tempos,
     )
 
 @router.get("/api/video/{video_id}/vision")
