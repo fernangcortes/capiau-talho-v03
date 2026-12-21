@@ -854,7 +854,7 @@ async def import_timeline(
         if tmp_path is not None:
             Path(tmp_path).unlink(missing_ok=True)
 
-@router.post("/api/video/{video_id}/split-transcript")
+@router.post("/api/video/{video_id}/split-transcript", dependencies=[Depends(require_local_auth)])
 def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Divide a fala em um timestamp específico e atualiza falantes subsequentes."""
     try:
@@ -875,7 +875,7 @@ def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlit
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/api/video/{video_id}/rename-speaker")
+@router.post("/api/video/{video_id}/rename-speaker", dependencies=[Depends(require_local_auth)])
 def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Renomeia um falante local ou globalmente e atualiza o índice semântico."""
     try:

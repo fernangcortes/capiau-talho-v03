@@ -110,11 +110,66 @@ def test_edit_dialogue_exige_auth_local(banco, monkeypatch):
     assert por_tempo == ["Ola", "gente", "tudo", "bem"]
 
 
-def test_rota_edit_dialogue_declara_require_local_auth():
+@pytest.mark.parametrize("caminho", [
+    "/api/video/{video_id}/edit-dialogue",
+    "/api/video/{video_id}/split-transcript",
+    "/api/video/{video_id}/rename-speaker",
+    "/api/video/{video_id}/transcript/realign",
+])
+def test_rotas_que_alteram_transcricao_declaram_require_local_auth(caminho):
     from src.api.security import require_local_auth
 
-    rota = next(r for r in rota_narrativa.router.routes if getattr(r, "path", "") == "/api/video/{video_id}/edit-dialogue")
+    rota = next(r for r in rota_narrativa.router.routes if getattr(r, "path", "") == caminho)
     assert any(d.call is require_local_auth for d in rota.dependant.dependencies)
+
+
+def _falantes(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        return [r[0] for r in conn.execute("SELECT speaker_id FROM transcript WHERE video_id = 1 ORDER BY start_time")]
+    finally:
+        conn.close()
+
+
+def _busca_falsa(monkeypatch):
+    class _BuscaFalsa:
+        def index_transcript_chunks(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(rota_narrativa.SemanticSearch, "get_instance", staticmethod(lambda: _BuscaFalsa()))
+
+
+def test_split_transcript_exige_auth_local(banco, monkeypatch):
+    from src.api.server import app
+
+    _busca_falsa(monkeypatch)
+    payload = {"start_time": 2.0, "new_speaker_id": "Falante B"}
+    anon = TestClient(app)
+    assert anon.post("/api/video/1/split-transcript", json=payload).status_code == 401
+    assert anon.post("/api/video/1/split-transcript", json=payload,
+                     headers={"Authorization": "Bearer token-invalido"}).status_code == 401
+    assert _falantes(banco) == ["Falante A"] * 4  # nada mudou
+
+    r_ok = TestClient(app, headers=auth_headers()).post("/api/video/1/split-transcript", json=payload)
+    assert r_ok.status_code == 200, r_ok.text
+    assert _falantes(banco) == ["Falante A", "Falante A", "Falante B", "Falante B"]
+
+
+def test_rename_speaker_exige_auth_local(banco, monkeypatch):
+    from src.api.server import app
+
+    _busca_falsa(monkeypatch)
+    payload = {"old_speaker_id": "Falante A", "new_speaker_id": "Fernando", "global_rename": False,
+               "start_time": 0.0, "end_time": 3.0}
+    anon = TestClient(app)
+    assert anon.post("/api/video/1/rename-speaker", json=payload).status_code == 401
+    assert anon.post("/api/video/1/rename-speaker", json=payload,
+                     headers={"X-Capiau-Token": "token-invalido"}).status_code == 401
+    assert _falantes(banco) == ["Falante A"] * 4  # nada mudou
+
+    r_ok = TestClient(app, headers=auth_headers()).post("/api/video/1/rename-speaker", json=payload)
+    assert r_ok.status_code == 200, r_ok.text
+    assert _falantes(banco) == ["Fernando"] * 4
 
 
 # -- 2. realign: falha do alinhador → rollback + erro legível --------------------------------
