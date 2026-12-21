@@ -23,7 +23,7 @@ O **CapIAu-Talho** é uma ilha de **pré-edição, decupagem e logging** para do
 
 1. **Local e sem GPU.** Banco, busca vetorial, embeddings visuais e reconhecimento facial rodam na sua máquina, na CPU. Rostos e embeddings faciais não saem do computador. Recursos de nuvem são opcionais e avisam o que enviam (áudio para transcrição, quadros para descrição de cena, textos para o chat).
 2. **Edição guiada por texto e por imagem.** Depoimentos transcritos palavra por palavra viram clipes pelo botão **Inserir na Timeline**; a busca em linguagem natural acha falas e planos.
-3. **Sem prisão a um programa.** Monte o primeiro corte no Talho e exporte para **Kdenlive** (OpenTimelineIO), **Premiere** e **DaVinci Resolve** (XML FCP7), **EDL**, ou renderize o MP4 direto.
+3. **Sem prisão a um programa.** Monte o primeiro corte no Talho, gere **legendas profissionais** (`Alt+Shift+C`, karaokê, refino pela voz e acessibilidade CC/LSE) e exporte para **Kdenlive** (OpenTimelineIO), **Premiere** e **DaVinci Resolve** (XML FCP7), **EDL**, **8 formatos de legenda** (SRT, VTT, ASS, SRV3, DCP SMPTE/Interop e `_REVISAO.md`) ou renderize o MP4 direto.
 
 ---
 
@@ -53,7 +53,7 @@ O **CapIAu-Talho** é uma ilha de **pré-edição, decupagem e logging** para do
 | Rostos | [09. Reconhecimento Facial e Elenco](09.-Reconhecimento-Facial-e-Elenco) | Detecção e agrupamento local, rotulação, fusão e caixas manuais. |
 | Áudio | [10. Áudio: Diagnóstico e Restauração](10.-Audio-Diagnostico-e-Restauracao) | Diagnóstico, cadeia ao vivo, presets, IA local (DPDFNet), Auphonic, volume por pontos e Auto-Ducking. |
 | Cor | [11. Cor, Grading e Transformações](11.-Cor-Grading-e-Transformacoes-Visuais) | Perfil de câmera, ajustes de cor, camada de ajuste, transformação e recorte. |
-| Títulos | [12. Titler, Legendas e Animação](12.-Titler-NLE-Legendas-e-Animacao) | Títulos, lower thirds, legendas e keyframes. |
+| Títulos e Legendas | [12. Titler, Legendas e Animação](12.-Titler-NLE-Legendas-e-Animacao) | Lower thirds, **assistente de legendas (`Alt+Shift+C`)**, modo karaokê, refino pela voz, **8 formatos** (`SRT`/`VTT`/`ASS`/`SRV3`/DCP/`_REVISAO.md`) e keyframes. |
 | Exportação | [13. Exportação e Interoperabilidade](13.-Exportacao-e-Interoperabilidade-NLE) | OTIO, XML FCP7, EDL, render MP4 e recibo de exportação. |
 | Atalhos | [14. Guia Completo de Atalhos](14.-Guia-Completo-de-Atalhos) | Todos os atalhos por perfil (CapIAu, Premiere, Resolve, Final Cut, Kdenlive). |
 | Técnica | [15. Arquitetura Técnica e API REST](15.-Arquitetura-Tecnica-e-API-REST) | Camadas, banco, filas e as rotas da API. |
@@ -91,3 +91,4 @@ Passo a passo completo em [19. Primeiros 15 Minutos e Receitas](19.-Primeiros-15
 | **Final Cut Pro X** | Não há FCPXML; o `.xml` é FCP7 e precisa de conversor, ou use a EDL | Manual | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
 | **Qualquer editor** | `.edl` (CMX 3600), só uma pista de vídeo (as pistas são achatadas) | Manual | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
 | **Render direto** | `.mp4` (H.264 e AAC), com recibo `.receipt.json` | Render local com FFmpeg | [13](13.-Exportacao-e-Interoperabilidade-NLE) |
+| **Legendas e Acessibilidade** | `.srt`, `.vtt`, `.ass`, `.srv3` (YouTube), DCP (`_DCP24.srt`, `_SMPTE.xml`, `_Interop.xml`), CC/LSE e `_REVISAO.md` | Geradas no servidor (`4B`) | [12](12.-Titler-NLE-Legendas-e-Animacao) |

@@ -32,23 +32,22 @@ python scripts/status_worktrees.py
 
 ---
 
-## 3. Onda Atual Autorizada — **Trem 2** (Pós-Fechamento do Trem 1 & Gate `H3` `SCHEMA_VERSION = 2`)
+## 3. Onda Atual Autorizada — **Trem 2 Encerrado na `main`** → Pronto para Pendências pós-`4B`, `4G` e **Trem 3**
 
-> **Trem 1 encerrado na `main`:** `2A.2` (`acb8198`), `3A + 3A-web` (`efd3088`), `2A-evid` (`f78a287`), `2C` (`958e8df`) e `4A` parcial `G0–G1b` (`c2e7aa6`) já estão integrados. O **Gate `H3`** (`SCHEMA_VERSION = 2`: colunas `timeline` para `2D`/`3B` + `video.input_transform`/`proxy_transform_hash` + tabela `lut` para `4A G2b`/`6B`) prepara o terreno único na `main` antes de abrir as worktrees do **Trem 2**.
+> **Trem 1 e Trem 2 100% integrados na `main` (`9785ae5`):** `2A.2` (`acb8198`), `3A + 3A-web` (`efd3088`), `2A-evid` (`f78a287`), `2C` (`958e8df`), `4A` (`56115a8`, rev. `T4` `fd93a24`), Gate `H3` (`13d5e7a`), `2B` (`4d0f65e`, rev. `T4` backend `a6b92eb`), `2D` (`8afde06`, rev. `T4` `ba7ad7d`/`cd6e9a2`/`e19ff33`/`c9c2eed`), `4C` (`ea752a2`, rev. `T4` `8f76089`, M5/M9 `6df44f0`) e **`4B` (`9785ae5`, rev. `T4` lotes 1–4 OK: `cbf3e56`, `c69bf58`, `e57c55f`, `8d71629`)** já estão na `main`.
 
-As frentes abaixo têm **zero sobreposição de hotspots** e podem rodar em **worktrees simultâneas** após o Gate `H3`:
+Todas as frentes do Trem 2 abaixo foram concluídas e todos os hotspots **`H1–H6` estão livres**:
 
-| Worktree / Branch | Bloco | Dificuldade | Hotspots Reservados | Comando de Criação |
+| Worktree / Branch | Bloco | Dificuldade | Hotspots Reservados | Status |
 | :--- | :---: | :---: | :--- | :--- |
-| `wt-2b-audio` / `feat/2b-audio-completo` | **2B** ✅ Integrado na `main` (`4d0f65e`; revisão `T4` backend `a6b92eb`; pendências `H1`/`H2` pós-`4B`, worktree removida) | `D4` | `H1` (`audioCadeia.js`) liberado | *(concluído e removido pós-merge)* |
-| `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** (Task 25 Abas & base Clones) | `D3` | `H2` (`timelineState.js`) + `renderCache.js` *(coordenar `H1` pós `2B.1`)* | `git worktree add ../.worktrees/wt-2d-abas -b feat/2d-multi-timelines origin/main` |
-| `wt-4b-legendas` / `feat/4b-legendas` | **4B** (Legendas `Frente C`) | `D2/D3` | `H6` (isolado em `subtitles_export.py`) | `git worktree add ../.worktrees/wt-4b-legendas -b feat/4b-legendas origin/main` |
-| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`; revisão `T4` lote sem conflito `8f76089`; pendências `H4`/`H5` pós-`4B`, docs `d178af0`) | `D3` | Sem hotspot + `H5` (`4C-idx`) liberados | *(concluído pós-merge na `main`)* |
+| `wt-2b-audio` / `feat/2b-audio-completo` | **2B** ✅ Integrado na `main` (`4d0f65e`; revisão `T4` backend `a6b92eb`; pendências `H1`/`H2` liberadas pós-`4B`) | `D4` | `H1`, `H2` liberados | *(concluído e worktree removida)* |
+| `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** ✅ Integrado na `main` (`8afde06`; rev. `T4` `ba7ad7d`/`cd6e9a2`/`e19ff33`/`c9c2eed`) | `D3` | `H2`, `renderCache.js` liberados | *(concluído pós-merge na `main`)* |
+| `wt-4b-legendas` / `feat/4b-legendas` | **4B** ✅ Integrado na `main` (`9785ae5`; rev. `T4` lotes 1–4 OK: `cbf3e56`, `c69bf58`, `e57c55f`, `8d71629`) | `D2/D3` | `H1`, `H2`, `H4`, `H5`, `H6` liberados | *(concluído; worktree preservada para remoção opcional)* |
+| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`; revisão `T4` lote sem conflito `8f76089`; M5/M9 `6df44f0`; pendências `H4`/`H5` liberadas pós-`4B`) | `D3` | `H4`, `H5` liberados | *(concluído pós-merge na `main`)* |
 | `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**
-> - **`2B`, `4A` e `4C` concluídos e integrados na `main` (`4d0f65e`, `56115a8` e `ea752a2`):** `audioCadeia.js` (`H1`), `sequenceIndex.js`/`panels.js` (`H5`) e `comando.py` (`H6`) estão **livres** para **`4B`**.
-> - **`2D` também integrado na `main` (`8afde06`):** `H2` e `renderCache.js` estão livres rumo ao **Trem 3 (`3B`)**. Falta apenas **`4B`** para fechar o **Trem 2**.
+> - **Trem 2 encerrado (`9785ae5`):** `H1`, `H2`, `H3`, `H4`, `H5` e `H6` estão **todos livres** para retomar as pendências `T4` pós-`4B` de `2B` (`H1`/`H2`) e `4C` (`H4`/`H5`), iniciar **`4G` (Vocabulário do Projeto, Fase 0 ✅)** ou abrir o **Trem 3** (`3B + 3B-idx`, `2B-idx`, `4D`, `5A + 5A-idx`).
 > - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini: `Neon`, `Carbon`, `Helium`) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Neon xhigh / Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---

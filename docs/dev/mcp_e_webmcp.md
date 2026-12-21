@@ -19,7 +19,7 @@ O Qdrant embutido do CapIAu-Talho mantém lock exclusivo de arquivo no diretóri
          ▼
   FastAPI (src/api/server.py + src/api/routes/mcp.py + src/mcp/server.py)
          │
-         ├──► TOOL_REGISTRY (src/tools/) ──► Chat interno (17) · MCP lite (10) · MCP full (29)
+         ├──► TOOL_REGISTRY (src/tools/) ──► Chat interno (17) · MCP lite (11) · MCP full (32)
          │          └── Mesmo processo Qdrant + SQLite + RenderCache de áudio (ZERO lock)
          │
          └──► UIBridgeBroker (src/mcp/ui_bridge.py)
@@ -38,8 +38,8 @@ Todas as definições tipadas residem em [`src/tools/schemas.py`](../../src/tool
 | Superfície / Perfil | Quantidade | Escopo de Ferramentas | Proteção |
 | :--- | :---: | :--- | :--- |
 | **Chat interno (`target="chat"`)** | `17` | Leituras, edições e sugestões na ghost track (`16` canônicas + áudio/timeline) | Loopback + token Bearer (`src/api/security.py`) |
-| **MCP `lite` (`?profile=lite`)** | `10` | `get_timeline_state`, `search_media`, `get_transcript`, `analyze_coverage`, `propose_bulk_edit`, `analisar_audio`, `get_project_overview`, `search_visual`, `get_video_segments`, `list_timelines` | Somente leitura + proposta fantasma (`propose_bulk_edit` só propõe; não grava no SQLite) |
-| **MCP `full` (`?profile=full`)** | `29` | Todas as `10` do `lite` + `13` ações de corte/ácido/áudio/`export_timeline_otio` + **`6` tools `nle_live_*`** | `src/mcp/safety.py` + caminhos restritos |
+| **MCP `lite` (`?profile=lite`)** | `11` | `get_timeline_state`, `search_media`, `get_transcript`, `analyze_coverage`, `propose_bulk_edit`, `analisar_audio`, `get_project_overview`, `search_visual`, `get_video_segments`, `list_timelines`, `get_sequence_subtitles` | Somente leitura + proposta fantasma (`propose_bulk_edit` só propõe; não grava no SQLite) |
+| **MCP `full` (`?profile=full`)** | `32` | Todas as `11` do `lite` + `13` ações de corte/ácido/áudio/`export_timeline_otio` + **`6` tools `nle_live_*`** + **`2` tools de legenda** (`update_sequence_subtitles`, `export_sequence_subtitles`) | `src/mcp/safety.py` + caminhos restritos |
 
 O perfil vale na **execução**, não só na listagem: em uma conexão `lite`, `tools/call` de uma tool exclusiva do `full` responde erro JSON-RPC `-32602` ("indisponível no perfil 'lite'"), e `tools/list` com `params.profile` só pode reduzir o perfil (`full` → `lite`), nunca ampliar. Quando o handler relata falha (`{"ok": false, ...}` ou texto iniciado por `Erro` / `Recusado:`), o resultado sai com `isError: true`; `structuredContent` só é enviado quando o JSON cabe inteiro no limite.
 
@@ -116,3 +116,15 @@ O `delete` de `nle_live_edit_cut` usa o mesmo caminho do Delete nativo (`TIMELIN
 | `nle_live_insert_title` | Títulos e Lower Thirds animados em `T1` via `TEXT_AI_ENGINE` |
 | `nle_live_insert_generator` | Camada de Ajuste cumulativa (`adjustment`) e Color Matte em `V2`/`V3` |
 | `nle_live_transport_and_view` | `seek`, `scrub_range`, `play_for`, `pause`, `add_marker`, `set_ghost_suggestions`, `create_ghost_clone`, `switch_sequence`, `undo`, `redo` e `focus_ui` |
+
+---
+
+## 6. Ponte MCP de Legendas (Estágio 4B)
+
+Três ferramentas adicionais em `src/tools/registry.py` conectam agentes externos ao fluxo profissional de legendas do Estágio `4B`:
+
+| Ferramenta | Perfil | Modo | Contrato e Salvaguardas |
+| :--- | :---: | :--- | :--- |
+| `get_sequence_subtitles` | `lite` e `full` | Leitura | Lista legendas da timeline salva com tempos, texto, posição (`topo`/`base`), tag de falante e status de revisão. |
+| `update_sequence_subtitles` | `full` | Escrita | Atualiza em lote texto, revisão, posição ou falante de legendas salvas ou cria eventos de som CC/LSE. Ignora no-ops reais (só incrementa `atualizados` e grava `UPDATE ... updated_at` quando há mudança efetiva), recusa edições em pistas `locked: true` (`recusados_pista_travada`) e, ao realocar `tipo == "fala"` para `Legendas 2+`, escolhe o lado oposto com `posY: -42` / `42` (nunca sobrepõe GCs). |
+| `export_sequence_subtitles` | `full` | Leitura / gera texto | Exporta legendas da timeline salva nos 8 formatos suportados por `src/export/subtitles_export.py`: `srt`, `vtt`, `ass`, `srv3`, `dcp_srt`, `smpte_xml`, `interop_xml` e `revisao_md`. |

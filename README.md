@@ -133,8 +133,11 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Timeline e NLE | Trava de pista com cadeado (`Shift+L`), margens de segurança e máscaras de aspecto no Program Player | Estável |
 | Timeline e NLE | Player que compõe todas as pistas de vídeo, reverso e render cache preservado no desfazer/refazer | Estável |
 | Timeline e NLE | Diálogos próprios no estilo NLE, workspaces, dock de painéis, janelas destacáveis e keymap com 6 perfis | Estável |
-| Timeline e NLE | **Índice de Sequência**: lista de todos os clipes, QC mecânico, seleção múltipla, edição em lote e To-Do | Beta |
+| Timeline e NLE | **Índice de Sequência**: lista de todos os clipes, QC mecânico, seleção múltipla, edição em lote, To-Do e Onda IV completa (`4A` cor, `4B` legendas, `4C` fala sobreposta) | Beta |
 | Timeline e NLE | Múltiplas timelines em abas, copiar e colar entre abas e clone isolado (IA) para experimentar sem risco | Beta |
+| Legendas | Assistente **Gerar legendas (`Alt+Shift+C`)** com prévia ao vivo, modos clássico (`42×2` / `≤ 17 cps`, snap a cortes, desvio de GC e Libras) e karaokê palavra a palavra | Estável |
+| Legendas | Refino de tempos pela voz respeitando falante (`speaker_id`), filtro anti-alucinação em decodificação única PCM, `24` configurações `legendas.*` e revisão clicável no Índice (`4B-idx`) | Estável |
+| Legendas | Exportação no servidor em **8 formatos** (`.srt`, `.vtt` com `por_palavra`, `.ass`, `.srv3` YouTube, DCP SRT/SMPTE/Interop, CC/LSE e `_REVISAO.md`, mais `.srt` ao lado de `.otio`/`.xml`) e **3 tools MCP** (`get/update/export_sequence_subtitles`) | Estável |
 | Áudio | Diagnóstico (LUFS, pico, clipping, ruído) e presets de tratamento renderizados em WAV derivado | Beta |
 | Áudio | Medidor estéreo ao vivo, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
 | Áudio | Recuperação de voz por IA local (DPDFNet via sherpa-onnx) com intensidade, loudness e teto; Auphonic na nuvem (opcional) | Beta |
@@ -142,7 +145,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Cor | Ajustes por clipe, camada de ajuste, color matte e transições de vídeo | Beta |
 | Cor | Cor criativa (LUTs `.cube`, curvas e OpenColorIO — Estágio 6B) | Planejado |
 | Exportação | Exportação `.otio`, `.xml` (FCP 7) e `.edl`, inclusive apontando para proxies | Estável |
-| Exportação | Render de MP4 (rascunho e master) com preflight, fila, títulos, stems de áudio e **recibo JSON** de cada exportação; legendas `.srt`/`.vtt` | Beta |
+| Exportação | Render de MP4 (rascunho e master) com preflight, fila, títulos, stems de áudio e **recibo JSON** de cada exportação; legendas em 8 formatos pelo servidor (`.srt`, `.vtt`, `.ass`, `.srv3`, DCP, CC/LSE, `_REVISAO.md`) | Beta |
 | Agente IA | Agente editor por chat com ghost clips para aprovação e seletor de alternativas (`Alt+A`) | Beta |
 | Agente IA | Servidor MCP (`/mcp`, Streamable HTTP + ponte `stdio` com configurações prontas para vários clientes), WebMCP e ponte ao vivo com a interface | Beta |
 | Agente IA | "Mesa de Montagem": timeline-clone em que a IA propõe a montagem (Estágio 3B) | Planejado |
@@ -225,6 +228,7 @@ O Talho foi feito para **um usuário, na própria máquina**. As proteções atu
 | [Wiki: Primeiros 15 minutos](https://github.com/fernangcortes/capiau-talho-v03/wiki/19.-Primeiros-15-Minutos-e-Receitas) | Do zero ao primeiro rough cut, com receitas |
 | [Wiki: Instalação e Configuração](https://github.com/fernangcortes/capiau-talho-v03/wiki/02.-Instalacao-e-Configuracao) | Docker, Windows, Linux, macOS e todas as variáveis |
 | [Wiki: Timeline](https://github.com/fernangcortes/capiau-talho-v03/wiki/05.-Timeline-e-Edicao-Multipista) e [Índice de Sequência](https://github.com/fernangcortes/capiau-talho-v03/wiki/21.-Indice-de-Sequencia) | Edição multipista, ferramentas e conferência da sequência |
+| [Wiki: Títulos e Legendas](https://github.com/fernangcortes/capiau-talho-v03/wiki/12.-Titler-NLE-Legendas-e-Animacao) | Titler, assistente de legendas (`Alt+Shift+C`), karaokê, refino pela voz, 8 formatos e acessibilidade |
 | [Wiki: Áudio](https://github.com/fernangcortes/capiau-talho-v03/wiki/10.-Audio-Diagnostico-e-Restauracao) | Diagnóstico, medidor, keyframes, ducking e recuperação por IA local |
 | [Wiki: Triagem automática](https://github.com/fernangcortes/capiau-talho-v03/wiki/20.-Triagem-Automatica-e-Sistema-1) | Sistema 1, Jev e Laya |
 | [Wiki: Agente IA, MCP e WebMCP](https://github.com/fernangcortes/capiau-talho-v03/wiki/22.-Agente-IA-MCP-e-WebMCP) | Chat editor e como conectar clientes MCP |
@@ -245,9 +249,9 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
 - **Concluído:** a Suíte NLE Clássico; a fundação da timeline por sequência (Estágio 1); o Índice de
   Sequência (2A); o bloco de áudio completo com ducking e recuperação por IA local (2B); o servidor
   MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
-  múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A); **Parakeet TDT 0.6B v3 local, alinhamento forçado PT-BR, `dialogue_utterance` e selo `FALA SOBREPOSTA` no Índice (4C)**.
+  múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A); **Parakeet TDT 0.6B v3 local, alinhamento forçado PT-BR, `dialogue_utterance` e selo `FALA SOBREPOSTA` no Índice (4C)**; **legendas profissionais, karaokê, auditoria/refino de voz, 8 formatos server-side, 24 configs `legendas.*`, 3 tools MCP e revisão clicável `4B-idx` (4B — Trem 2 encerrado)**.
 - **Em andamento:** a calibração da triagem automática.
-- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); legendas profissionais (4B) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
+- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); vocabulário do projeto (4G, Fase 0 concluída) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
 
 <a id="testes"></a>
 ## Testes
