@@ -854,7 +854,7 @@ async def import_timeline(
         if tmp_path is not None:
             Path(tmp_path).unlink(missing_ok=True)
 
-@router.post("/api/video/{video_id}/split-transcript")
+@router.post("/api/video/{video_id}/split-transcript", dependencies=[Depends(require_local_auth)])
 def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Divide a fala em um timestamp específico e atualiza falantes subsequentes."""
     try:
@@ -875,7 +875,7 @@ def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlit
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/api/video/{video_id}/rename-speaker")
+@router.post("/api/video/{video_id}/rename-speaker", dependencies=[Depends(require_local_auth)])
 def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Renomeia um falante local ou globalmente e atualiza o índice semântico."""
     try:
@@ -904,7 +904,7 @@ def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.C
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/api/video/{video_id}/edit-dialogue")
+@router.post("/api/video/{video_id}/edit-dialogue", dependencies=[Depends(require_local_auth)])
 def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant."""
     try:
@@ -958,40 +958,78 @@ def realign_transcript(
 
     audio_path = Path(video["filepath"]) if video.get("filepath") else None
     from src.transcription.alinhamento import _carregar_trecho_16k, alinhar_ctc_ptbr, refinar_bordas_por_energia
-    from src.services.modelos_locais import CATALOGO, baixado
+    from src.services.modelos_locais import CATALOGO, ModeloNaoBaixado, _pacotes_ok, baixado
 
     texto_trecho = " ".join(str(w["word"]) for w in trecho)
     speaker_padrao = str(trecho[0].get("speaker_id") or "Desconhecido")
     modo = "inalterado"
+    aviso: Optional[str] = None
     atualizadas = [dict(w) for w in trecho]
+    audio_ok = bool(audio_path and audio_path.is_file())
 
-    if payload.usar_neural and audio_path and audio_path.is_file() and baixado(CATALOGO["wav2vec2_ctc_ptbr"]):
-        alinhadas_ctc = alinhar_ctc_ptbr(audio_path, texto_trecho, inicio_s=max(0.0, ini - 0.2), fim_s=fim + 0.2)
-        if len(alinhadas_ctc) == len(atualizadas):
-            for orig, novo in zip(atualizadas, alinhadas_ctc):
-                orig["start_time"] = novo["start_time"]
-                orig["end_time"] = novo["end_time"]
-                orig["confidence"] = novo["confidence"]
-            modo = "ctc_ptbr"
-    elif audio_path and audio_path.is_file():
-        offset_s = max(0.0, ini - 0.5)
-        amostras = _carregar_trecho_16k(audio_path, inicio_s=offset_s, fim_s=fim + 0.5)
-        atualizadas = refinar_bordas_por_energia(atualizadas, amostras, taxa=16000, janela_s=0.08, offset_audio_s=offset_s)
-        modo = "energia"
+    # O modo neural só é tentado se o modelo está baixado E os pacotes dele importam
+    # (torch/transformers). Sem isso, cai para o modo "energia" em vez de quebrar.
+    neural_viavel = False
+    if payload.usar_neural and audio_ok:
+        modelo_ctc = CATALOGO["wav2vec2_ctc_ptbr"]
+        pacotes_ok, faltam = _pacotes_ok(modelo_ctc)
+        if not pacotes_ok:
+            aviso = f"Alinhador neural indisponível (falta instalar {', '.join(faltam)}); usado o modo energia."
+        elif not baixado(modelo_ctc):
+            aviso = "Alinhador neural não baixado; usado o modo energia."
+        else:
+            neural_viavel = True
 
-    for w in atualizadas:
-        conn.execute(
-            "UPDATE transcript SET start_time = ?, end_time = ?, confidence = ? WHERE id = ?",
-            (w["start_time"], w["end_time"], w.get("confidence", 1.0), w["id"]),
+    try:
+        if neural_viavel:
+            try:
+                alinhadas_ctc = alinhar_ctc_ptbr(audio_path, texto_trecho, inicio_s=max(0.0, ini - 0.2), fim_s=fim + 0.2)
+            except (ModeloNaoBaixado, ImportError, ValueError) as e:
+                # Neural inviável para este pedido (pacote quebrado, trecho longo demais,
+                # caminho CTC impossível): segue pelo modo energia.
+                alinhadas_ctc = None
+                aviso = f"Alinhador neural não aplicável ({e}); usado o modo energia."
+            if alinhadas_ctc is not None and len(alinhadas_ctc) == len(atualizadas):
+                for orig, novo in zip(atualizadas, alinhadas_ctc):
+                    orig["start_time"] = novo["start_time"]
+                    orig["end_time"] = novo["end_time"]
+                    orig["confidence"] = novo["confidence"]
+                modo = "ctc_ptbr"
+            elif alinhadas_ctc is not None:
+                aviso = (
+                    f"Alinhador neural devolveu {len(alinhadas_ctc)} palavras para {len(atualizadas)}; "
+                    "usado o modo energia."
+                )
+
+        if modo != "ctc_ptbr" and audio_ok:
+            offset_s = max(0.0, ini - 0.5)
+            amostras = _carregar_trecho_16k(audio_path, inicio_s=offset_s, fim_s=fim + 0.5)
+            atualizadas = refinar_bordas_por_energia(atualizadas, amostras, taxa=16000, janela_s=0.08, offset_audio_s=offset_s)
+            modo = "energia"
+
+        for w in atualizadas:
+            conn.execute(
+                "UPDATE transcript SET start_time = ?, end_time = ?, confidence = ? WHERE id = ?",
+                (w["start_time"], w["end_time"], w.get("confidence", 1.0), w["id"]),
+            )
+        NarrativeRepository.sync_dialogue_utterances(conn, video_id)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Falha ao realinhar a transcrição do vídeo {video_id} (modo {modo}): {e}",
         )
-    NarrativeRepository.sync_dialogue_utterances(conn, video_id)
-    conn.commit()
-    return {
+
+    resposta = {
         "status": "success",
         "mode": modo,
         "speaker_id": speaker_padrao,
         "updated_words": len(atualizadas),
     }
+    if aviso:
+        resposta["aviso"] = aviso
+    return resposta
 
 @router.post("/api/theme/segment")
 def add_theme_segment(payload: AddThemeSegmentPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
