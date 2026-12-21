@@ -245,3 +245,75 @@ def test_mascara_desfoque_nao_conta_a_opacidade_duas_vezes(tmp_path):
     assert w[0, 1] == pytest.approx((0.502 - 0.114) / (1 - 0.114), abs=0.01)
     assert w[0, 2] == 0                                        # texto tampa tudo o que esta atras
     assert w[0, 3] == pytest.approx(1.0, abs=0.01)             # opacidade 1: desfoque inteiro
+
+
+@pytest.mark.skipif(not _navegador_ok(), reason="playwright/Edge/Chrome indisponivel")
+def test_mascara_karaoke_com_contorno_nao_vaza_cor_nem_stroke(tmp_path):
+    """Regressão Lote 2 T4: mascara() zera webkitTextStroke ('0px transparent') e cor de .leg-pal."""
+    import io
+    import numpy as np
+    from PIL import Image
+
+    W, H = 640, 360
+    base_clip = {
+        "id": "k_mask", "type": "text", "text": "Um dois três",
+        "fontFamily": "Inter", "fontSize": 36, "fontWeight": "700",
+        "color": "#ffffff", "backgroundColor": "rgba(0,0,0,0.65)",
+        "boxPadding": 0, "boxBorderRadius": 6, "posX": 0, "posY": 0,
+        "strokeWidth": 0,
+        "in": 0.0, "out": 2.0,
+        "legenda": {
+            "v": 1, "modo": "dinamica", "tipo": "fala", "ancora": "baixo", "posicao": "centro",
+            "palavras": [
+                {"t": "Um", "i": 0.0, "f": 0.5},
+                {"t": "dois", "i": 0.5, "f": 1.0},
+                {"t": "três", "i": 1.0, "f": 1.5},
+            ],
+            "cores": {"ativa": "#ffffff", "apagada": "#ffffff"},
+        },
+    }
+    kara_clip = {
+        **base_clip,
+        "strokeWidth": 8, "strokeColor": "#ff0000",
+        "legenda": {
+            "v": 1, "modo": "dinamica", "tipo": "fala", "ancora": "baixo", "posicao": "centro",
+            "palavras": [
+                {"t": "Um", "i": 0.0, "f": 0.5},
+                {"t": "dois", "i": 0.5, "f": 1.0},
+                {"t": "três", "i": 1.0, "f": 1.5},
+            ],
+            "cores": {"ativa": "#facc15", "apagada": "#00ff00"},
+        },
+    }
+
+    with titulos.GeradorTitulos(tmp_path / "cache") as g:
+        g._abrir(W, H)
+        assert g._pg is not None
+
+        g._pg.avaliar("([c, w, h]) => window.RENDER_TITULOS.preparar(c, w, h, [])", [kara_clip, W, H])
+        g._pg.avaliar("([c, t]) => window.RENDER_TITULOS.mascara(c, t)", [kara_clip, 0.2])
+        estilos = g._pg.avaliar("""() => {
+            const el = document.querySelector(".player-text-rendered-item");
+            const cs = getComputedStyle(el);
+            const pals = [...el.querySelectorAll(".leg-pal")].map(sp => ({
+                color: getComputedStyle(sp).color,
+                stroke: getComputedStyle(sp).webkitTextStrokeWidth,
+            }));
+            return { strokeWidth: cs.webkitTextStrokeWidth, pals };
+        }""")
+        assert estilos["strokeWidth"] == "0px", estilos
+        assert len(estilos["pals"]) == 3
+        assert all(p["color"] == "rgba(0, 0, 0, 0)" and p["stroke"] == "0px" for p in estilos["pals"]), estilos
+        bruta_kara = g._pg.capturar(formato="png", alfa=True).dados or b""
+
+        g._pg.avaliar("([c, t]) => window.RENDER_TITULOS.mascara(c, t)", [base_clip, 0.2])
+        bruta_base = g._pg.capturar(formato="png", alfa=True).dados or b""
+
+    arr_k = np.asarray(Image.open(io.BytesIO(bruta_kara)).convert("RGBA"))
+    arr_b = np.asarray(Image.open(io.BytesIO(bruta_base)).convert("RGBA"))
+    visiveis = arr_k[..., 3] > 0
+    assert visiveis.sum() > 500
+    rgb_vis = arr_k[visiveis, :3]
+    nao_brancos = np.any(rgb_vis != 255, axis=-1).sum()
+    assert int(nao_brancos) == 0, f"Pixels não-brancos vazaram na máscara: {int(nao_brancos)}"
+    assert np.array_equal(arr_k[..., 3], arr_b[..., 3]), "Cobertura da máscara não deve mudar por stroke/karaokê"

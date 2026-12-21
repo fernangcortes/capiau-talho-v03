@@ -22,7 +22,11 @@ const legBaixo = { type: "text", text: "Eu sou a Virshna Cunha,", posX: 0, posY:
 let g = geometriaTitulo(legBaixo, 0, 42);
 assert.deepEqual(g, { left: "calc(50% + 0%)", top: "calc(50% + 42%)", translateY: "-100%" });
 assert.equal(transformTitulo(g, 1, 0), "translate(-50%, -100%) scale(1) rotate(0deg)");
-assert.equal(geometriaTitulo({ legenda: { posicao: "topo" } }, 5, 30).top, "8%");
+const gTopo = geometriaTitulo({ legenda: { posicao: "topo" } }, 5, 30);
+assert.equal(gTopo.left, "calc(50% + 5%)");
+assert.equal(gTopo.top, "calc(50% + 30%)");
+assert.equal(gTopo.translateY, "0%");
+assert.equal(geometriaTitulo({ legenda: { posicao: "topo", ancora: "topo" } }, 0, -42).top, "calc(50% + -42%)");
 assert.equal(geometriaTitulo({ legenda: { posicao: "dir" } }, 0, 0).left, "calc(42% + 0%)");
 assert.equal(geometriaTitulo({ text: "GC" }, -25, 34).translateY, "-50%", "título comum continua centrado");
 ok("geometria: âncora baixo/topo e posições esq/dir/topo");

@@ -282,4 +282,146 @@ import { buildSequenceIndexRows, detectSubtitleStatus } from "../src/ui/js/seque
     assert.deepEqual(m4.adicionar.map(c => c.id), ["nova_v1_fA_10"], "#4: preserva fala paralela a CC/outro vídeo/outro falante e bloqueia mesma voz/vídeo");
 }
 
-console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3, 4, 7, 8, 9 e Lote 1 T4)");
+// ---------------------------------------------------------------- Lote 2 T4 (#3, #10 e aviso export)
+{
+    const { STATE } = await import("../src/ui/js/state.js");
+    const { TIMELINE_STATE } = await import("../src/ui/js/timelineState.js");
+
+    // #3: cuesParaClipes grava posY = -42 para topo e 42 para base.
+    const [cTopo, cBase] = cuesParaClipes([
+        { ini: 0, fim: 2, texto: "No topo", posicao: "topo", ancora: "topo" },
+        { ini: 2, fim: 4, texto: "Na base", posicao: "centro", ancora: "baixo" },
+    ], { fps: 24 });
+    assert.equal(cTopo.posY, -42, "#3: legenda no topo nasce com posY -42");
+    assert.equal(cBase.posY, 42, "#3: legenda na base nasce com posY 42");
+
+    // #10: PlayerTextOverlayManager.sync() oculta clipe desativado e limpa bounding box.
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    const prevLS = globalThis.localStorage;
+    const prevCuts = STATE.activeTimelineCuts;
+    const prevTracks = TIMELINE_STATE.tracks;
+    const prevPlayhead = TIMELINE_STATE.playheadFrame;
+    const prevSel = TIMELINE_STATE.selectedClipId;
+    try {
+        globalThis.window = globalThis;
+        const makeEl = (tag = "div") => ({
+            tagName: tag.toUpperCase(),
+            style: {},
+            dataset: {},
+            children: [],
+            _innerHTML: "",
+            get innerHTML() { return this._innerHTML; },
+            set innerHTML(v) { this._innerHTML = String(v); if (v === "") this.children = []; },
+            className: "",
+            textContent: "",
+            clientWidth: 1280,
+            clientHeight: 720,
+            get childElementCount() { return this.children.length; },
+            appendChild(c) { this.children.push(c); return c; },
+            querySelector() { return null; },
+            querySelectorAll() { return []; },
+            addEventListener() {},
+            removeEventListener() {},
+            getBoundingClientRect() { return { left: 0, top: 0, width: 300, height: 48 }; },
+        });
+        const textLayer = makeEl("div");
+        const interactiveLayer = makeEl("div");
+        const safeLayer = makeEl("div");
+        const viewport = makeEl("div");
+        const elsById = {
+            "program-player-viewport": viewport,
+            "program-text-layer": textLayer,
+            "program-text-interactive-overlay": interactiveLayer,
+            "program-safe-areas": safeLayer,
+        };
+        globalThis.document = {
+            getElementById: (id) => elsById[id] || null,
+            createElement: (tag) => makeEl(tag),
+            createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+            addEventListener() {},
+        };
+        globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+
+        const { PlayerTextOverlayManager } = await import("../src/ui/js/playerTextOverlay.js");
+        const mgr = new PlayerTextOverlayManager();
+        mgr.el = (id) => elsById[id] || null;
+
+        TIMELINE_STATE.tracks = [{ id: "T1", name: "Legendas", kind: "text", hidden: false }];
+        TIMELINE_STATE.playheadFrame = 10;
+        TIMELINE_STATE.selectedClipId = "leg_dis";
+        STATE.activeTimelineCuts = [{
+            id: "leg_dis", type: "text", track: "T1", text: "Visível",
+            timelineStartFrame: 0, inFrame: 0, outFrame: 48, in: 0, out: 2, timeline_start: 0,
+            posX: 0, posY: 42, disabled: false,
+            legenda: { v: 1, modo: "classica", tipo: "fala", posicao: "centro", ancora: "baixo" },
+        }];
+        mgr.renderTextLayer = (clips) => { textLayer.children = clips.map(c => ({ id: c.id })); };
+        mgr.renderBoundingBox = (clip) => { interactiveLayer.children = [{ id: clip.id }]; };
+
+        mgr.sync();
+        assert.equal(textLayer.children.length, 1, "#10: legenda ativa aparece");
+        assert.equal(interactiveLayer.children.length, 1, "#10: bounding box ativa aparece");
+
+        STATE.activeTimelineCuts = [{ ...STATE.activeTimelineCuts[0], disabled: true }];
+        mgr.sync();
+        assert.equal(textLayer.children.length, 0, "#10: legenda desativada some do monitor");
+        assert.equal(interactiveLayer.children.length, 0, "#10: bounding box some quando desativada");
+
+        // panels.js::updateExportHint() avisa quando a timeline ativa tem alterações não salvas.
+        const { PanelsManager } = await import("../src/ui/js/panels.js");
+        const pm = Object.create(PanelsManager.prototype);
+        pm.exportFormatChoice = { value: "srt" };
+        pm.exportFormatHint = { textContent: "" };
+        pm.exportWarning = { textContent: "", style: { display: "none" } };
+        pm.btnConfirmExport = { disabled: false, style: {} };
+
+        const oldDbId = TIMELINE_STATE.dbId;
+        const oldDirty = TIMELINE_STATE.isDirty;
+        try {
+            let selectedTl = { id: 70, name: "TL 70", clip_count: 1 };
+            pm.getSelectedExportTimeline = () => selectedTl;
+            TIMELINE_STATE.dbId = 70;
+            STATE.activeTimelineCuts = [{ id: "c1", type: "text", legenda: { v: 1 } }];
+            TIMELINE_STATE.isDirty = false;
+            pm.updateExportHint();
+            assert.equal(pm.exportWarning.style.display, "none", "ativa limpa não mostra aviso");
+
+            TIMELINE_STATE.isDirty = true;
+            pm.updateExportHint();
+            assert.equal(pm.exportWarning.style.display, "block", "ativa suja mostra aviso");
+            assert.match(pm.exportWarning.textContent, /alterações não salvas/i);
+
+            STATE.activeTimelineCuts = [
+                { id: "c1", type: "text", legenda: { v: 1 } },
+                { id: "c2", type: "text", legenda: { v: 1 } },
+            ];
+            TIMELINE_STATE.isDirty = false;
+            pm.updateExportHint();
+            assert.equal(pm.exportWarning.style.display, "block", "diferença de clipes mostra aviso");
+            assert.match(pm.exportWarning.textContent, /2 clipes na tela vs\. 1 salvo no banco/);
+
+            selectedTl = { id: 99, name: "Outra TL", clip_count: 5 };
+            pm.updateExportHint();
+            assert.equal(pm.exportWarning.style.display, "none", "outra timeline selecionada não herda aviso da ativa");
+
+            selectedTl = { id: 70, name: "TL 70", clip_count: 0 };
+            pm.updateExportHint();
+            assert.equal(pm.exportWarning.style.display, "block", "timeline vazia no banco com clipes na tela avisa para salvar");
+            assert.match(pm.exportWarning.textContent, /sem salvar/i);
+        } finally {
+            TIMELINE_STATE.dbId = oldDbId;
+            TIMELINE_STATE.isDirty = oldDirty;
+        }
+    } finally {
+        globalThis.window = prevWin;
+        globalThis.document = prevDoc;
+        globalThis.localStorage = prevLS;
+        STATE.activeTimelineCuts = prevCuts;
+        TIMELINE_STATE.tracks = prevTracks;
+        TIMELINE_STATE.playheadFrame = prevPlayhead;
+        TIMELINE_STATE.selectedClipId = prevSel;
+    }
+}
+
+console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3, 4, 7, 8, 9, Lote 1 e Lote 2 T4)");

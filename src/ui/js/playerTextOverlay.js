@@ -102,9 +102,10 @@ export class PlayerTextOverlayManager {
         const textTracks = TIMELINE_STATE.getTextTracks ? TIMELINE_STATE.getTextTracks().filter(t => !TIMELINE_STATE.muteHiddenTracksPlayback || !t.hidden) : [];
         const textTrackIds = new Set(textTracks.map(t => t.id));
 
-        // Clipes de texto visíveis no playhead atual (ignora notas CC/som — paridade com titulos.py)
+        // Clipes de texto visíveis no playhead atual (ignora desativados e notas CC/som — paridade com titulos.py e subtitles_export.py)
         const visibleTextClips = cuts.filter(c =>
             c.type === "text" &&
+            !c.disabled &&
             c.legenda?.tipo !== "som" &&
             (textTrackIds.size === 0 || textTrackIds.has(c.track)) &&
             currentFrame >= c.timelineStartFrame &&

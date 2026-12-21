@@ -155,7 +155,7 @@ export function geometriaTitulo(clip, x, y) {
         else if (posicao === "esq") left = `calc(58% + ${x}%)`;
         if (posicao === "topo") {
             left = `calc(50% + ${x}%)`;
-            top = "8%";
+            top = `calc(50% + ${y}%)`;
             translateY = "0%";
         } else if (ancora === "baixo") {
             translateY = "-100%";

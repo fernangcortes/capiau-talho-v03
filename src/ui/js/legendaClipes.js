@@ -120,7 +120,7 @@ export function cuesParaClipes(cues, opcoes = {}) {
             strokeColor: presetBase.strokeColor || "#000000",
             alignment: presetBase.alignment || "center",
             posX: presetBase.posX ?? 0,
-            posY: presetBase.posY ?? 42,
+            posY: cue.posicao === "topo" ? -42 : (presetBase.posY ?? 42),
             scale: 1.0,
             rotation: 0,
             opacity: 1.0,

@@ -17949,6 +17949,17 @@ body.layout-monitors-split .btn-swap-player {
     border: 1px solid var(--t-line-weak, rgba(255, 255, 255, 0.12));
 }
 
+button.seq-index-badge.is-clickable {
+    font-family: inherit;
+    line-height: 1;
+    cursor: pointer;
+    transition: filter 0.12s ease;
+}
+
+button.seq-index-badge.is-clickable:hover {
+    filter: brightness(1.18);
+}
+
 .seq-index-notes {
     font-size: var(--fs-9);
     color: var(--text-muted);

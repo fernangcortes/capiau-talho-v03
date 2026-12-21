@@ -39,8 +39,12 @@ import {
     setTodoCompleted,
     findNextPendingTodo,
     loadSequenceIndexColumns,
-    saveSequenceIndexColumns
+    saveSequenceIndexColumns,
+    detectSubtitleStatus,
+    markSubtitleReviewed,
+    SequenceIndex
 } from "../src/ui/js/sequenceIndex.js";
+import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY } from "../src/ui/js/timelineState.js";
 import { TAB_NAMES, TAB_PANEL_IDS } from "../src/ui/js/dockModel.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -744,5 +748,91 @@ console.log("\n--- PARTE 13: Gancho 4C-idx (FALA SOBREPOSTA) ---");
     assert.equal(rowSemMeta.flags.overlappingSpeech, false);
 }
 console.log("✔ 13 passou: badge FALA SOBREPOSTA acende apenas nos cortes que interceptam sobreposição.");
+
+console.log("\n--- PARTE 14: Revisão de legenda via _setCuts, Undo e clique no selo (Lote 2 T4) ---");
+{
+    const legRev = {
+        id: "leg_rev_1",
+        type: "text",
+        track: "T1",
+        textCategory: "subtitle",
+        text: "Uma fala para conferir.",
+        timelineStartFrame: 0,
+        inFrame: 0,
+        outFrame: 72,
+        in: 0,
+        out: 3.0,
+        timeline_start: 0,
+        legenda: {
+            v: 1, modo: "classica", tipo: "fala", posicao: "topo", ancora: "topo",
+            revisao: { status: "pendente", tag: "CONFIRMAR", nota: "Conferir" },
+            regras: { cpl: 42, linhas: 2, cps: 17 },
+        },
+    };
+    const stAntes = detectSubtitleStatus(legRev, null, 24);
+    const badgeConfirmar = stAntes.badges.find(b => b.text === "CONFIRMAR");
+    const badgeTopo = stAntes.badges.find(b => b.text === "TOPO/GC");
+    assert.equal(badgeConfirmar?.action, "subtitle-review-toggle", "CONFIRMAR é clicável");
+    assert.equal(badgeTopo?.action, undefined, "TOPO/GC não é clicável");
+
+    const seq = new TimelineSequenceState({ id: "seq_rev_lote2", name: "Teste Revisão 4B", fps: 24, isolated: true, headless: true });
+    seq.setTracks([{ id: "T1", name: "Legendas", kind: "text", muted: false, locked: false, hidden: false }]);
+    seq.setCuts([legRev], { silent: true });
+    seq.markSaved(70, { silent: true });
+
+    const prevActive = SEQUENCE_MANAGER._activeSequenceId;
+    SEQUENCE_MANAGER._sequences.set(seq.id, seq);
+    SEQUENCE_MANAGER._activeSequenceId = seq.id;
+    try {
+        assert.equal(TIMELINE_STATE.isDirty, false);
+        const origSetCuts = seq._setCuts.bind(seq);
+        let chamouSetCuts = 0;
+        seq._setCuts = (val, opts) => { chamouSetCuts += 1; return origSetCuts(val, opts); };
+
+        assert.equal(markSubtitleReviewed("leg_rev_1", "revisado"), true);
+        assert.equal(chamouSetCuts, 1, "markSubtitleReviewed grava via TIMELINE_STATE._setCuts");
+        assert.equal(TIMELINE_STATE.isDirty, true, "_setCuts marca sequência como suja");
+        assert.equal(TIMELINE_STATE.cuts[0].legenda.revisao.status, "revisado");
+
+        // Undo restaura status pendente em 1 Ctrl+Z.
+        assert.equal(TIMELINE_HISTORY.undo(), true);
+        assert.equal(TIMELINE_STATE.cuts[0].legenda.revisao.status, "pendente");
+
+        // runRowAction alterna CONFIRMAR -> REVISADO -> pendente.
+        const idxInst = new SequenceIndex();
+        idxInst._allRows = buildSequenceIndexRows(TIMELINE_STATE, { allVideos: [], allPhotos: [] });
+        idxInst._filteredRows = [...idxInst._allRows];
+        const wrapper = { innerHTML: "" };
+        idxInst._el = (sel) => (sel === "#seq-index-table-wrapper" ? wrapper : null);
+        idxInst.render = () => {
+            idxInst._allRows = buildSequenceIndexRows(TIMELINE_STATE, { allVideos: [], allPhotos: [] });
+            idxInst._filteredRows = [...idxInst._allRows];
+            idxInst._renderTable();
+        };
+        idxInst._toast = () => {};
+
+        idxInst._renderTable();
+        assert.match(wrapper.innerHTML, /<button[^>]+data-seq-row-action="subtitle-review-toggle"[^>]*>CONFIRMAR<\/button>/);
+
+        const row0 = idxInst._allRows.find(r => r.targetId === "leg_rev_1");
+        idxInst.runRowAction(row0, "subtitle-review-toggle");
+        assert.equal(TIMELINE_STATE.cuts[0].legenda.revisao.status, "revisado");
+        assert.match(wrapper.innerHTML, /<button[^>]+data-seq-row-action="subtitle-review-toggle"[^>]*>REVISADO<\/button>/);
+
+        const row1 = idxInst._allRows.find(r => r.targetId === "leg_rev_1");
+        idxInst.runRowAction(row1, "subtitle-review-toggle");
+        assert.equal(TIMELINE_STATE.cuts[0].legenda.revisao.status, "pendente");
+        assert.match(wrapper.innerHTML, /<button[^>]+data-seq-row-action="subtitle-review-toggle"[^>]*>CONFIRMAR<\/button>/);
+
+        // Status sem mudança retorna true sem disparar _setCuts.
+        const antes = chamouSetCuts;
+        assert.equal(markSubtitleReviewed("leg_rev_1", "pendente"), true);
+        assert.equal(chamouSetCuts, antes);
+    } finally {
+        SEQUENCE_MANAGER._activeSequenceId = prevActive;
+        SEQUENCE_MANAGER._sequences.delete(seq.id);
+    }
+}
+console.log("✔ 14 passou: selos ESCUTAR/CONFIRMAR/REVISADO clicáveis via _setCuts com 1 Ctrl+Z.");
 
 console.log("\n=== AUTOTESTE ÍNDICE DE SEQUÊNCIA CONCLUÍDO COM SUCESSO ===");

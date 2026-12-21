@@ -102,9 +102,11 @@ const gc = {
     assert.ok(elBase.style.transform.includes("translate(-50%, -100%)"));
     assert.equal(elBase.style.webkitTextStroke, "3px #000000");
 
-    const elTopo = montarElementoTitulo(docFalso, { ...leg, legenda: { ...leg.legenda, ancora: "topo", posicao: "topo" } }, 0.5, 1);
-    assert.equal(elTopo.style.top, "8%");
+    const elTopo = montarElementoTitulo(docFalso, { ...leg, posY: -42, legenda: { ...leg.legenda, ancora: "topo", posicao: "topo" } }, 0.5, 1);
+    assert.equal(elTopo.style.top, "calc(50% + -42%)");
     assert.ok(elTopo.style.transform.includes("translate(-50%, 0%)"));
+    const elTopoMovida = montarElementoTitulo(docFalso, { ...leg, posY: -15, legenda: { ...leg.legenda, ancora: "topo", posicao: "topo" } }, 0.5, 1);
+    assert.equal(elTopoMovida.style.top, "calc(50% + -15%)");
 
     const elDir = montarElementoTitulo(docFalso, { ...leg, legenda: { ...leg.legenda, posicao: "dir" } }, 0.5, 1);
     assert.equal(elDir.style.left, "calc(42% + 0%)");

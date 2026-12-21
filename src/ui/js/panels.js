@@ -2632,11 +2632,38 @@ export class PanelsManager {
 
         const tl = this.getSelectedExportTimeline();
         const clipes = tl ? Number(tl.clip_count || 0) : 0;
+        const activeDbId = (TIMELINE_STATE && TIMELINE_STATE.dbId !== undefined && TIMELINE_STATE.dbId !== null)
+            ? Number(TIMELINE_STATE.dbId)
+            : null;
+        const ehTimelineAtiva = Boolean(tl && activeDbId !== null && Number(tl.id) === activeDbId);
+        const cutsTela = Array.isArray(STATE.activeTimelineCuts) ? STATE.activeTimelineCuts : [];
+        const suja = Boolean(TIMELINE_STATE && TIMELINE_STATE.isDirty);
+        const diferencaClipes = ehTimelineAtiva && cutsTela.length !== clipes;
+        const temContagemLegDb = tl && tl.subtitle_count !== undefined && tl.subtitle_count !== null && Number.isFinite(Number(tl.subtitle_count));
+        const legendasTela = cutsTela.filter(c => c && c.type === "text" && c.legenda).length;
+        const diferencaLegendas = ehTimelineAtiva && temContagemLegDb && legendasTela !== Number(tl.subtitle_count);
 
         if (this.exportWarning) {
             if (tl && clipes === 0) {
+                if (ehTimelineAtiva && (suja || cutsTela.length > 0)) {
+                    this.exportWarning.textContent =
+                        `A timeline "${tl.name}" ainda não tem clipes salvos no banco (${cutsTela.length} clipe${cutsTela.length === 1 ? "" : "s"} na tela sem salvar). Salve a timeline antes de exportar para incluir as alterações.`;
+                } else {
+                    this.exportWarning.textContent =
+                        `A timeline "${tl.name}" não tem nenhum clipe salvo. O arquivo exportado abrirá vazio no editor.`;
+                }
+                this.exportWarning.style.display = "block";
+            } else if (ehTimelineAtiva && (suja || diferencaClipes || diferencaLegendas)) {
+                const detalhes = [];
+                if (diferencaClipes) {
+                    detalhes.push(`${cutsTela.length} clipe${cutsTela.length === 1 ? "" : "s"} na tela vs. ${clipes} salvo${clipes === 1 ? "" : "s"} no banco`);
+                }
+                if (diferencaLegendas) {
+                    detalhes.push(`${legendasTela} legenda${legendasTela === 1 ? "" : "s"} na tela vs. ${Number(tl.subtitle_count)} no banco`);
+                }
+                const sufixo = detalhes.length ? ` (${detalhes.join("; ")})` : "";
                 this.exportWarning.textContent =
-                    `A timeline "${tl.name}" não tem nenhum clipe salvo. O arquivo exportado abrirá vazio no editor.`;
+                    `A timeline "${tl.name}" tem alterações não salvas na tela${sufixo}. A exportação lê a última versão salva no banco — salve a timeline antes de exportar.`;
                 this.exportWarning.style.display = "block";
             } else {
                 this.exportWarning.style.display = "none";

@@ -211,11 +211,11 @@ export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24, cont
     if (leg.orfa) badges.push({ kind: "subtitle", text: "ÓRFÃ", tone: "rose" });
 
     if (statusRev === "revisado") {
-        badges.push({ kind: "subtitle", text: "REVISADO", tone: "info" });
+        badges.push({ kind: "subtitle", text: "REVISADO", tone: "info", action: "subtitle-review-toggle", tooltip: "Clique para voltar para pendente (Ctrl+Z desfaz)" });
     } else if (tagRev === "ESCUTAR") {
-        badges.push({ kind: "subtitle", text: "ESCUTAR", tone: "rose" });
+        badges.push({ kind: "subtitle", text: "ESCUTAR", tone: "rose", action: "subtitle-review-toggle", tooltip: "Clique para marcar como revisado (Ctrl+Z desfaz)" });
     } else if (tagRev === "CONFIRMAR") {
-        badges.push({ kind: "subtitle", text: "CONFIRMAR", tone: "amber" });
+        badges.push({ kind: "subtitle", text: "CONFIRMAR", tone: "amber", action: "subtitle-review-toggle", tooltip: "Clique para marcar como revisado (Ctrl+Z desfaz)" });
     }
 
     const temAlerta = avisos.length > 0 || Boolean(leg.orfa) || (statusRev !== "revisado" && (tagRev === "ESCUTAR" || tagRev === "CONFIRMAR"));
@@ -236,12 +236,18 @@ export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24, cont
  */
 export function markSubtitleReviewed(cutId, status = "revisado") {
     const idStr = String(cutId);
-    const cuts = Array.isArray(STATE.activeTimelineCuts) ? STATE.activeTimelineCuts : [];
+    const getCuts = () => (typeof TIMELINE_STATE._getCuts === "function"
+        ? (TIMELINE_STATE._getCuts() || [])
+        : (Array.isArray(STATE.activeTimelineCuts) ? STATE.activeTimelineCuts : []));
+    const cuts = getCuts();
     const target = cuts.find(c => String(c?.id) === idStr && c?.legenda);
     if (!target) return false;
     const nextStatus = status === "pendente" ? "pendente" : "revisado";
+    const curStatus = target.legenda?.revisao?.status === "revisado" ? "revisado" : "pendente";
+    if (curStatus === nextStatus) return true;
     const apply = () => {
-        const updated = cuts.map(c => {
+        const atual = getCuts();
+        const updated = atual.map(c => {
             if (String(c?.id) !== idStr || !c?.legenda) return c;
             return {
                 ...c,
@@ -251,8 +257,11 @@ export function markSubtitleReviewed(cutId, status = "revisado") {
                 },
             };
         });
-        STATE.activeTimelineCuts = updated;
-        if (typeof STATE.emit === "function") STATE.emit("timelineCutsUpdated", updated);
+        if (typeof TIMELINE_STATE._setCuts === "function") {
+            TIMELINE_STATE._setCuts(updated);
+        } else {
+            STATE.activeTimelineCuts = updated;
+        }
     };
     if (TIMELINE_STATE.history && typeof TIMELINE_STATE.history.record === "function") {
         TIMELINE_STATE.history.record(apply);
@@ -823,6 +832,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
                 hasAlert
             },
             colorStatus,
+            subtitleStatus,
             badges,
             notes: noteParts.join(" · "),
             _noteParts: noteParts
@@ -2099,6 +2109,17 @@ export class SequenceIndex {
             this._toast(res.joined > 0 ? "Corte unido" : "Corte não pôde ser unido", res.joined > 0 ? "success" : "warning");
         } else if (action === "toggle-todo" && row.flags?.todo) {
             res = setTodoCompleted(TIMELINE_STATE, row.targetId, !row.completed);
+        } else if (action === "subtitle-review-toggle" && row.entryType === "clip" && row.flags?.isSubtitle) {
+            const nextStatus = row.subtitleStatus?.statusRev === "revisado" ? "pendente" : "revisado";
+            res = markSubtitleReviewed(row.targetId, nextStatus);
+            if (res) {
+                this._toast(
+                    nextStatus === "revisado"
+                        ? "Legenda marcada como revisada · Ctrl+Z desfaz"
+                        : "Legenda marcada como pendente · Ctrl+Z desfaz",
+                    nextStatus === "revisado" ? "success" : "info"
+                );
+            }
         } else if (String(action || "").startsWith("cor-") && row.videoId != null) {
             this._runColorAction(row.videoId, action);
             return null;
@@ -2532,9 +2553,14 @@ export class SequenceIndex {
                 typeIcon = `<i class="fa-solid fa-film seq-index-kind-icon"></i>`;
             }
 
-            const badgesHtml = (row.badges || []).map(b =>
-                `<span class="seq-index-badge is-${escapeHtml(b.kind)} tone-${escapeHtml(b.tone)}">${escapeHtml(b.text)}</span>`
-            ).join("");
+            const badgesHtml = (row.badges || []).map(b => {
+                const cls = `seq-index-badge is-${escapeHtml(b.kind)} tone-${escapeHtml(b.tone)}${b.action ? " is-clickable" : ""}`;
+                const tip = b.tooltip ? ` data-tooltip="${escapeHtml(b.tooltip)}"` : "";
+                if (b.action) {
+                    return `<button type="button" class="${cls}" data-seq-row-action="${escapeHtml(b.action)}"${tip}>${escapeHtml(b.text)}</button>`;
+                }
+                return `<span class="${cls}"${tip}>${escapeHtml(b.text)}</span>`;
+            }).join("");
 
             const notesHtml = row.notes
                 ? `<span class="seq-index-notes">${escapeHtml(row.notes)}</span>`

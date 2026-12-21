@@ -89,7 +89,7 @@
         "strokeWidth": 2,
         "strokeColor": "#000000",
         "posX": 0,
-        "posY": 42,
+        "posY": -42,
         "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "ancora": "topo", "posicao": "topo"}
       }
     ]

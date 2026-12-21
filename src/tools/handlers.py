@@ -1661,6 +1661,17 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                 if upd.get("posicao") is not None:
                     leg["posicao"] = str(upd["posicao"])
                     leg["ancora"] = "topo" if leg["posicao"] == "topo" else "baixo"
+                    novo_pos_y = -42 if leg["posicao"] == "topo" else 42
+                    c["posY"] = novo_pos_y
+                    if "y" in c:
+                        c["y"] = novo_pos_y
+                    if isinstance(c.get("effects"), list):
+                        for ef in c["effects"]:
+                            if isinstance(ef, dict) and ef.get("type") == "transform":
+                                if "y" in ef:
+                                    ef["y"] = novo_pos_y
+                                if "posY" in ef:
+                                    ef["posY"] = novo_pos_y
                 if upd.get("tipo") is not None:
                     leg["tipo"] = str(upd["tipo"])
                 if upd.get("revisao_status") is not None:
@@ -1733,10 +1744,10 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                     "backgroundColor": "transparent",
                     "strokeWidth": 3,
                     "strokeColor": "#000000",
-                    # Mesma posição dos clipes do assistente (cuesParaClipes): 50% + 42% = base 92%.
-                    # Sem isto a legenda aparecia no centro da tela.
+                    # Mesma posição dos clipes do assistente (cuesParaClipes):
+                    # -42 para topo (50% - 42% = 8%) e 42 para base (50% + 42% = 92%).
                     "posX": 0,
-                    "posY": 42,
+                    "posY": -42 if pos == "topo" else 42,
                     "scale": 1.0,
                     "rotation": 0,
                     "opacity": 1.0,
