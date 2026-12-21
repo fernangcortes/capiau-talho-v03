@@ -124,6 +124,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Rostos locais (YuNet + SFace + DBSCAN), desambiguação em massa e autocura | Estável |
+| Visão e rostos | Movimento de câmera calibrado com gabarito real (estável, na mão, deslocamento, REC caótico) como filtro de busca; desligado por padrão, com densidade de quadros ajustável para máquinas mais fortes | Beta |
 | Visão e rostos | Camada de detecção facial no Source Player (`Ctrl+Alt+B`; segurar `Alt` espia as caixas) | Beta |
 | Triagem | Triagem automática "Sistema 1" (Jev e Laya): categorias, rajadas, relatório da rodada e planos-sequência por trechos | Experimental |
 | Busca | Busca híbrida semântica + visual (CLIP local), "Encontrar similares" e busca em lote | Estável |

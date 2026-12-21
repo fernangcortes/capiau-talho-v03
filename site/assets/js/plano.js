@@ -202,11 +202,21 @@
             id: "TEMAS",
             title: "Correção fora do plano — Temas: encaixar só a mídia analisada (21/12/2026)",
             status: "done",
-            statusLabel: "✅ Na main · aguardando revisão cruzada T4",
+            statusLabel: "✅ Na main (revisão cruzada dispensada pelo usuário)",
             commits: "9a826eb",
             planned: "Não estava no plano: durante a reanálise completa do Making of Monstro, cada vídeo gastava ~250 s fixos depois da visão, até vídeo sem nenhum quadro. A ideia era medir o processo rodando (py-spy) e corrigir a causa no app.",
             delivered: "assign_media_to_themes coletava os itens do projeto inteiro (uma consulta ao Qdrant embutido por vídeo de b-roll, cada uma varrendo a coleção) para filtrar uma única mídia: ~417 s por vídeo ou foto no projeto 2, com 524 b-rolls. _collect_project_items (src/nlp/theme_engine.py) agora aceita video_id/photo_id e filtra na fonte: coleta em 0,01–2 s, resultado idêntico em 11 casos reais (entrevistas, b-roll, fotos) numa cópia do banco, e teste novo tests/test_theme_coleta_filtrada.py (3 casos).",
             changed: "O custo era maior nas fotos: a análise de cada foto também chama essa atribuição, então cada uma pagava ~7 min só nessa etapa. Ficaram anotados, sem corrigir: semantic.py ainda devolve no máximo 100 quadros por vídeo (deixa incompletos nos temas os vídeos mais longos, segue no 5A) e tests/test_ordem_analises.py continua quebrando na preparação (coluna face.embedding duplicada; com a linha removida, 58 testes passam).",
+        },
+        {
+            id: "MOVIMENTO",
+            title: "Adiantado fora do plano — Movimento de câmera calibrado com gabarito real (21/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main (revisão cruzada dispensada pelo usuário)",
+            commits: "f4b3fd7",
+            planned: "Não estava no plano: na reanálise do Making of Monstro o movimento de câmera não era medido (a opção vem desligada) e a regra antiga, testada em 120 trechos, chamava 52% de 'andando' e qualquer pan na mão de 'chicote'. A ideia era calibrar com o autor antes de rodar no acervo.",
+            delivered: "Duas páginas de marcação com clipes em loop: 40 trechos para ajustar e 30 de outros vídeos para validar. classify_motion (src/vision/segmentation.py) virou motion_signals + classify_motion_signals, com 4 rótulos: estável (tripé ou mão firme), na mão, provável deslocamento e provável REC sem querer (caótico). Validação: 23/29 contra 7/29 da regra antiga. O 2º quadro do par passou a ser lido adiante, sem novo seek (metade do tempo, mesmos rótulos). Nova configuração segment.motion_max_pairs (padrão 10, até 60) para máquinas mais fortes. 13 testes novos com o gabarito em números.",
+            changed: "As observações do autor mostraram que um rótulo por trecho perde a sequência interna (estável, depois pan, depois zoom): direção do pan (8/14) e zoom (5 falsos) ficaram de fora, para o bloco 5H numa máquina melhor, com rótulo por janela curta. Também apareceu REC invertido com a câmera parada, que o movimento sozinho não acha. Princípio registrado: o Talho roda sem GPU, mas em máquina melhor oferece ajustes para usar todo o potencial dela.",
         },
     ];
 

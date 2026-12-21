@@ -296,7 +296,7 @@
                             <div class="cf-step__visual" aria-hidden="true"></div>
                             <p class="cf-step__num"><span>03</span> de 08</p>
                             <h3 class="cf-step__title">Cortes reais e beats</h3>
-                            <p class="cf-step__text">O <strong>PySceneDetect</strong> acha os cortes de verdade. Planos longos viram <em>beats</em> quando o conteúdo visual muda; o movimento de câmera é classificado (estático, pan, tilt, caminhando, mão livre, whip). De cada trecho sai <strong>1 keyframe</strong> — não um quadro a cada 10 segundos.</p>
+                            <p class="cf-step__text">O <strong>PySceneDetect</strong> acha os cortes de verdade. Planos longos viram <em>beats</em> quando o conteúdo visual muda; o movimento de câmera pode ser classificado (estável, na mão, andando ou caótico — o provável REC sem querer), com regras calibradas num gabarito real. De cada trecho sai <strong>1 keyframe</strong> — não um quadro a cada 10 segundos.</p>
                             <ul class="cf-step__tags" role="list"><li class="chip chip--rose">PySceneDetect</li><li class="chip chip--cyan">OpenCV</li><li class="chip chip--rose">1 keyframe por trecho</li></ul>
                         </li>
                         <li class="cf-step" data-step data-title="Análise">
@@ -433,11 +433,11 @@
                                         <g class="sc3-key" style="--i: 4"><rect class="sv-key" x="361" y="38" width="26" height="48" rx="3"/></g>
 
                                         <g class="sc3-moves">
-                                            <rect class="sv-pill" x="32" y="124" width="58" height="18" rx="9"/><text class="sv-pill-txt" x="61" y="137" text-anchor="middle">estático</text>
-                                            <rect class="sv-pill" x="135" y="124" width="36" height="18" rx="9"/><text class="sv-pill-txt" x="153" y="137" text-anchor="middle">pan</text>
-                                            <rect class="sv-pill" x="198" y="124" width="68" height="18" rx="9"/><text class="sv-pill-txt" x="232" y="137" text-anchor="middle">caminhando</text>
-                                            <rect class="sv-pill" x="272" y="124" width="64" height="18" rx="9"/><text class="sv-pill-txt" x="304" y="137" text-anchor="middle">mão livre</text>
-                                            <rect class="sv-pill" x="352" y="124" width="44" height="18" rx="9"/><text class="sv-pill-txt" x="374" y="137" text-anchor="middle">whip</text>
+                                            <rect class="sv-pill" x="32" y="124" width="58" height="18" rx="9"/><text class="sv-pill-txt" x="61" y="137" text-anchor="middle">estável</text>
+                                            <rect class="sv-pill" x="125" y="124" width="56" height="18" rx="9"/><text class="sv-pill-txt" x="153" y="137" text-anchor="middle">na mão</text>
+                                            <rect class="sv-pill" x="200" y="124" width="64" height="18" rx="9"/><text class="sv-pill-txt" x="232" y="137" text-anchor="middle">andando</text>
+                                            <rect class="sv-pill" x="276" y="124" width="56" height="18" rx="9"/><text class="sv-pill-txt" x="304" y="137" text-anchor="middle">na mão</text>
+                                            <rect class="sv-pill" x="346" y="124" width="56" height="18" rx="9"/><text class="sv-pill-txt" x="374" y="137" text-anchor="middle">caótico</text>
                                         </g>
                                         <path class="sc3-head" d="M12 24 V100"/>
 

@@ -173,7 +173,7 @@
                         <p class="lead" data-reveal>Decupar é assistir ao material e anotar o que existe em cada trecho. O Talho faz a primeira passada: acha os cortes, descreve os planos e troca <code class="inline">MOV_0492.MOV</code> por um título que diz o que a mídia é.</p>
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
                             <li data-reveal><strong>Cortes reais, não um relógio fixo.</strong> O PySceneDetect encontra os cortes; planos longos viram <em>beats</em> quando a imagem muda de verdade.</li>
-                            <li data-reveal><strong>Movimento de câmera rotulado:</strong> estático, pan, tilt, caminhando, mão livre ou whip.</li>
+                            <li data-reveal><strong>Movimento de câmera rotulado:</strong> estável, na mão, andando ou caótico (o provável REC sem querer). As regras foram calibradas com 70 trechos marcados à mão: 79% de acerto em vídeos novos, contra 24% da versão anterior.</li>
                             <li data-reveal><strong>Títulos executivos</strong> de 3 a 6 palavras, sem aberturas genéricas como “Vídeo de…”. Saem em micro-lotes de 20 e se corrigem com duplo clique.</li>
                             <li data-reveal><strong>Cenas cromáticas e paletas globais:</strong> planos vizinhos de cor parecida viram uma cena, e o acervo inteiro se agrupa por família de cor.</li>
                             <li data-reveal><strong>Perfil de cor lido do arquivo</strong> via FFprobe: sRGB, Rec.709, V-Log, S-Log, D-Log, HLG e outros.</li>
@@ -195,11 +195,11 @@
                                     <p class="rc-label">Shots e beats</p>
                                     <div class="dc-ruler"></div>
                                     <div class="dc-film">
-                                        <div class="dc-shot" style="--x: 0; --w: 16; --c1: hsl(28 48% 20%); --c2: hsl(34 58% 36%)"><span class="dc-mv">estático</span></div>
-                                        <div class="dc-shot" style="--x: 16; --w: 15; --c1: hsl(32 50% 24%); --c2: hsl(38 56% 40%)"><span class="dc-mv">pan</span></div>
-                                        <div class="dc-shot" style="--x: 31; --w: 37; --c1: hsl(200 42% 18%); --c2: hsl(206 46% 33%)"><span class="dc-mv">caminhando</span><i class="dc-beat" style="--b: 32.4"></i><i class="dc-beat" style="--b: 67.6"></i></div>
-                                        <div class="dc-shot" style="--x: 68; --w: 20; --c1: hsl(345 44% 20%); --c2: hsl(352 50% 32%)"><span class="dc-mv">mão livre</span></div>
-                                        <div class="dc-shot dc-shot--whip" style="--x: 88; --w: 12; --c1: hsl(150 26% 22%); --c2: hsl(40 40% 34%)"><span class="dc-mv">whip</span></div>
+                                        <div class="dc-shot" style="--x: 0; --w: 16; --c1: hsl(28 48% 20%); --c2: hsl(34 58% 36%)"><span class="dc-mv">estável</span></div>
+                                        <div class="dc-shot" style="--x: 16; --w: 15; --c1: hsl(32 50% 24%); --c2: hsl(38 56% 40%)"><span class="dc-mv">na mão</span></div>
+                                        <div class="dc-shot" style="--x: 31; --w: 37; --c1: hsl(200 42% 18%); --c2: hsl(206 46% 33%)"><span class="dc-mv">andando</span><i class="dc-beat" style="--b: 32.4"></i><i class="dc-beat" style="--b: 67.6"></i></div>
+                                        <div class="dc-shot" style="--x: 68; --w: 20; --c1: hsl(345 44% 20%); --c2: hsl(352 50% 32%)"><span class="dc-mv">na mão</span></div>
+                                        <div class="dc-shot dc-shot--whip" style="--x: 88; --w: 12; --c1: hsl(150 26% 22%); --c2: hsl(40 40% 34%)"><span class="dc-mv">caótico</span></div>
                                         <i class="dc-cut" style="--x: 16"></i><i class="dc-cut" style="--x: 31"></i><i class="dc-cut" style="--x: 68"></i><i class="dc-cut" style="--x: 88"></i>
                                         <i class="dc-key" style="--x: 8"></i><i class="dc-key" style="--x: 23.5"></i><i class="dc-key" style="--x: 37"></i><i class="dc-key" style="--x: 49.5"></i><i class="dc-key" style="--x: 62"></i><i class="dc-key" style="--x: 78"></i><i class="dc-key" style="--x: 94"></i>
                                         <span class="dc-laser" data-dc-laser></span>
