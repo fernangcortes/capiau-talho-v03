@@ -20,6 +20,9 @@ def _criar_wav_tom_e_silencio(destino):
 
 
 def test_carregar_fontes_legendas_com_silencio_final_e_overlap(tmp_path, monkeypatch):
+    from src.services import legendas_fonte
+
+    monkeypatch.setattr(legendas_fonte.CONFIG, "PROXIES_DIR", tmp_path / "proxies_vazio")
     db_path = tmp_path / "test.db"
     wav_path = tmp_path / "entrevista.wav"
     _criar_wav_tom_e_silencio(wav_path)
@@ -158,9 +161,12 @@ def _banco_porque(tmp_path):
     return conn
 
 
-def test_fontes_refinam_inicio_pela_voz_do_audio(tmp_path):
+def test_fontes_refinam_inicio_pela_voz_do_audio(tmp_path, monkeypatch):
     """Vídeo 17 da timeline 70: "Porque" 0,38 s antes da voz. A fonte da legenda já sai com o
     início na voz (com e sem intervalos da timeline) e guarda o tempo do ASR."""
+    from src.services import legendas_fonte
+
+    monkeypatch.setattr(legendas_fonte.CONFIG, "PROXIES_DIR", tmp_path / "proxies_vazio")
     conn = _banco_porque(tmp_path)
     for ranges in (None, {"30": [[1.5, 3.5]]}):
         res = carregar_fontes_legendas(conn, [30], ranges_by_video=ranges)
@@ -172,7 +178,10 @@ def test_fontes_refinam_inicio_pela_voz_do_audio(tmp_path):
     conn.close()
 
 
-def test_fontes_sem_refino_mantem_tempos_do_asr(tmp_path):
+def test_fontes_sem_refino_mantem_tempos_do_asr(tmp_path, monkeypatch):
+    from src.services import legendas_fonte
+
+    monkeypatch.setattr(legendas_fonte.CONFIG, "PROXIES_DIR", tmp_path / "proxies_vazio")
     conn = _banco_porque(tmp_path)
     v = carregar_fontes_legendas(conn, [30], refinar_tempos=False)["videos"]["30"]
     assert [p["start_time"] for p in v["palavras"]] == [0.10, 1.90, 2.42, 2.60]
@@ -218,6 +227,7 @@ def test_decodificacao_unica_pcm_reduz_ffmpeg_e_mantem_paridade(tmp_path, monkey
 
     from src.services import legendas_fonte as lf
 
+    monkeypatch.setattr(lf.CONFIG, "PROXIES_DIR", tmp_path / "proxies_vazio")
     conn = _banco_porque(tmp_path)
     chamadas_pcm = []
     orig_run = lf.subprocess.run
