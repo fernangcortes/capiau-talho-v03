@@ -342,7 +342,11 @@ export class LegendasUIManager {
         this._renderizarPreview(cues, avisosPorCue, suspeitasLista);
 
         const nWarn = avisosPorCue.filter(a => a.length > 0).length;
+        const migalhas = Array.isArray(cues.sobrasDescartadas) ? cues.sobrasDescartadas : [];
         const statusMsg = `${cues.length} legenda(s) pronta(s) · ${nWarn} com aviso · ${suspeitasLista.filter(s => s.removerPadrao && !s.ignorada).length} palavra(s) removida(s) em silêncio final.`
+            + (migalhas.length
+                ? ` ${migalhas.length} sobra(s) de 1–2 palavras cortada(s) pela edição ficaram sem legenda: ${migalhas.map(m => `"${m.texto}" (${_fmtTc(m.ini_fala)})`).join(", ")}.`
+                : "")
             + (falhas.length ? ` ⚠️ ${falhas.join(" | ")}` : "");
         this._atualizarStatus(statusMsg, falhas.length ? "warn" : "info");
     }

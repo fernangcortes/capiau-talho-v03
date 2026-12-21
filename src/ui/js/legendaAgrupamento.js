@@ -400,8 +400,144 @@ function _aplicarTemposECortes(cues, regras, contexto) {
         }
     }
 
+    // Passo 4: sobras curtas demais para ler (abaixo de dur_min).
+    const descartadas = _resolverSobrasCurtas(cues, regras, contexto, { fps, F, gap, durMin, durMax, cortes });
+
     _posicionarPista2(cues);
+    Object.defineProperty(cues, "sobrasDescartadas", { value: descartadas, enumerable: false });
     return cues;
+}
+
+// Mesmo limite de erro do CPS_ALTO em legendaAvisos.js: juntar nunca pode passar dele.
+const _CPS_LIMITE_DURO = 20;
+// Distância máxima (s) entre a fala e um corte de imagem para a sobra contar como "cortada pela edição".
+const _ENCOSTA_NO_CORTE_S = 0.2;
+const _PESO_REVISAO = { ESCUTAR: 2, CONFIRMAR: 1 };
+
+function _charsLinhas(linhas) {
+    return linhas.reduce((s, ln) => s + ln.length, 0) + Math.max(0, linhas.length - 1);
+}
+
+/** Mesma voz falando sem pausa longa: mesmo fluxo (pista de áudio), mesma pessoa, mesmo vídeo. */
+function _mesmaVozContinua(a, b, regras) {
+    if (a.dialogo || b.dialogo) return false;
+    if ((a.fluxo ?? "_") !== (b.fluxo ?? "_")) return false;
+    if (_quem(a) !== _quem(b)) return false;
+    if (String(a.video_id ?? "") !== String(b.video_id ?? "")) return false;
+    return (b.ini_fala - a.fim_fala) < regras.pausa_dura_s;
+}
+
+/**
+ * Fim que deixa a legenda na tela pelo menos `durMin` sem passar de `limite`. Se cair logo depois
+ * de um corte de imagem (piscaria, PISCA_CORTE), vai até 0,45 s depois do corte. `null` = não cabe.
+ */
+function _fimEsticado(c, o, limite) {
+    let e = c.ini + o.durMin;
+    for (const corte of o.cortes) {
+        if (corte > c.ini + 0.04 && corte < e && e - corte < 0.45) e = corte + 0.45;
+    }
+    e = Math.ceil(e * o.fps - 1e-6) / o.fps;
+    return e <= limite + 1e-6 ? e : null;
+}
+
+/** Junta duas legendas consecutivas da mesma voz (a antes de b) se couber em 42×2, dur_max e CPS. */
+function _juntarCues(a, b, regras, contexto, o) {
+    const pals = [...a.palavras, ...b.palavras];
+    const txt = _juntarTexto(pals);
+    const linhas = quebrarLinhas(txt, regras.cpl, regras.linhas);
+    if (!linhas) return null;
+    const ini = a.ini;
+    const fim = b.fim;
+    const dur = fim - ini;
+    if (dur > o.durMax + 1e-6 || dur < o.durMin - 1e-3) return null;
+    if (_charsLinhas(linhas) / dur > _CPS_LIMITE_DURO) return null;
+
+    const m = _construirCueDePalavras(pals, regras, linhas, {
+        falante_tag: a.falante_tag,
+        pistaIndice: a.pistaIndice,
+    });
+    m.ini = ini;
+    m.fim = fim;
+    const revA = a.revisao || { status: "pendente", tag: "", nota: "" };
+    const revB = b.revisao || { status: "pendente", tag: "", nota: "" };
+    m.revisao = (_PESO_REVISAO[revB.tag] || 0) > (_PESO_REVISAO[revA.tag] || 0) ? revB : revA;
+    const pos = _resolverPosicao(m.ini, m.fim, regras, contexto);
+    m.posicao = pos.posicao;
+    m.ancora = pos.ancora;
+    return m;
+}
+
+/**
+ * Legenda que ficou abaixo da duração mínima (5/6 s) porque a próxima entra colada ou porque o
+ * encaixe no corte a encurtou — típico do fim de fala cortado pela edição ("que cinema", 0,4 s).
+ * Escada, do que menos mexe no texto para o que mais mexe:
+ *   1. esticar a saída até o mínimo, sem invadir a próxima legenda da pista nem passar do fim da imagem;
+ *   2. juntar à legenda anterior da MESMA voz, se couber em 42×2, dur_max e 20 cps;
+ *   3. descartar só a migalha de 1–2 palavras encostada num corte de imagem (`descartar_migalhas_corte`);
+ *   4. senão, esticar até onde der (fica o aviso DUR_CURTA para a revisão).
+ * Devolve as sobras descartadas, para a interface avisar.
+ */
+function _resolverSobrasCurtas(cues, regras, contexto, o) {
+    const descartadas = [];
+    const todosCortes = Array.isArray(contexto?.cortesVideo) ? contexto.cortesVideo : [];
+    const fimImagem = todosCortes.length > 0 ? Math.max(...todosCortes) : Infinity;
+    const curta = c => (c.fim - c.ini) < o.durMin - 1e-3;
+    const trocar = (velho, novo) => { cues[cues.indexOf(velho)] = novo; };
+    const tirar = c => { cues.splice(cues.indexOf(c), 1); };
+
+    for (const pIdx of [0, 1]) {
+        const lista = cues.filter(c => c.pistaIndice === pIdx);
+        for (let i = 0; i < lista.length; i++) {
+            const c = lista[i];
+            if (!curta(c)) continue;
+            const ant = lista[i - 1] || null;
+            const prox = lista[i + 1] || null;
+            const limite = Math.min(prox ? prox.ini - o.gap : Infinity, c.ini < fimImagem ? fimImagem : Infinity);
+
+            // 1. Esticar.
+            const e = _fimEsticado(c, o, limite);
+            if (e !== null) {
+                c.fim = e;
+                const pos = _resolverPosicao(c.ini, c.fim, regras, contexto);
+                c.posicao = pos.posicao;
+                c.ancora = pos.ancora;
+                continue;
+            }
+
+            // 2. Juntar à anterior da mesma voz. (A seguinte da mesma voz, colada, nunca chega aqui:
+            //    pausa < pausa_dura_s não fecha a frase no agrupamento, então seriam uma legenda só.)
+            const comAnt = ant && _mesmaVozContinua(ant, c, regras) ? _juntarCues(ant, c, regras, contexto, o) : null;
+            if (comAnt) {
+                trocar(ant, comAnt);
+                tirar(c);
+                lista.splice(i - 1, 2, comAnt);
+                i -= 1;
+                continue;
+            }
+
+            // 3. Migalha cortada pela edição.
+            const encosta = todosCortes.some(k =>
+                Math.abs(k - c.fim_fala) <= _ENCOSTA_NO_CORTE_S || Math.abs(k - c.ini_fala) <= _ENCOSTA_NO_CORTE_S);
+            if (regras.descartar_migalhas_corte !== false && c.palavras.length <= 2 && encosta) {
+                descartadas.push({
+                    texto: c.linhas.join(" "),
+                    ini_fala: c.ini_fala,
+                    fim_fala: c.fim_fala,
+                    video_id: c.video_id,
+                    pistaIndice: c.pistaIndice,
+                });
+                tirar(c);
+                lista.splice(i, 1);
+                i -= 1;
+                continue;
+            }
+
+            // 4. Esticar até onde der, sem atravessar corte de imagem.
+            const ateOnde = Math.floor(Math.min(c.ini + o.durMin, limite) * o.fps + 1e-6) / o.fps;
+            if (ateOnde > c.fim && !o.cortes.some(k => k > c.fim && k < ateOnde)) c.fim = ateOnde;
+        }
+    }
+    return descartadas;
 }
 
 /**
@@ -423,6 +559,7 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         cues.push(..._agruparFluxoClassico(fluxo, regras, idioma));
     }
     if (cues.length === 0) return [];
+    // Devolve as legendas; `.sobrasDescartadas` (não enumerável) lista migalhas tiradas (passo 4).
     return _aplicarTemposECortes(cues, regras, contexto);
 }
 
