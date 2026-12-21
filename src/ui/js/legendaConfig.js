@@ -30,6 +30,7 @@ export function regrasDasConfiguracoes(values = {}) {
     const snap = _ler(values, "legendas.snap_cortes", C.snap_cortes);
     const desviar = _ler(values, "legendas.desviar_gcs", C.desviar_gcs);
     const travessao = _ler(values, "legendas.dialogo_travessao", C.dialogo_travessao);
+    const descartarMigalhas = _ler(values, "legendas.descartar_migalhas_corte", C.descartar_migalhas_corte);
     return {
         classicas: {
             cpl: _ler(values, "legendas.max_cpl", C.cpl),
@@ -41,6 +42,7 @@ export function regrasDasConfiguracoes(values = {}) {
             pre_roll_quadros: _ler(values, "legendas.pre_roll_quadros", C.pre_roll_quadros),
             pos_roll_s: _ler(values, "legendas.pos_roll_s", C.pos_roll_s),
             emenda_buraco_s: _ler(values, "legendas.emenda_buraco_s", C.emenda_buraco_s),
+            descartar_migalhas_corte: descartarMigalhas,
         },
         dinamicas: {
             max_palavras: _ler(values, "legendas.dinamico_max_palavras", D.max_palavras),
@@ -58,6 +60,7 @@ export function regrasDasConfiguracoes(values = {}) {
             dialogoTravessao: travessao,
             filtrarAlucinacao: _ler(values, "legendas.filtrar_alucinacao", true),
             auditarVoz: _ler(values, "legendas.auditar_voz", true),
+            descartarMigalhas,
         },
         /** Parâmetros de POST /api/legendas/fonte. */
         fonte: {

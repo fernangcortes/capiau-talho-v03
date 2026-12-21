@@ -179,4 +179,107 @@ import { buildSequenceIndexRows, detectSubtitleStatus } from "../src/ui/js/seque
     assert.ok(!linha("A").badges.some(b => b.text === "PISCA CORTE"), "A não atravessa corte");
 }
 
-console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3, 4, 7, 8 e 9)");
+// ---------------------------------------------------------------- Lote 1 T4 (#1, #2, #4 e CPS na prévia)
+{
+    const { LegendasUIManager } = await import("../src/ui/js/legendasUI.js");
+    const { STATE } = await import("../src/ui/js/state.js");
+    const { TIMELINE_STATE } = await import("../src/ui/js/timelineState.js");
+
+    // #1: trocar regenMode após a prévia tem efeito em aplicarNaTimeline().
+    const domValores = {
+        "leg-gen-mode": "classica", "leg-gen-lang": "pt-BR", "leg-gen-range": "all",
+        "leg-gen-libras": "", "leg-gen-regen-mode": "substituir",
+        "leg-gen-shift-frames": "0", "leg-gen-max-cps": "20",
+    };
+    const tbody = { innerHTML: "", querySelectorAll: () => [] };
+    const inst = Object.create(LegendasUIManager.prototype);
+    inst.modal = {
+        classList: { remove() {} },
+        querySelector: (sel) => {
+            const id = sel.replace(/^#/, "");
+            if (id === "leg-gen-preview-body") return tbody;
+            return id in domValores ? { value: domValores[id], checked: true } : null;
+        },
+        querySelectorAll: () => [{ value: "A1" }],
+    };
+    inst._fontesCache = { "1": { palavras: [] } };
+    inst._fontesCobertura = { rangesByVideo: { "1": [[10, 20]] }, auditarVoz: false };
+    inst._ultimoPreview = {
+        cues: [{ ini: 0, fim: 2, texto: "Nova fala", video_id: 1, fonte_ini: 10, fonte_fim: 12 }],
+        op: { modo: "classica", idioma: "pt-BR", regenMode: "substituir", trackIds: ["A1"] },
+        regras: { cps: 20 },
+        escopo: null,
+    };
+    inst._cfg = regrasDasConfiguracoes({});
+    const oldCuts = STATE.activeTimelineCuts;
+    const oldTracks = TIMELINE_STATE.tracks;
+    const oldAdd = TIMELINE_STATE.addTextClips;
+    const oldFps = TIMELINE_STATE.fps;
+    let capturado = null;
+    try {
+        TIMELINE_STATE.fps = 24;
+        TIMELINE_STATE.tracks = [{ id: "A1", kind: "audio" }, { id: "T1", kind: "text", name: "Legendas" }];
+        STATE.activeTimelineCuts = [
+            { id: "ed_1", type: "text", track: "T1", timeline_start: 0, in: 0, out: 2,
+              legenda: { v: 1, modo: "classica", tipo: "fala", editada: true, chave: "1:10000:12000",
+                         fonte: { video_id: 1, ini_s: 10, fim_s: 12, falante: "A" } } },
+        ];
+        TIMELINE_STATE.addTextClips = (adicionar, opts) => { capturado = { adicionar, opts }; };
+        // Usuário trocou para preservar_editadas DEPOIS de gerar a prévia:
+        domValores["leg-gen-regen-mode"] = "preservar_editadas";
+        inst.aplicarNaTimeline();
+        assert.deepEqual(capturado.opts.replaceIds, [], "#1: preservar_editadas após prévia não pode apagar editada");
+        assert.equal(capturado.adicionar.length, 0, "#1: não duplica sobre a mesma chave editada");
+
+        // Cobertura de cache (#1): ampliar faixa ou ativar auditar_voz invalida reuso.
+        assert.equal(inst._cacheCobreFontes({ "1": [[10, 15]] }, false), true);
+        assert.equal(inst._cacheCobreFontes({ "1": [[10, 25]] }, false), false);
+        assert.equal(inst._cacheCobreFontes({ "1": [[10, 15]] }, true), false);
+        assert.equal(inst._cacheCobreFontes({ "2": [[0, 5]] }, false), false);
+
+        // #2: _coletarFontesAudio com speed != 1.0 (outFrame - inFrame = duração na timeline).
+        STATE.activeTimelineCuts = [
+            { id: "a_2x", type: "video", track: "A1", video_id: 10, speed: 2.0,
+              timelineStartFrame: 0, timeline_start: 0, in: 10, out: 30, inFrame: 240, outFrame: 480 },
+            { id: "a_05x", type: "video", track: "A1", video_id: 11, speed: 0.5,
+              timelineStartFrame: 0, timeline_start: 0, in: 10, out: 20, inFrame: 240, outFrame: 720 },
+        ];
+        const fAll = inst._coletarFontesAudio(["A1"], null);
+        assert.deepEqual(fAll.rangesByVideo["10"], [[10, 30]], "#2: speed 2.0x envia [10, 30]");
+        assert.deepEqual(fAll.rangesByVideo["11"], [[10, 20]], "#2: speed 0.5x envia [10, 20]");
+        const fIo = inst._coletarFontesAudio(["A1"], [0, 5]);
+        assert.deepEqual(fIo.rangesByVideo["10"], [[10, 20]], "#2: speed 2.0x com IN-OUT [0, 5] envia [10, 20]");
+        assert.deepEqual(fIo.rangesByVideo["11"], [[10, 12.5]], "#2: speed 0.5x com IN-OUT [0, 5] envia [10, 12.5]");
+    } finally {
+        STATE.activeTimelineCuts = oldCuts;
+        TIMELINE_STATE.tracks = oldTracks;
+        TIMELINE_STATE.addTextClips = oldAdd;
+        TIMELINE_STATE.fps = oldFps;
+    }
+
+    // Cor CPS na prévia usa maxCps (ex.: 19 cps com maxCps=20 fica verde #34d399, não amarelo).
+    inst._renderizarPreview([{ ini: 0, fim: 1, texto: "1234567890123456789" }], [[]], [], 20);
+    assert.match(tbody.innerHTML, /color:#34d399/, "CPS 19 com limite 20 deve ficar verde");
+    inst._renderizarPreview([{ ini: 0, fim: 1, texto: "1234567890123456789" }], [[]], [], 17);
+    assert.match(tbody.innerHTML, /color:#facc15/, "CPS 19 com limite 17 deve ficar amarelo");
+
+    // #4: mesclarRegeneracao não descarta fala nova por evento CC (som) ou outra voz/vídeo editados.
+    const mkLeg = (id, ini, dur, extra = {}) => ({
+        id, type: "text", timeline_start: ini, in: 0, out: dur,
+        legenda: { v: 1, modo: "classica", tipo: "fala", editada: false, chave: id, ...extra },
+    });
+    const atuais4 = [
+        mkLeg("cc_som", 10, 2, { tipo: "som", editada: true, chave: "som:10" }),
+        mkLeg("ed_v2_fB", 10, 2, { editada: true, chave: "v2:10", fonte: { video_id: 2, ini_s: 10, fim_s: 12, falante: "B" } }),
+        mkLeg("ed_v1_fB", 10, 2, { editada: true, chave: "v1B:10", fonte: { video_id: 1, ini_s: 10, fim_s: 12, falante: "B" } }),
+        mkLeg("ed_v1_fA", 20, 2, { editada: true, chave: "v1A:20", fonte: { video_id: 1, ini_s: 20, fim_s: 22, falante: "A" } }),
+    ];
+    const novos4 = [
+        mkLeg("nova_v1_fA_10", 10, 2, { fonte: { video_id: 1, ini_s: 10, fim_s: 12, falante: "A" } }),
+        mkLeg("nova_v1_fA_20", 20, 2, { fonte: { video_id: 1, ini_s: 20, fim_s: 22, falante: "A" } }),
+    ];
+    const m4 = mesclarRegeneracao(atuais4, novos4, "preservar_editadas");
+    assert.deepEqual(m4.adicionar.map(c => c.id), ["nova_v1_fA_10"], "#4: preserva fala paralela a CC/outro vídeo/outro falante e bloqueia mesma voz/vídeo");
+}
+
+console.log("OK autoteste_revisao_4b_correcoes.mjs (itens 2, 3, 4, 7, 8, 9 e Lote 1 T4)");

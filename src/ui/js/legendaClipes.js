@@ -219,13 +219,29 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         };
     });
 
-    // Colisão de tempo vale contra QUALQUER editada (mesmo fora do escopo): um novo bloco
-    // nunca é posto por cima de uma correção do usuário.
+    // Colisão de tempo vale contra QUALQUER editada (mesmo fora do escopo) da mesma voz/pista:
+    // um evento CC ("som") ou a edição de outro vídeo/falante não pode descartar falas paralelas.
+    const _mesmaVozOuPista = (ed, novo) => {
+        const edTipo = ed?.legenda?.tipo || "fala";
+        const novoTipo = novo?.legenda?.tipo || "fala";
+        if (edTipo !== novoTipo) return false;
+        const edVid = ed?.legenda?.fonte?.video_id;
+        const novoVid = novo?.legenda?.fonte?.video_id;
+        if (edVid !== null && edVid !== undefined && novoVid !== null && novoVid !== undefined) {
+            if (String(edVid) !== String(novoVid)) return false;
+            const edFal = String(ed?.legenda?.fonte?.falante || "").trim();
+            const novoFal = String(novo?.legenda?.fonte?.falante || "").trim();
+            if (edFal && novoFal && edFal !== novoFal) return false;
+            return true;
+        }
+        return (novo?.pistaIndice || 0) !== 1;
+    };
     const todasEditadas = todasLeg.filter(c => c.legenda.editada === true);
     const sobrepoeEditada = (novo) => {
         const [nIni, nFim] = _intervaloTimeline(novo);
         return todasEditadas.some(ed => {
             if (ed.legenda.chave && novo.legenda?.chave && ed.legenda.chave === novo.legenda.chave) return true;
+            if (!_mesmaVozOuPista(ed, novo)) return false;
             const [eIni, eFim] = _intervaloTimeline(ed);
             return Math.min(nFim, eFim) - Math.max(nIni, eIni) > 0.08;
         });

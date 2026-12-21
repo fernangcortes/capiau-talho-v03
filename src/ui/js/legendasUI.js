@@ -34,6 +34,8 @@ export class LegendasUIManager {
     constructor() {
         this.modal = null;
         this._fontesCache = null;
+        this._fontesCobertura = null;
+        this._buscandoFontes = false;
         this._ultimoPreview = null;
         this._suspeitasIgnoradas = new Set(); // chaves `${vid}:${indice}` mantidas pelo usuário
         this._cfg = regrasDasConfiguracoes({}); // configurações legendas.* (recarregadas a cada abertura)
@@ -77,6 +79,7 @@ export class LegendasUIManager {
         marcar("leg-gen-dash-dialogue", d.dialogoTravessao);
         marcar("leg-gen-filter-halluc", d.filtrarAlucinacao);
         marcar("leg-gen-audit-voice", d.auditarVoz);
+        marcar("leg-gen-discard-crumbs", d.descartarMigalhas);
         this._sincronizarCpsComIdioma();
     }
 
@@ -150,6 +153,7 @@ export class LegendasUIManager {
             incluirFalanteTag: Boolean(this._el("leg-gen-speaker-tags")?.checked ?? true),
             filtrarAlucinacao: Boolean(this._el("leg-gen-filter-halluc")?.checked ?? true),
             auditarVoz: Boolean(this._el("leg-gen-audit-voice")?.checked ?? true),
+            descartarMigalhas: Boolean(this._el("leg-gen-discard-crumbs")?.checked ?? true),
         };
     }
 
@@ -166,13 +170,18 @@ export class LegendasUIManager {
             if (vid === null || vid === undefined || vid === "") continue;
             const numVid = Number(vid);
             if (!Number.isFinite(numVid)) continue;
-            const srcIn = c.inFrame !== undefined && c.inFrame !== null
-                ? Number(c.inFrame) / fps
-                : Number(c.in ?? 0);
-            const srcOut = c.outFrame !== undefined && c.outFrame !== null
-                ? Number(c.outFrame) / fps
-                : Number(c.out ?? srcIn);
-            if (!Number.isFinite(srcIn) || !Number.isFinite(srcOut) || srcOut <= srcIn) continue;
+            const speed = (Number.isFinite(Number(c.speed)) && Number(c.speed) > 0) ? Number(c.speed) : 1.0;
+            const srcIn = Number.isFinite(Number(c.in))
+                ? Number(c.in)
+                : ((c.inFrame !== undefined && c.inFrame !== null) ? Number(c.inFrame) / fps : 0);
+            const hasFrames = Number.isFinite(Number(c.inFrame)) && Number.isFinite(Number(c.outFrame)) && Number(c.outFrame) > Number(c.inFrame);
+            const durTl = hasFrames
+                ? (Number(c.outFrame) - Number(c.inFrame)) / fps
+                : ((Number.isFinite(Number(c.out)) && Number(c.out) > srcIn) ? (Number(c.out) - srcIn) / speed : 0);
+            const srcOut = (Math.abs(speed - 1.0) <= 1e-6 && Number.isFinite(Number(c.out)) && Number(c.out) > srcIn)
+                ? Number(c.out)
+                : srcIn + durTl * speed;
+            if (!Number.isFinite(srcIn) || !Number.isFinite(srcOut) || srcOut <= srcIn || durTl <= 0) continue;
 
             let a = srcIn;
             let b = srcOut;
@@ -180,8 +189,7 @@ export class LegendasUIManager {
                 const tlStart = c.timelineStartFrame !== undefined && c.timelineStartFrame !== null
                     ? Number(c.timelineStartFrame) / fps
                     : Number(c.timeline_start ?? 0);
-                const speed = (Number.isFinite(Number(c.speed)) && Number(c.speed) > 0) ? Number(c.speed) : 1.0;
-                const tlEnd = tlStart + (srcOut - srcIn) / speed;
+                const tlEnd = tlStart + durTl;
                 const clipStart = Math.max(tlStart, inOutRange[0]);
                 const clipEnd = Math.min(tlEnd, inOutRange[1]);
                 if (clipEnd <= clipStart) continue;
@@ -225,7 +233,40 @@ export class LegendasUIManager {
         };
     }
 
+    _cacheCobreFontes(rangesDesejados, auditarVoz) {
+        if (!this._fontesCache || !this._fontesCobertura) return false;
+        if (auditarVoz && !this._fontesCobertura.auditarVoz) return false;
+        const cobertos = this._fontesCobertura.rangesByVideo || {};
+        const tol = 0.05;
+        for (const [vid, lista] of Object.entries(rangesDesejados || {})) {
+            const cov = cobertos[vid];
+            if (!Array.isArray(cov) || cov.length === 0) return false;
+            for (const [a, b] of (lista || [])) {
+                const ok = cov.some(([ca, cb]) => Number(ca) <= Number(a) + tol && Number(cb) >= Number(b) - tol);
+                if (!ok) return false;
+            }
+        }
+        return true;
+    }
+
+    _aoMudarEscopoOuFontes() {
+        if (!this._fontesCache) return;
+        const op = this._lerOpcoes();
+        const fps = Number(TIMELINE_STATE.fps) || 24;
+        let inOutRange = null;
+        if (op.faixa === "in_out" && Number.isFinite(TIMELINE_STATE.inFrame) && Number.isFinite(TIMELINE_STATE.outFrame) && TIMELINE_STATE.outFrame > TIMELINE_STATE.inFrame) {
+            inOutRange = [TIMELINE_STATE.inFrame / fps, TIMELINE_STATE.outFrame / fps];
+        }
+        const { rangesByVideo } = this._coletarFontesAudio(op.trackIds, inOutRange);
+        if (this._cacheCobreFontes(rangesByVideo, op.auditarVoz)) {
+            this._recalcularPreview();
+        } else if (!this._buscandoFontes) {
+            this.gerarPrevia();
+        }
+    }
+
     async gerarPrevia() {
+        if (this._buscandoFontes) return;
         const op = this._lerOpcoes();
         const fps = Number(TIMELINE_STATE.fps) || 24;
         let inOutRange = null;
@@ -234,13 +275,15 @@ export class LegendasUIManager {
         }
         const { videoIds, rangesByVideo } = this._coletarFontesAudio(op.trackIds, inOutRange);
         if (videoIds.length === 0) {
+            this._fontesCobertura = null;
             this._atualizarStatus("Nenhum clipe de áudio com vídeo associado nas pistas selecionadas.", "warn");
-            this._renderizarPreview([], [], []);
+            this._renderizarPreview([], [], [], op.maxCps);
             return;
         }
 
         const btn = this._el("leg-gen-btn-preview");
         if (btn) btn.disabled = true;
+        this._buscandoFontes = true;
         this._atualizarStatus(`Lendo transcrições e auditando voz (${videoIds.length} vídeo(s))…`);
         try {
             const resp = await CapIAuAPI.fetchLegendasFonte({
@@ -252,11 +295,13 @@ export class LegendasUIManager {
                 silencio_min_s: this._cfg.fonte.silencio_min_s,
             });
             this._fontesCache = resp?.videos || {};
+            this._fontesCobertura = { rangesByVideo, auditarVoz: op.auditarVoz };
             this._suspeitasIgnoradas.clear();
             this._recalcularPreview();
         } catch (err) {
             this._atualizarStatus(`Falha ao consultar /api/legendas/fonte: ${err?.message || err}`, "error");
         } finally {
+            this._buscandoFontes = false;
             if (btn) btn.disabled = false;
         }
     }
@@ -326,6 +371,7 @@ export class LegendasUIManager {
             dialogo_travessao: op.dialogoTravessao,
             incluir_falante_tag: op.incluirFalanteTag,
             libras_padrao: op.librasPadrao,
+            descartar_migalhas_corte: op.descartarMigalhas,
             deslocar_quadros: op.deslocarQuadros,
         };
         const ctx = { cortesVideo: proj.cortesVideo, gcs: proj.gcs };
@@ -339,7 +385,7 @@ export class LegendasUIManager {
         });
 
         this._ultimoPreview = { cues, avisosPorCue, op, regras, falhas, proj, escopo: this._escopoRegeneracao(op, inOutRange) };
-        this._renderizarPreview(cues, avisosPorCue, suspeitasLista);
+        this._renderizarPreview(cues, avisosPorCue, suspeitasLista, op.maxCps);
 
         const nWarn = avisosPorCue.filter(a => a.length > 0).length;
         const migalhas = Array.isArray(cues.sobrasDescartadas) ? cues.sobrasDescartadas : [];
@@ -351,7 +397,8 @@ export class LegendasUIManager {
         this._atualizarStatus(statusMsg, falhas.length ? "warn" : "info");
     }
 
-    _renderizarPreview(cues, avisosPorCue, suspeitasLista) {
+    _renderizarPreview(cues, avisosPorCue, suspeitasLista, maxCps = 17) {
+        const cpsLimite = Number.isFinite(Number(maxCps)) && Number(maxCps) > 0 ? Number(maxCps) : 17;
         const tbody = this._el("leg-gen-preview-body");
         if (tbody) {
             if (cues.length === 0) {
@@ -360,7 +407,7 @@ export class LegendasUIManager {
                 tbody.innerHTML = cues.map((c, idx) => {
                     const m = metricasCue(c);
                     const avs = avisosPorCue[idx] || [];
-                    const corCps = m.cps > 20 ? "#fb7185" : (m.cps > (c._cpsMax || 17) ? "#facc15" : "#34d399");
+                    const corCps = m.cps > 20 ? "#fb7185" : (m.cps > cpsLimite ? "#facc15" : "#34d399");
                     const posBadge = c.posicao === "topo" ? "TOPO" : (c.posicao === "dir" ? "DIR" : (c.posicao === "esq" ? "ESQ" : "BASE"));
                     const tags = avs.map(a => a.codigo).join(", ");
                     return `
@@ -414,8 +461,14 @@ export class LegendasUIManager {
 
     aplicarNaTimeline() {
         if (!this._ultimoPreview || !this._ultimoPreview.cues?.length) return;
-        const { cues, op, regras, escopo } = this._ultimoPreview;
+        const { cues, op, regras } = this._ultimoPreview;
+        const opAtual = this._lerOpcoes();
         const fps = Number(TIMELINE_STATE.fps) || 24;
+        let inOutRange = null;
+        if (opAtual.faixa === "in_out" && Number.isFinite(TIMELINE_STATE.inFrame) && Number.isFinite(TIMELINE_STATE.outFrame) && TIMELINE_STATE.outFrame > TIMELINE_STATE.inFrame) {
+            inOutRange = [TIMELINE_STATE.inFrame / fps, TIMELINE_STATE.outFrame / fps];
+        }
+        const escopoAtual = this._escopoRegeneracao(opAtual, inOutRange);
         const novosClipes = cuesParaClipes(cues, {
             fps,
             preset: this._presetDoModo(op.modo),
@@ -423,13 +476,13 @@ export class LegendasUIManager {
             idioma: op.idioma,
             regras,
         });
-        const merge = mesclarRegeneracao(STATE.activeTimelineCuts || [], novosClipes, op.regenMode, escopo);
+        const merge = mesclarRegeneracao(STATE.activeTimelineCuts || [], novosClipes, opAtual.regenMode, escopoAtual);
         if (typeof TIMELINE_STATE.addTextClips === "function") {
             TIMELINE_STATE.addTextClips(merge.adicionar, {
                 trackName: "Legendas",
                 replaceIds: merge.removerIds,
                 updateOrfasIds: merge.orfasIds,
-                limparOrfasIds: escopo ? merge.naoOrfasIds : null,
+                limparOrfasIds: escopoAtual ? merge.naoOrfasIds : null,
             });
         }
         if (typeof window !== "undefined" && typeof window.showToast === "function") {
@@ -450,14 +503,27 @@ export class LegendasUIManager {
 
         // Qualquer ajuste de regra recalcula instantaneamente a prévia se já carregada.
         [
-            "leg-gen-mode", "leg-gen-range", "leg-gen-libras",
+            "leg-gen-mode", "leg-gen-libras", "leg-gen-regen-mode",
             "leg-gen-shift-frames", "leg-gen-max-cps", "leg-gen-snap-cuts",
             "leg-gen-avoid-gcs", "leg-gen-dash-dialogue", "leg-gen-speaker-tags",
-            "leg-gen-filter-halluc",
+            "leg-gen-filter-halluc", "leg-gen-discard-crumbs",
         ].forEach(id => {
             const el = this._el(id);
             if (el) el.addEventListener("change", () => this._recalcularPreview());
         });
+        // Mudanças de faixa, auditoria de voz ou pistas podem exigir nova consulta ao servidor.
+        ["leg-gen-range", "leg-gen-audit-voice"].forEach(id => {
+            const el = this._el(id);
+            if (el) el.addEventListener("change", () => this._aoMudarEscopoOuFontes());
+        });
+        const tracksBox = this._el("leg-gen-tracks");
+        if (tracksBox) {
+            tracksBox.addEventListener("change", (ev) => {
+                if (ev?.target?.classList?.contains("leg-gen-track-chk")) {
+                    this._aoMudarEscopoOuFontes();
+                }
+            });
+        }
         // Trocar o idioma troca o ritmo máximo para o do idioma (max_cps ou max_cps_en).
         const langEl = this._el("leg-gen-lang");
         if (langEl) langEl.addEventListener("change", () => {

@@ -727,6 +727,12 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "timeline", "level": "pro", "scope": "global", "requires_reprocess": False,
     },
     {
+        "key": "legendas.descartar_migalhas_corte", "type": "bool", "default": True,
+        "label": "Legendas: descartar migalhas de corte (1–2 palavras)",
+        "help": "Descarta sobras incompletas de 1–2 palavras coladas em corte de vídeo abaixo da duração mínima (frases terminadas em .?! são preservadas).",
+        "category": "timeline", "level": "pro", "scope": "global", "requires_reprocess": False,
+    },
+    {
         "key": "legendas.dinamico_max_palavras", "type": "int", "default": 4, "min": 1, "max": 8, "step": 1,
         "label": "Legendas dinâmicas: máx. palavras",
         "help": "Quantidade máxima de palavras por grupo no modo karaokê.",

@@ -135,4 +135,25 @@ function semSobreposicaoNaPista(cues) {
     semSobreposicaoNaPista(cues);
 }
 
-console.log("autoteste_legenda_sobra_curta: 4 casos OK");
+// 5. #9 (T4): resposta completa de 1–2 palavras ("Sim.", "Não!") encostada em corte sem espaço para
+//    esticar NÃO é descartada; fala interrompida ("de...") continua sendo descartada; config mapeada.
+{
+    const { regrasDasConfiguracoes } = await import("../src/ui/js/legendaConfig.js");
+    const seq = { fps: FPS, tracks, cuts: [clipe("v1", 1, "V1", 0, 0, 1.5), clipe("a1", 1, "A1", 0, 0, 1.5)] };
+    for (const resp of ["Sim.", "Não!"]) {
+        const { cues } = gerar(seq, { 1: [w(resp, 1.0, 1.4, "A")] });
+        assert.ok(cues.some(c => texto(c) === resp), `resposta completa "${resp}" não deve ser descartada: ${resumo(cues)}`);
+        assert.equal(cues.sobrasDescartadas.length, 0);
+    }
+    const { cues: interrompida } = gerar(seq, { 1: [w("de—", 1.0, 1.4, "A")] });
+    assert.equal(interrompida.length, 0, "fala interrompida de 1 palavra (de...) pode ser descartada");
+    assert.deepEqual(interrompida.sobrasDescartadas.map(s => s.texto), ["de..."]);
+
+    const cfgOff = regrasDasConfiguracoes({ "legendas.descartar_migalhas_corte": { value: false } });
+    assert.equal(cfgOff.classicas.descartar_migalhas_corte, false);
+    assert.equal(cfgOff.dialogo.descartarMigalhas, false);
+    const cfgDefault = regrasDasConfiguracoes({});
+    assert.equal(cfgDefault.classicas.descartar_migalhas_corte, true);
+}
+
+console.log("autoteste_legenda_sobra_curta: 5 casos OK");

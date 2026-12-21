@@ -28,6 +28,7 @@ export const REGRAS_CLASSICAS_PADRAO = Object.freeze({
     dialogo_travessao: true,
     sobreposicao_modo: "travessao_ou_pista2",
     incluir_falante_tag: true,
+    descartar_migalhas_corte: true,
     deslocar_quadros: 0,
     idioma: "pt-BR",
     fps: 24,
@@ -544,7 +545,9 @@ function _resolverSobrasCurtas(cues, regras, contexto, o) {
             // 3. Migalha cortada pela edição.
             const encosta = todosCortes.some(k =>
                 Math.abs(k - c.fim_fala) <= _ENCOSTA_NO_CORTE_S || Math.abs(k - c.ini_fala) <= _ENCOSTA_NO_CORTE_S);
-            if (regras.descartar_migalhas_corte !== false && c.palavras.length <= 2 && encosta) {
+            const txtFim = c.linhas.join(" ").trim();
+            const fraseCompleta = /[.!?]['"»”)\]]*$/.test(txtFim) && !/(\.\.\.|…)['"»”)\]]*$/.test(txtFim);
+            if (regras.descartar_migalhas_corte !== false && !fraseCompleta && c.palavras.length <= 2 && encosta) {
                 descartadas.push({
                     texto: c.linhas.join(" "),
                     ini_fala: c.ini_fala,

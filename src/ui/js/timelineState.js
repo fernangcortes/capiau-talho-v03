@@ -6524,7 +6524,7 @@ export class CapiauTimelineState {
                     yield existente || garantirPistaTexto(nome);
                 }
             }.bind(this);
-            let realocadas = 0, aparadas = 0;
+            let realocadas = 0, aparadas = 0, puladasTravadas = 0;
 
             const stamp = Date.now();
             itens.forEach((raw, idx) => {
@@ -6545,13 +6545,45 @@ export class CapiauTimelineState {
                     faixa = encaixar(pista.id, sFrame0, sFrame0 + durFrames0, podeApararInicio);
                     if (faixa) { destino = pista; break; }
                 }
-                if (!destino) { destino = preferida; faixa = [sFrame0, sFrame0 + durFrames0]; }
-                if (destino.id !== preferida.id) realocadas++;
-                else if (faixa[0] !== sFrame0 || faixa[1] !== sFrame0 + durFrames0) aparadas++;
+                if (!destino) {
+                    if (!preferida || preferida.locked) {
+                        puladasTravadas++;
+                        return;
+                    }
+                    destino = preferida;
+                    faixa = [sFrame0, sFrame0 + durFrames0];
+                }
                 const sFrame = faixa[0];
                 const durFrames = faixa[1] - faixa[0];
+                let legendaAjustada = dados.legenda;
+                let posYAjustado = dados.posY;
+                if (destino.id !== preferida?.id) {
+                    realocadas++;
+                    // Realocada por choque com legenda existente na preferida: vai para o lado oposto.
+                    if (dados.legenda && typeof dados.legenda === "object" && dados.legenda.tipo !== "som") {
+                        const choquesBase = preferida
+                            ? ocupantes(preferida.id, sFrame, sFrame + durFrames).filter(c => c.legenda)
+                            : [];
+                        if (choquesBase.length > 0) {
+                            const ocupanteNoTopo = choquesBase.some(c =>
+                                c.legenda?.ancora === "topo" || c.legenda?.posicao === "topo"
+                            );
+                            if (ocupanteNoTopo) {
+                                legendaAjustada = { ...dados.legenda, posicao: "centro", ancora: "baixo" };
+                                posYAjustado = 42;
+                            } else {
+                                legendaAjustada = { ...dados.legenda, posicao: "topo", ancora: "topo" };
+                                posYAjustado = -42;
+                            }
+                        }
+                    }
+                } else if (faixa[0] !== sFrame0 || faixa[1] !== sFrame0 + durFrames0) {
+                    aparadas++;
+                }
                 const clip = {
                     ...dados,
+                    ...(legendaAjustada !== undefined ? { legenda: legendaAjustada } : {}),
+                    ...(posYAjustado !== undefined ? { posY: posYAjustado } : {}),
                     id: dados.id || `leg_${stamp}_${idx}`,
                     type: "text",
                     track: destino.id,
@@ -6568,10 +6600,11 @@ export class CapiauTimelineState {
             });
 
             this._setCuts(currentCuts);
-            if ((realocadas || aparadas) && typeof window !== "undefined" && typeof window.showToast === "function") {
+            if ((realocadas || aparadas || puladasTravadas) && typeof window !== "undefined" && typeof window.showToast === "function") {
                 const partes = [];
                 if (realocadas) partes.push(`${realocadas} foram para outra pista de legendas`);
                 if (aparadas) partes.push(`${aparadas} foram encurtadas`);
+                if (puladasTravadas) partes.push(`${puladasTravadas} ficaram de fora (pistas travadas)`);
                 window.showToast(`Para não sobrepor legendas que já estavam na pista: ${partes.join(" e ")}.`, "info");
             }
             if (inseridos.length > 0) {

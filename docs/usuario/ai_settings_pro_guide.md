@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 188 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 189 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -734,6 +734,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `legendas.snap_cortes` | Legendas: colar nos cortes de vídeo | ligado |  | pro | global |  | Ajusta automaticamente entradas e saídas próximas aos cortes das pistas de vídeo. |
 | `legendas.desviar_gcs` | Legendas: subir para o topo durante GCs | ligado |  | pro | global |  | Move a legenda para o topo (8%) quando houver um Lower Third (GC) na mesma janela. |
 | `legendas.dialogo_travessao` | Legendas: diálogo com travessão em sobreposição | ligado |  | pro | global |  | Usa '- fala A / - fala B' quando duas falas curtas se sobrepõem e cabem em 2 linhas. |
+| `legendas.descartar_migalhas_corte` | Legendas: descartar migalhas de corte (1–2 palavras) | ligado |  | pro | global |  | Descarta sobras incompletas de 1–2 palavras coladas em corte de vídeo abaixo da duração mínima (frases terminadas em .?! são preservadas). |
 | `legendas.dinamico_max_palavras` | Legendas dinâmicas: máx. palavras | `4` | 1 a 8 | pro | global |  | Quantidade máxima de palavras por grupo no modo karaokê. |
 | `legendas.dinamico_pausa_s` | Legendas dinâmicas: pausa de fechamento (s) | `0.15` | 0.05 a 1.0 | pro | global |  | Pausa mínima que encerra o grupo no modo karaokê. |
 | `legendas.filtrar_alucinacao` | Legendas: filtrar alucinação no silêncio final | ligado |  | pro | global |  | Remove (reversivelmente na prévia) palavras que começam no silêncio final do arquivo. |

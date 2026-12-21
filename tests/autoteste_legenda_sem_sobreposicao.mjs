@@ -131,4 +131,37 @@ assert.equal(STATE.activeTimelineCuts.some(c => c.id === "nova_meio"), false);
 assert.equal(TIMELINE_STATE.tracks.length, nPistas, "a Legendas 2 criada também some");
 ok("1 Ctrl+Z desfaz o lote e a pista criada");
 
+// 8. #6 (T4): legenda realocada para Legendas 2 vai para o lado oposto da ocupante (topo se a ocupante
+//    está na base; base se a ocupante está no topo).
+cenario();
+r = TIMELINE_STATE.addTextClips([leg("nova_oposta_topo", 3.0, 2.0, { posicao: "centro", ancora: "baixo" })], { trackName: "Legendas" });
+assert.equal(r[0].track, pistaPorNome("Legendas 2").id);
+assert.equal(r[0].legenda.posicao, "topo");
+assert.equal(r[0].legenda.ancora, "topo");
+assert.equal(r[0].posY, -42);
+
+cenario();
+const antObj = STATE.activeTimelineCuts.find(c => c.id === "antiga");
+antObj.legenda = { ...antObj.legenda, posicao: "topo", ancora: "topo" };
+r = TIMELINE_STATE.addTextClips([leg("nova_oposta_base", 3.0, 2.0, { posicao: "topo", ancora: "topo" })], { trackName: "Legendas" });
+assert.equal(r[0].track, pistaPorNome("Legendas 2").id);
+assert.equal(r[0].legenda.posicao, "centro");
+assert.equal(r[0].legenda.ancora, "baixo");
+assert.equal(r[0].posY, 42);
+ok("realocada para Legendas 2 alterna posição para o lado oposto da ocupante");
+
+// 9. #6 (T4): se todas as pistas Legendas 1..9 estiverem travadas, não grava em pista travada.
+cenario();
+TIMELINE_STATE.toggleTrackLock(pistaPorNome("Legendas").id);
+for (let k = 2; k <= 9; k++) {
+    TIMELINE_STATE.addTextTrack(`Legendas ${k}`);
+    TIMELINE_STATE.toggleTrackLock(pistaPorNome(`Legendas ${k}`).id);
+}
+const nAntes = STATE.activeTimelineCuts.length;
+r = TIMELINE_STATE.addTextClips([leg("nao_inserir", 3.0, 2.0)], { trackName: "Legendas" });
+assert.equal(r.length, 0);
+assert.equal(STATE.activeTimelineCuts.length, nAntes, "nenhum clipe inserido em pista travada");
+assert.ok(toasts.some(m => /pistas travadas/.test(m)), "toast avisa que ficaram de fora por pista travada");
+ok("com Legendas 1..9 travadas, nada é inserido em pista travada");
+
 console.log(`\nOK — ${passed} verificações.`);
