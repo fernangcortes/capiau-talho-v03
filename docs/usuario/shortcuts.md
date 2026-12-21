@@ -178,6 +178,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + L` | Travar / Destravar Pista Ativa (Track Lock) | Ativa ou desativa o cadeado físico de proteção total na pista selecionada |
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
+| `Alt + Shift + C` | Gerar Legendas da Sequência (Transcrição) | Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
 | `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
 | `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
@@ -368,6 +369,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Shift + L` ou `Shift + L` | Travar / Destravar Pista Ativa (Track Lock) | Ativa ou desativa o cadeado físico de proteção total na pista selecionada |
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
+| `Alt + Shift + C` | Gerar Legendas da Sequência (Transcrição) | Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
 | `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
 | `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
@@ -558,6 +560,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Alt + Shift + L` ou `Shift + L` | Travar / Destravar Pista Ativa (Track Lock) | Ativa ou desativa o cadeado físico de proteção total na pista selecionada |
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
+| `Alt + Shift + C` | Gerar Legendas da Sequência (Transcrição) | Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
 | `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
 | `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
@@ -748,6 +751,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + L` | Travar / Destravar Pista Ativa (Track Lock) | Ativa ou desativa o cadeado físico de proteção total na pista selecionada |
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
+| `Alt + Shift + C` | Gerar Legendas da Sequência (Transcrição) | Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
 | `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
 | `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |
@@ -938,6 +942,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + L` | Travar / Destravar Pista Ativa (Track Lock) | Ativa ou desativa o cadeado físico de proteção total na pista selecionada |
 | `Ctrl + Alt + Shift + L` | Travar / Destravar Todas as Pistas | Alterna o cadeado físico em todas as pistas de vídeo, áudio e texto da timeline |
 | `Ctrl + Shift + G` | Alternar Margens de Segurança & Guias no Player (Safe Margins) | Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa |
+| `Alt + Shift + C` | Gerar Legendas da Sequência (Transcrição) | Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia |
 | `Ctrl + Alt + G` | Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1) | Alterna ciclicamente entre as máscaras de proporção de aspecto (16:9, 9:16, 1:1, 2.39:1, 4:5, 4:3, Sem Máscara) no Monitor de Programa |
 | `Ctrl + S` | Salvar Sequência Ativa | Persiste a sequência da aba ativa no banco de dados do projeto |
 | `Ctrl + Alt + N` | Nova Aba de Sequência | Cria e ativa uma nova sequência vazia em uma nova aba da timeline |

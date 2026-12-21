@@ -41,6 +41,7 @@ import {
 } from "./keyframeEngine.js";
 import { FONT_MODAL } from "./fontCatalogModal.js";
 import { CURATED_FONTS, ensureFontLoaded } from "./fontManager.js";
+import { aplicarCategoriaTexto } from "./textPresets.js";
 import { pesoTitulo, estiloTitulo } from "./tituloRender.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { amostrar, normalizar } from "./automacaoFaixa.js";
@@ -3822,6 +3823,14 @@ export class CapiauTimelineInteraction {
             TIMELINE_STATE.extractRange();
             if (typeof window.showToast === "function") window.showToast("Extract (Ripple Delete) executado no intervalo IN-OUT", "info");
         }, hasAny);
+
+        addDivider();
+
+        addItem("fa-solid fa-closed-captioning", "Gerar legendas da sequência...", "Alt+Shift+C", () => {
+            if (typeof window !== "undefined" && window.LEGENDAS_UI && typeof window.LEGENDAS_UI.open === "function") {
+                window.LEGENDAS_UI.open();
+            }
+        }, true);
 
         this._uiDoc().body.appendChild(menu);
 
@@ -8939,7 +8948,8 @@ export class CapiauTimelineInteraction {
             const color = clip.color || "#ffffff";
             const bgColor = clip.backgroundColor || "#000000";
             const alignment = clip.alignment || "center";
-            const category = clip.textCategory || "lower_third";
+            // Clipe com bloco de legenda é legenda mesmo sem textCategory gravado.
+            const category = clip.textCategory || (clip.legenda ? "subtitle" : "lower_third");
 
             const fontesProjeto = (STATE.projectData && STATE.projectData.custom_fonts) || [];
             const fontOptions = CURATED_FONTS.map(f => `<option value="${f.id}" ${f.id === fontFamily ? 'selected' : ''}>${f.name} (${f.mood})</option>`).join("")
@@ -11880,6 +11890,25 @@ export class CapiauTimelineInteraction {
             const prop = input.dataset.textProp;
             const eventName = (input.tagName === "TEXTAREA" || input.tagName === "INPUT") ? "input" : "change";
 
+            if (prop === "textCategory") {
+                // Categoria muda funcionamento (bloco de legenda) e visual (preset da categoria).
+                input.addEventListener("change", () => {
+                    const cuts = [...STATE.activeTimelineCuts];
+                    const idx = cuts.findIndex(c => c.id === clipId);
+                    if (idx < 0) return;
+                    TIMELINE_HISTORY.begin();
+                    const novo = aplicarCategoriaTexto(cuts[idx], input.value);
+                    cuts[idx] = novo;
+                    STATE.activeTimelineCuts = cuts;
+                    TIMELINE_HISTORY.commit();
+                    if (novo.fontFamily) ensureFontLoaded(novo.fontFamily, novo.fontStyle);
+                    STATE.emit("timelineCutsUpdated", cuts);
+                    this.renderAdjustmentsPanel(novo);
+                    if (this.renderer) this.renderer.requestRedraw();
+                });
+                return;
+            }
+
             input.addEventListener(eventName, () => {
                 TIMELINE_HISTORY.begin();
                 const cuts = [...STATE.activeTimelineCuts];
@@ -11892,6 +11921,9 @@ export class CapiauTimelineInteraction {
                         if (disp && disp.classList.contains("value-disp")) {
                             disp.textContent = `${val}px`;
                         }
+                    }
+                    if (prop === "text" && targetClip.text !== val && targetClip.legenda) {
+                        targetClip.legenda = { ...targetClip.legenda, editada: true };
                     }
                     targetClip[prop] = val;
 
@@ -13144,6 +13176,16 @@ export class CapiauTimelineInteraction {
             }
             this.refreshClipInspector();
             if (this.renderer) this.renderer.requestRedraw();
+            return;
+        }
+
+        // Gerar Legendas da Sequência (Alt+Shift+C)
+        if (KEYMAP_SERVICE.matches(e, "legendas.gerar")) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof window !== "undefined" && window.LEGENDAS_UI && typeof window.LEGENDAS_UI.open === "function") {
+                window.LEGENDAS_UI.open();
+            }
             return;
         }
 

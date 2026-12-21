@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 165 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 189 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -720,6 +720,30 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `render.supersample_kenburns` | Ken Burns: suavização do zoom (superamostragem) | `2` | 1 a 4 | pro | both |  | Panorâmicas sobre fotos podem tremer quando o zoom é lento. Este fator desenha a foto maior antes de animar a janela de corte, tirando o tremor. 2 é o equilíbrio padrão; 1 desliga (mais rápido, pode tremer); valores maiores custam mais memória. |
 | `render.allow_proxy_fallback` | Permitir master usando proxy quando o original não estiver acessível | desligado |  | simple | both |  | Se o HD dos arquivos originais estiver desconectado na hora de exportar o master, permite usar as versões leves (proxies) em vez de recusar. A saída vem com aviso e marca no nome do arquivo. Deixe desligado para garantir que o master saia sempre dos originais. |
 | `render.audio_cadeia` | Áudio do export: motor de EQ e dinâmica | `auto` | `auto`, `navegador`, `ffmpeg` | pro | global |  | Define como clipes com gate ou compressor são processados na exportação. No modo Automático, usa o mesmo motor de áudio do player no navegador quando validado; 'FFmpeg' força o processamento clássico sem navegador. |
+| `legendas.max_cpl` | Legendas: máx. caracteres por linha | `42` | 24 a 60 | pro | global |  | Limite padrão de caracteres por linha no modo clássico (streaming/cinema: 42). |
+| `legendas.max_linhas` | Legendas: máx. linhas por legenda | `2` | 1 a 3 | pro | global |  | Quantidade máxima de linhas exibidas simultaneamente no modo clássico. |
+| `legendas.max_cps` | Legendas: ritmo máx. PT/ES (car./s) | `17` | 10 a 28 | pro | global |  | Velocidade máxima confortável de leitura para português e espanhol (aviso acima do limite; erro acima de 20). |
+| `legendas.max_cps_en` | Legendas: ritmo máx. inglês (car./s) | `20` | 12 a 30 | pro | global |  | Velocidade máxima de leitura para faixas em inglês. |
+| `legendas.dur_min_s` | Legendas: duração mínima (s) | `0.833` | 0.4 a 2.0 | pro | global |  | Permanência mínima na tela (5/6 s = 20 quadros a 24 fps). |
+| `legendas.dur_max_s` | Legendas: duração máxima (s) | `7.0` | 3.0 a 10.0 | pro | global |  | Permanência máxima de uma única legenda na tela. |
+| `legendas.intervalo_quadros` | Legendas: intervalo mínimo (quadros) | `2` | 1 a 6 | pro | global |  | Folga mínima entre uma legenda e a seguinte na mesma pista. |
+| `legendas.pausa_dura_s` | Legendas: pausa que fecha bloco (s) | `0.8` | 0.2 a 3.0 | pro | global |  | Silêncio entre palavras que força a abertura de um novo bloco de legenda. |
+| `legendas.pre_roll_quadros` | Legendas: antecipação na entrada (quadros) | `1` | 0 a 4 | pro | global |  | Quantos quadros antes da voz a legenda entra (padrão profissional: 1 quadro). |
+| `legendas.pos_roll_s` | Legendas: folga após fim da fala (s) | `0.35` | 0.0 a 1.0 | pro | global |  | Tempo extra que a legenda permanece após o término da última palavra. |
+| `legendas.emenda_buraco_s` | Legendas: emendar buracos curtos (s) | `0.5` | 0.0 a 1.5 | pro | global |  | Fecha lacunas menores que este valor para evitar piscadas entre legendas consecutivas. |
+| `legendas.snap_cortes` | Legendas: colar nos cortes de vídeo | ligado |  | pro | global |  | Ajusta automaticamente entradas e saídas próximas aos cortes das pistas de vídeo. |
+| `legendas.desviar_gcs` | Legendas: subir para o topo durante GCs | ligado |  | pro | global |  | Move a legenda para o topo (8%) quando houver um Lower Third (GC) na mesma janela. |
+| `legendas.dialogo_travessao` | Legendas: diálogo com travessão em sobreposição | ligado |  | pro | global |  | Usa '- fala A / - fala B' quando duas falas curtas se sobrepõem e cabem em 2 linhas. |
+| `legendas.descartar_migalhas_corte` | Legendas: descartar migalhas de corte (1–2 palavras) | ligado |  | pro | global |  | Descarta sobras incompletas de 1–2 palavras coladas em corte de vídeo abaixo da duração mínima (frases terminadas em .?! são preservadas). |
+| `legendas.dinamico_max_palavras` | Legendas dinâmicas: máx. palavras | `4` | 1 a 8 | pro | global |  | Quantidade máxima de palavras por grupo no modo karaokê. |
+| `legendas.dinamico_pausa_s` | Legendas dinâmicas: pausa de fechamento (s) | `0.15` | 0.05 a 1.0 | pro | global |  | Pausa mínima que encerra o grupo no modo karaokê. |
+| `legendas.filtrar_alucinacao` | Legendas: filtrar alucinação no silêncio final | ligado |  | pro | global |  | Remove (reversivelmente na prévia) palavras que começam no silêncio final do arquivo. |
+| `legendas.auditar_voz` | Legendas: auditar sincronia na onda de voz | ligado |  | pro | global |  | Detecta inícios adiantados (+12 dB) e fins esticados (>1,2 s) marcando como CONFIRMAR. |
+| `legendas.silencio_db` | Legendas: limiar de silêncio (dB) | `-35.0` | -60.0 a -15.0 | pro | global |  | Limiar usado pelo silencedetect do FFmpeg para detectar silêncio final. |
+| `legendas.silencio_min_s` | Legendas: duração mín. do silêncio final (s) | `0.6` | 0.2 a 3.0 | pro | global |  | Duração mínima do silêncio final para acionar o filtro de alucinação. |
+| `legendas.preset_classico` | Legendas: preset clássico padrão | `subtitle_documentario` |  | pro | global |  | ID do preset visual aplicado às legendas geradas no modo clássico. |
+| `legendas.preset_dinamico` | Legendas: preset dinâmico padrão | `subtitle_dinamica_palavra` |  | pro | global |  | ID do preset visual aplicado às legendas geradas no modo karaokê. |
+| `legendas.srt_ao_lado` | Legendas: salvar SRT ao lado do OTIO/XML | ligado |  | pro | global |  | Quando ativo, gera <nome>_legendas.srt junto da exportação OTIO/XML se houver legendas. |
 
 #### Áudio (`audio`)
 

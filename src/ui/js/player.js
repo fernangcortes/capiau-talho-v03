@@ -5569,7 +5569,12 @@ export class ProgramPlayer {
      * Sincroniza e modula um único elemento de áudio (fonte, posição, taxa de reprodução, efeitos e volume).
      */
     _syncSingleAudioElement(el, cut, currentFrame, forcedGain = 1.0, track, fps) {
-        if (!el || !cut) return;
+        if (!el) return;
+        if (!cut) {
+            // Sem clipe não há som: nunca deixar o elemento seguir tocando a fonte antiga.
+            if (!el.paused) el.pause();
+            return;
+        }
 
         const cutVidId = cut.parent_video_id || cut.video_id;
         let videoData = STATE.allVideos.find(v => String(v.id) === String(cutVidId));
@@ -5818,6 +5823,16 @@ export class ProgramPlayer {
                 currentFrame >= (c.timelineStartFrame ?? 0) &&
                 currentFrame < ((c.timelineStartFrame ?? 0) + ((c.outFrame ?? 0) - (c.inFrame ?? 0)))
             );
+
+            // Vão na pista (nenhum clipe sob a agulha): o som do clipe que acabou não pode
+            // seguir tocando o resto do arquivo-fonte. Paridade com o export, que corta o
+            // áudio no `out` do clipe. A reserva pré-carregada do próximo clipe fica intacta.
+            if (!cut) {
+                if (!el.paused) el.pause();
+                el.dataset.activeClipId = "";
+                if (typeof this._cancelarTrocaAudio === "function") this._cancelarTrocaAudio(track.id);
+                return;
+            }
 
             // Se houver reserva pré-carregada e posicionada para este corte, promove de imediato
             const clipChanged = cut ? (el.dataset.activeClipId !== String(cut.id)) : Boolean(el.dataset.activeClipId);

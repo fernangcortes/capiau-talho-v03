@@ -545,6 +545,14 @@ export class CapIAuAPI {
         return this.request(`/api/video/${videoId}/transcript`);
     }
 
+    static fetchLegendasFonte(payload) {
+        return this.request("/api/legendas/fonte", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
     static fetchVideoVision(videoId, projectId = 1) {
         return this.request(`/api/video/${videoId}/vision?project_id=${projectId}`);
     }

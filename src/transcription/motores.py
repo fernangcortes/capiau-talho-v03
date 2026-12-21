@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.media.ffmpeg import FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
+
 MOTOR_ASSEMBLYAI = "assemblyai_universal_35"
 MOTOR_DEEPGRAM = "deepgram_nova_3"
 MOTOR_WHISPER = "whisper"
@@ -324,7 +326,11 @@ def audio_16k(audio: Path):
     """
     import subprocess
     import numpy as np
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(audio), "-f", "f32le", "-ac", "1", "-ar", "16000", "pipe:1"]
+    cmd = [
+        "ffmpeg", "-nostdin", "-v", "error", "-i", str(audio),
+        "-vn", "-af", FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
+        "-f", "f32le", "-ac", "1", "-ar", "16000", "pipe:1",
+    ]
     kw = {}
     if os.name == "nt":
         kw["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -387,6 +393,7 @@ def _converter_wav_16k(audio: Path, wav_destino: Path, contexto: str) -> float:
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     conv = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(audio),
+         "-vn", "-af", FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
          "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_destino)],
         capture_output=True, **kw
     )

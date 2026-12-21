@@ -570,6 +570,12 @@ export const COMMANDS_CATALOG = [
         description: "Exibe ou oculta o overlay vetorial de Action Safe (90%), Title Safe (80%), Cruz Central e Máscaras de Proporção no Monitor de Programa"
     },
     {
+        id: "legendas.gerar",
+        category: "canvas_history",
+        label: "Gerar Legendas da Sequência (Transcrição)",
+        description: "Abre o assistente de legendas profissionais (clássico 42×2 / karaokê) com auditoria de sincronia"
+    },
+    {
         id: "timeline.cycle_aspect_mask",
         category: "canvas_history",
         label: "Alternar Máscara de Proporção no Player (16:9 / 9:16 / 1:1 / 2.39:1)",
@@ -970,6 +976,7 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
+        "legendas.gerar": ["Alt+Shift+KeyC"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
         "edit.copy_clips": ["Ctrl+KeyC"],
         "edit.cut_clips": ["Ctrl+KeyX"],
@@ -1128,6 +1135,7 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
+        "legendas.gerar": ["Alt+Shift+KeyC"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
         "edit.copy_clips": ["Ctrl+KeyC"],
         "edit.cut_clips": ["Ctrl+KeyX"],
@@ -1235,6 +1243,7 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Ctrl+Shift+KeyL", "Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
+        "legendas.gerar": ["Alt+Shift+KeyC"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
         "edit.copy_clips": ["Ctrl+KeyC"],
         "edit.cut_clips": ["Ctrl+KeyX"],
@@ -1342,6 +1351,7 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Alt+Shift+KeyL", "Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
+        "legendas.gerar": ["Alt+Shift+KeyC"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
         "edit.copy_clips": ["Ctrl+KeyC"],
         "edit.cut_clips": ["Ctrl+KeyX"],
@@ -1449,6 +1459,7 @@ export const KEYMAP_PRESETS = {
         "timeline.toggle_track_lock": ["Shift+KeyL"],
         "timeline.toggle_all_tracks_lock": ["Ctrl+Alt+Shift+KeyL"],
         "timeline.toggle_safe_margins": ["Ctrl+Shift+KeyG"],
+        "legendas.gerar": ["Alt+Shift+KeyC"],
         "timeline.cycle_aspect_mask": ["Ctrl+Alt+KeyG"],
         "edit.copy_clips": ["Ctrl+KeyC"],
         "edit.cut_clips": ["Ctrl+KeyX"],

@@ -100,10 +100,15 @@ window.RENDER_TITULOS = {
         const el = montarElementoTitulo(document, clip, relTimeS, 1);
         el.style.backgroundColor = "#ffffff";
         el.style.color = "transparent";
+        el.style.webkitTextStroke = "0px transparent";
         el.style.textShadow = "none";
         el.style.boxShadow = "none";
         el.style.backdropFilter = "none";
         el.style.webkitBackdropFilter = "none";
+        el.querySelectorAll(".leg-pal").forEach(sp => {
+            sp.style.color = "transparent";
+            sp.style.webkitTextStroke = "0px transparent";
+        });
         palco.appendChild(el);
         return true;
     }

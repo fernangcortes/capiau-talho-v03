@@ -88,4 +88,66 @@ const gc = {
     ok("fontWeight/fontStyle do clipe aplicados; subtexto 400; valores inválidos caem no padrão");
 }
 
+// 5. Legenda clássica: âncora de base, posições topo/dir/esq, contorno e chave sem `palavra`
+{
+    const leg = {
+        id: "leg1", type: "text", text: "Olá mundo", fontFamily: "Inter", fontSize: 44,
+        posX: 0, posY: 42, strokeWidth: 3, strokeColor: "#000000",
+        legenda: { v: 1, modo: "classica", ancora: "baixo", posicao: "centro" }
+    };
+    const stLeg = estadoTitulo(leg, 0.5);
+    assert.equal(Object.keys(stLeg).length, 7, "legenda clássica preserva exatamente as 7 chaves");
+    assert.equal("palavra" in stLeg, false);
+    const elBase = montarElementoTitulo(docFalso, leg, 0.5, 1);
+    assert.ok(elBase.style.transform.includes("translate(-50%, -100%)"));
+    assert.equal(elBase.style.webkitTextStroke, "3px #000000");
+
+    const elTopo = montarElementoTitulo(docFalso, { ...leg, posY: -42, legenda: { ...leg.legenda, ancora: "topo", posicao: "topo" } }, 0.5, 1);
+    assert.equal(elTopo.style.top, "calc(50% + -42%)");
+    assert.ok(elTopo.style.transform.includes("translate(-50%, 0%)"));
+    const elTopoMovida = montarElementoTitulo(docFalso, { ...leg, posY: -15, legenda: { ...leg.legenda, ancora: "topo", posicao: "topo" } }, 0.5, 1);
+    assert.equal(elTopoMovida.style.top, "calc(50% + -15%)");
+
+    const elDir = montarElementoTitulo(docFalso, { ...leg, legenda: { ...leg.legenda, posicao: "dir" } }, 0.5, 1);
+    assert.equal(elDir.style.left, "calc(42% + 0%)");
+
+    const elEsq = montarElementoTitulo(docFalso, { ...leg, legenda: { ...leg.legenda, posicao: "esq" } }, 0.5, 1);
+    assert.equal(elEsq.style.left, "calc(58% + 0%)");
+    ok("âncora de base/topo, posições Libras/GC e contorno aplicados corretamente");
+}
+
+// 6. Karaokê (E6): 4 estados distintos em grupo de 4 palavras; 15+ presets sem legenda intactos
+{
+    const kara = {
+        id: "k1", type: "text", text: "Um dois três quatro", fontFamily: "Montserrat", fontSize: 72,
+        in: 0, out: 2.0, posX: 0, posY: 42,
+        legenda: {
+            v: 1, modo: "dinamica", ancora: "baixo", posicao: "centro",
+            palavras: [
+                { t: "Um", i: 0.0, f: 0.3 },
+                { t: "dois", i: 0.3, f: 0.6 },
+                { t: "três", i: 0.6, f: 0.9 },
+                { t: "quatro", i: 0.9, f: 1.4 },
+            ],
+            cores: { ativa: "#facc15", apagada: "#ffffffb3" },
+        },
+    };
+    const chaves = [0.05, 0.35, 0.65, 1.0].map(t => JSON.stringify(estadoTitulo(kara, t)));
+    assert.equal(new Set(chaves).size, 4, "4 estados distintos no grupo de 4 palavras");
+    const elT1 = montarElementoTitulo(docFalso, kara, 0.35, 1);
+    const spans = elT1.children[0].children.filter(c => c.className === "leg-pal");
+    assert.equal(spans.length, 4);
+    assert.equal(spans[0].style.color, "#facc15");
+    assert.equal(spans[1].style.color, "#facc15");
+    assert.equal(spans[2].style.color, "#ffffffb3");
+    assert.equal(spans[3].style.color, "#ffffffb3");
+
+    const { TEXT_PRESETS } = await import("../src/ui/js/textPresets.js");
+    for (const p of TEXT_PRESETS) {
+        const st = estadoTitulo({ ...p, id: p.id, type: "text" }, 0.5);
+        assert.deepEqual(Object.keys(st), ["x", "y", "scale", "rotation", "opacity", "fontSize", "tracking"]);
+    }
+    ok("karaokê gera 4 estados cumulativos e todos os presets sem `legenda` mantêm as 7 chaves originais");
+}
+
 console.log(`\n=== ${n}/${n} TESTES APROVADOS ===`);

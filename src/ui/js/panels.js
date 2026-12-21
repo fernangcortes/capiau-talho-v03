@@ -2521,11 +2521,17 @@ export class PanelsManager {
     // achata multipista em trilha única, então J/L-cuts montados em V1/V2 se perdem.
     static get EXPORT_FORMAT_HINTS() {
         return {
-            otio: "O Kdenlive 25.04 ou mais recente abre este arquivo diretamente, sem conversão.",
-            xml:  "XML no padrão Final Cut Pro 7, importado por Premiere, Resolve e Final Cut.",
+            otio: "O Kdenlive 25.04 ou mais recente abre este arquivo diretamente, sem conversão (grava SRT ao lado se houver legendas).",
+            xml:  "XML no padrão Final Cut Pro 7, importado por Premiere, Resolve e Final Cut (grava SRT ao lado se houver legendas).",
             edl:  "⚠️ O EDL é achatado em pista única: timelines com V1/V2 ou A1/A2 perdem a separação de trilhas.",
-            srt:  "Legendas SubRip (.srt) universais com timecodes precisos para players e YouTube.",
-            vtt:  "Legendas WebVTT (.vtt) prontas para HTML5 e plataformas de streaming."
+            srt:  "Legendas SubRip (.srt) geradas pelo servidor, com opção CC/LSE ([Nome] e sons).",
+            vtt:  "Legendas WebVTT (.vtt) com escapes seguros e suporte opcional a tempo por palavra.",
+            ass:  "Legendas ASS (.ass) estilizadas, sem fade automático, com tags \\k para modo karaokê.",
+            srv3: "Legendas YouTube SRV3 (.srv3 / timedtext format 3) com desvio automático de GCs e Libras.",
+            dcp_srt: "SRT retemporizado quadro a quadro para cinema/DCP (ex.: 23,976 → 24 fps).",
+            smpte_xml: "XML SMPTE ST 428-7 pronto para importar no DCP-o-matic (padrão atual de cinema).",
+            interop_xml: "XML CineCanvas (Interop, ticks de 4 ms) para servidores antigos de cinema.",
+            revisao_md: "Checklist REVISAO.md apenas com legendas pendentes (ESCUTAR, CONFIRMAR e avisos)."
         };
     }
 
@@ -2618,14 +2624,46 @@ export class PanelsManager {
         if (this.exportFormatHint) {
             this.exportFormatHint.textContent = PanelsManager.EXPORT_FORMAT_HINTS[formato] || "";
         }
+        const subOpts = document.getElementById("export-subtitle-options");
+        if (subOpts) {
+            const subFmts = ["srt", "vtt", "ass", "srv3", "dcp_srt", "smpte_xml", "interop_xml", "revisao_md"];
+            subOpts.style.display = subFmts.includes(formato) ? "flex" : "none";
+        }
 
         const tl = this.getSelectedExportTimeline();
         const clipes = tl ? Number(tl.clip_count || 0) : 0;
+        const activeDbId = (TIMELINE_STATE && TIMELINE_STATE.dbId !== undefined && TIMELINE_STATE.dbId !== null)
+            ? Number(TIMELINE_STATE.dbId)
+            : null;
+        const ehTimelineAtiva = Boolean(tl && activeDbId !== null && Number(tl.id) === activeDbId);
+        const cutsTela = Array.isArray(STATE.activeTimelineCuts) ? STATE.activeTimelineCuts : [];
+        const suja = Boolean(TIMELINE_STATE && TIMELINE_STATE.isDirty);
+        const diferencaClipes = ehTimelineAtiva && cutsTela.length !== clipes;
+        const temContagemLegDb = tl && tl.subtitle_count !== undefined && tl.subtitle_count !== null && Number.isFinite(Number(tl.subtitle_count));
+        const legendasTela = cutsTela.filter(c => c && c.type === "text" && c.legenda).length;
+        const diferencaLegendas = ehTimelineAtiva && temContagemLegDb && legendasTela !== Number(tl.subtitle_count);
 
         if (this.exportWarning) {
             if (tl && clipes === 0) {
+                if (ehTimelineAtiva && (suja || cutsTela.length > 0)) {
+                    this.exportWarning.textContent =
+                        `A timeline "${tl.name}" ainda não tem clipes salvos no banco (${cutsTela.length} clipe${cutsTela.length === 1 ? "" : "s"} na tela sem salvar). Salve a timeline antes de exportar para incluir as alterações.`;
+                } else {
+                    this.exportWarning.textContent =
+                        `A timeline "${tl.name}" não tem nenhum clipe salvo. O arquivo exportado abrirá vazio no editor.`;
+                }
+                this.exportWarning.style.display = "block";
+            } else if (ehTimelineAtiva && (suja || diferencaClipes || diferencaLegendas)) {
+                const detalhes = [];
+                if (diferencaClipes) {
+                    detalhes.push(`${cutsTela.length} clipe${cutsTela.length === 1 ? "" : "s"} na tela vs. ${clipes} salvo${clipes === 1 ? "" : "s"} no banco`);
+                }
+                if (diferencaLegendas) {
+                    detalhes.push(`${legendasTela} legenda${legendasTela === 1 ? "" : "s"} na tela vs. ${Number(tl.subtitle_count)} no banco`);
+                }
+                const sufixo = detalhes.length ? ` (${detalhes.join("; ")})` : "";
                 this.exportWarning.textContent =
-                    `A timeline "${tl.name}" não tem nenhum clipe salvo. O arquivo exportado abrirá vazio no editor.`;
+                    `A timeline "${tl.name}" tem alterações não salvas na tela${sufixo}. A exportação lê a última versão salva no banco — salve a timeline antes de exportar.`;
                 this.exportWarning.style.display = "block";
             } else {
                 this.exportWarning.style.display = "none";
@@ -2647,67 +2685,27 @@ export class PanelsManager {
         const tl = this.getSelectedExportTimeline();
         if (!tl) return;
 
-        const FORMATOS = ["otio", "xml", "edl", "srt", "vtt"];
+        const FORMATOS = ["otio", "xml", "edl", "srt", "vtt", "ass", "srv3", "dcp_srt", "smpte_xml", "interop_xml", "revisao_md"];
+        const FORMATOS_LEGENDA = ["srt", "vtt", "ass", "srv3", "dcp_srt", "smpte_xml", "interop_xml", "revisao_md"];
         const formato = this.exportFormatChoice ? this.exportFormatChoice.value : "otio";
         if (!FORMATOS.includes(formato)) {
             alert("Formato de exportação inválido.");
             return;
         }
 
-        if (formato === "srt" || formato === "vtt") {
-            const cuts = (tl.cuts && Array.isArray(tl.cuts)) ? tl.cuts : (STATE.activeTimelineCuts || []);
-            const textClips = cuts.filter(c => c.type === "text").sort((a, b) => (a.timeline_start || 0) - (b.timeline_start || 0));
-            if (textClips.length === 0) {
-                alert("Não há clipes de texto ou títulos nesta timeline para exportar legendas.");
-                return;
-            }
-
-            let content = "";
-            const formatTime = (sec, isVtt = false) => {
-                const totalMs = Math.round(sec * 1000);
-                const ms = totalMs % 1000;
-                const s = Math.floor(sec) % 60;
-                const m = Math.floor(sec / 60) % 60;
-                const h = Math.floor(sec / 3600);
-                const delim = isVtt ? "." : ",";
-                return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}${delim}${String(ms).padStart(3,'0')}`;
-            };
-
-            if (formato === "srt") {
-                content = textClips.map((c, i) => {
-                    const startS = c.timeline_start || 0;
-                    const durS = (c.out || 0) - (c.in || 0);
-                    const endS = startS + durS;
-                    const text = (c.text || "").trim() + (c.subtext ? "\n" + c.subtext.trim() : "");
-                    return `${i+1}\n${formatTime(startS)} --> ${formatTime(endS)}\n${text}\n`;
-                }).join("\n");
-            } else {
-                content = "WEBVTT\n\n" + textClips.map((c, i) => {
-                    const startS = c.timeline_start || 0;
-                    const durS = (c.out || 0) - (c.in || 0);
-                    const endS = startS + durS;
-                    const text = (c.text || "").trim() + (c.subtext ? "\n" + c.subtext.trim() : "");
-                    return `${i+1}\n${formatTime(startS, true)} --> ${formatTime(endS, true)}\n${text}\n`;
-                }).join("\n");
-            }
-
-            const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `${tl.name || 'timeline'}_legendas.${formato}`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            this.closeExportModal();
-            return;
-        }
-
         try {
-            const chkProxies = document.getElementById("chk-export-timeline-proxies");
-            const useProxies = !!(chkProxies && chkProxies.checked);
-            const query = useProxies ? "?use_proxies=true" : "";
+            const params = new URLSearchParams();
+            if (FORMATOS_LEGENDA.includes(formato)) {
+                const chkSomente = document.getElementById("chk-export-somente-legendas");
+                const chkCc = document.getElementById("chk-export-legendas-cc");
+                if (chkSomente) params.set("somente_legendas", chkSomente.checked ? "true" : "false");
+                if (chkCc && chkCc.checked) params.set("cc", "true");
+            } else {
+                const chkProxies = document.getElementById("chk-export-timeline-proxies");
+                if (chkProxies && chkProxies.checked) params.set("use_proxies", "true");
+            }
+            const qs = params.toString();
+            const query = qs ? `?${qs}` : "";
             window.open(`/api/timeline/${tl.id}/export/${formato}${query}`, "_blank");
             this.closeExportModal();
         } catch (e) {

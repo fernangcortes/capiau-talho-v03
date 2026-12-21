@@ -1,0 +1,848 @@
+{
+  "551": [
+    {
+      "word": "Meu",
+      "start_time": 26.54,
+      "end_time": 26.604,
+      "speaker_id": "Falante A",
+      "confidence": 0.9577729
+    },
+    {
+      "word": "nome",
+      "start_time": 26.926,
+      "end_time": 27.072,
+      "speaker_id": "Falante A",
+      "confidence": 0.9999745
+    },
+    {
+      "word": "é",
+      "start_time": 27.072,
+      "end_time": 27.249,
+      "speaker_id": "Falante A",
+      "confidence": 0.9998921
+    },
+    {
+      "word": "Thiago",
+      "start_time": 27.249,
+      "end_time": 27.587,
+      "speaker_id": "Falante A",
+      "confidence": 0.966353
+    },
+    {
+      "word": "Moisés,",
+      "start_time": 27.684,
+      "end_time": 28.426,
+      "speaker_id": "Falante A",
+      "confidence": 0.98886997
+    },
+    {
+      "word": "eu",
+      "start_time": 28.748,
+      "end_time": 28.845,
+      "speaker_id": "Falante A",
+      "confidence": 0.99667895
+    },
+    {
+      "word": "sou",
+      "start_time": 28.845,
+      "end_time": 29.345,
+      "speaker_id": "Falante A",
+      "confidence": 0.99997544
+    },
+    {
+      "word": "diretor",
+      "start_time": 29.571,
+      "end_time": 30.119,
+      "speaker_id": "Falante A",
+      "confidence": 0.9804893
+    },
+    {
+      "word": "e",
+      "start_time": 30.119,
+      "end_time": 30.183,
+      "speaker_id": "Falante A",
+      "confidence": 0.99986506
+    },
+    {
+      "word": "roteirista",
+      "start_time": 30.183,
+      "end_time": 30.909,
+      "speaker_id": "Falante A",
+      "confidence": 0.99999547
+    },
+    {
+      "word": "do",
+      "start_time": 31.473,
+      "end_time": 31.634,
+      "speaker_id": "Falante A",
+      "confidence": 0.9954425
+    },
+    {
+      "word": "Monstro",
+      "start_time": 31.634,
+      "end_time": 32.198,
+      "speaker_id": "Falante A",
+      "confidence": 0.9957511
+    },
+    {
+      "word": "que",
+      "start_time": 32.198,
+      "end_time": 32.36,
+      "speaker_id": "Falante A",
+      "confidence": 0.7563887
+    },
+    {
+      "word": "Reside",
+      "start_time": 32.36,
+      "end_time": 32.843,
+      "speaker_id": "Falante A",
+      "confidence": 0.9847622
+    },
+    {
+      "word": "Dentro",
+      "start_time": 32.843,
+      "end_time": 33.456,
+      "speaker_id": "Falante A",
+      "confidence": 0.9996546
+    },
+    {
+      "word": "da",
+      "start_time": 33.488,
+      "end_time": 33.73,
+      "speaker_id": "Falante A",
+      "confidence": 0.9975083
+    },
+    {
+      "word": "Casa",
+      "start_time": 33.73,
+      "end_time": 34.036,
+      "speaker_id": "Falante A",
+      "confidence": 0.99976736
+    },
+    {
+      "word": "Acima",
+      "start_time": 34.036,
+      "end_time": 34.262,
+      "speaker_id": "Falante A",
+      "confidence": 0.9677733
+    },
+    {
+      "word": "da",
+      "start_time": 34.294,
+      "end_time": 34.456,
+      "speaker_id": "Falante A",
+      "confidence": 0.9998853
+    },
+    {
+      "word": "Colina,",
+      "start_time": 34.456,
+      "end_time": 34.667,
+      "speaker_id": "Falante A",
+      "confidence": 0.99664545
+    },
+    {
+      "word": "um",
+      "start_time": 35.283,
+      "end_time": 35.429,
+      "speaker_id": "Falante A",
+      "confidence": 0.9853161
+    },
+    {
+      "word": "filme",
+      "start_time": 35.429,
+      "end_time": 35.704,
+      "speaker_id": "Falante A",
+      "confidence": 0.9999913
+    },
+    {
+      "word": "que",
+      "start_time": 35.834,
+      "end_time": 35.964,
+      "speaker_id": "Falante A",
+      "confidence": 0.9961398
+    },
+    {
+      "word": "teve",
+      "start_time": 36.807,
+      "end_time": 37.099,
+      "speaker_id": "Falante A",
+      "confidence": 0.94698656
+    },
+    {
+      "word": "recursos",
+      "start_time": 37.213,
+      "end_time": 37.959,
+      "speaker_id": "Falante A",
+      "confidence": 0.999782
+    },
+    {
+      "word": "pela",
+      "start_time": 38.51,
+      "end_time": 38.916,
+      "speaker_id": "Falante A",
+      "confidence": 0.8905369
+    },
+    {
+      "word": "PENAB,",
+      "start_time": 39.159,
+      "end_time": 40.586,
+      "speaker_id": "Falante A",
+      "confidence": 0.7445599
+    },
+    {
+      "word": "né,",
+      "start_time": 40.635,
+      "end_time": 40.862,
+      "speaker_id": "Falante A",
+      "confidence": 0.6865529
+    },
+    {
+      "word": "pela",
+      "start_time": 40.943,
+      "end_time": 41.186,
+      "speaker_id": "Falante A",
+      "confidence": 0.81978434
+    },
+    {
+      "word": "Aldir",
+      "start_time": 41.9,
+      "end_time": 42.157,
+      "speaker_id": "Falante A",
+      "confidence": 0.7874747
+    },
+    {
+      "word": "Blanc",
+      "start_time": 42.157,
+      "end_time": 42.655,
+      "speaker_id": "Falante A",
+      "confidence": 0.9929316
+    },
+    {
+      "word": "Recursos",
+      "start_time": 42.96,
+      "end_time": 43.202,
+      "speaker_id": "Falante A",
+      "confidence": 0.75122637
+    },
+    {
+      "word": "Públicos",
+      "start_time": 43.202,
+      "end_time": 43.603,
+      "speaker_id": "Falante A",
+      "confidence": 0.9998872
+    },
+    {
+      "word": "DF.",
+      "start_time": 43.603,
+      "end_time": 44.053,
+      "speaker_id": "Falante A",
+      "confidence": 0.9837708
+    },
+    {
+      "word": "E",
+      "start_time": 46.674,
+      "end_time": 46.738,
+      "speaker_id": "Falante A",
+      "confidence": 0.9927913
+    },
+    {
+      "word": "quais",
+      "start_time": 47.091,
+      "end_time": 48.12,
+      "speaker_id": "Falante A",
+      "confidence": 0.9951223
+    },
+    {
+      "word": "são",
+      "start_time": 49.31,
+      "end_time": 49.486,
+      "speaker_id": "Falante A",
+      "confidence": 0.9998085
+    },
+    {
+      "word": "as",
+      "start_time": 49.486,
+      "end_time": 49.631,
+      "speaker_id": "Falante A",
+      "confidence": 0.99968505
+    },
+    {
+      "word": "perguntas?",
+      "start_time": 49.631,
+      "end_time": 50.162,
+      "speaker_id": "Falante A",
+      "confidence": 0.99967015
+    },
+    {
+      "word": "Começa",
+      "start_time": 52.15,
+      "end_time": 52.75,
+      "speaker_id": "Falante A",
+      "confidence": 0.92970496
+    }
+  ],
+  "17": [
+    {
+      "word": "Não",
+      "start_time": 21.383,
+      "end_time": 21.415,
+      "speaker_id": "Falante A",
+      "confidence": 0.82926714
+    },
+    {
+      "word": "vai",
+      "start_time": 21.464,
+      "end_time": 21.625,
+      "speaker_id": "Falante A",
+      "confidence": 0.99579144
+    },
+    {
+      "word": "ter",
+      "start_time": 21.625,
+      "end_time": 21.755,
+      "speaker_id": "Falante A",
+      "confidence": 0.9943141
+    },
+    {
+      "word": "lapela.",
+      "start_time": 21.755,
+      "end_time": 22.482,
+      "speaker_id": "Falante A",
+      "confidence": 0.53970516
+    },
+    {
+      "word": "Aí,",
+      "start_time": 26.48,
+      "end_time": 27.13,
+      "speaker_id": "Falante A",
+      "confidence": 0.2067193
+    },
+    {
+      "word": "meninas,",
+      "start_time": 27.13,
+      "end_time": 28.03,
+      "speaker_id": "Falante A",
+      "confidence": 0.71354157
+    },
+    {
+      "word": "pode",
+      "start_time": 28.03,
+      "end_time": 28.39,
+      "speaker_id": "Falante A",
+      "confidence": 0.5346599
+    },
+    {
+      "word": "fazer",
+      "start_time": 28.39,
+      "end_time": 28.79,
+      "speaker_id": "Falante A",
+      "confidence": 0.9499158
+    },
+    {
+      "word": "silêncio",
+      "start_time": 28.79,
+      "end_time": 29.09,
+      "speaker_id": "Falante A",
+      "confidence": 0.97825396
+    },
+    {
+      "word": "agora,",
+      "start_time": 29.09,
+      "end_time": 29.45,
+      "speaker_id": "Falante A",
+      "confidence": 0.7922896
+    },
+    {
+      "word": "por",
+      "start_time": 29.45,
+      "end_time": 29.67,
+      "speaker_id": "Falante A",
+      "confidence": 0.9995115
+    },
+    {
+      "word": "favor?",
+      "start_time": 29.67,
+      "end_time": 31.189,
+      "speaker_id": "Falante A",
+      "confidence": 0.7464842
+    },
+    {
+      "word": "Ação!",
+      "start_time": 33.2,
+      "end_time": 35.45,
+      "speaker_id": "Falante A",
+      "confidence": 0.6922601
+    },
+    {
+      "word": "Silêncio",
+      "start_time": 35.45,
+      "end_time": 35.55,
+      "speaker_id": "Falante A",
+      "confidence": 0.8717999
+    },
+    {
+      "word": "no",
+      "start_time": 35.55,
+      "end_time": 35.749,
+      "speaker_id": "Falante A",
+      "confidence": 0.59933704
+    },
+    {
+      "word": "set!",
+      "start_time": 35.749,
+      "end_time": 37.57,
+      "speaker_id": "Falante A",
+      "confidence": 0.5585198
+    },
+    {
+      "word": "Olá,",
+      "start_time": 37.57,
+      "end_time": 38.47,
+      "speaker_id": "Falante B",
+      "confidence": 0.6874239
+    },
+    {
+      "word": "meu",
+      "start_time": 38.47,
+      "end_time": 38.69,
+      "speaker_id": "Falante B",
+      "confidence": 0.992301
+    },
+    {
+      "word": "nome",
+      "start_time": 38.69,
+      "end_time": 38.87,
+      "speaker_id": "Falante B",
+      "confidence": 0.9999782
+    },
+    {
+      "word": "é",
+      "start_time": 38.87,
+      "end_time": 39.77,
+      "speaker_id": "Falante B",
+      "confidence": 0.9996456
+    },
+    {
+      "word": "Bee,",
+      "start_time": 39.77,
+      "end_time": 39.829,
+      "speaker_id": "Falante B",
+      "confidence": 0.18765143
+    },
+    {
+      "word": "ou",
+      "start_time": 39.829,
+      "end_time": 40.409,
+      "speaker_id": "Falante B",
+      "confidence": 0.995018
+    },
+    {
+      "word": "Julia",
+      "start_time": 40.409,
+      "end_time": 40.63,
+      "speaker_id": "Falante B",
+      "confidence": 0.743279
+    },
+    {
+      "word": "Stavros.",
+      "start_time": 40.63,
+      "end_time": 41.85,
+      "speaker_id": "Falante B",
+      "confidence": 0.39071092
+    },
+    {
+      "word": "Eu",
+      "start_time": 41.85,
+      "end_time": 41.85,
+      "speaker_id": "Falante B",
+      "confidence": 0.98975825
+    },
+    {
+      "word": "sou",
+      "start_time": 41.85,
+      "end_time": 42.07,
+      "speaker_id": "Falante B",
+      "confidence": 0.9998543
+    },
+    {
+      "word": "a",
+      "start_time": 42.07,
+      "end_time": 42.53,
+      "speaker_id": "Falante B",
+      "confidence": 0.9943975
+    },
+    {
+      "word": "figurinista",
+      "start_time": 42.53,
+      "end_time": 43.03,
+      "speaker_id": "Falante B",
+      "confidence": 0.9992796
+    },
+    {
+      "word": "do",
+      "start_time": 43.03,
+      "end_time": 43.37,
+      "speaker_id": "Falante B",
+      "confidence": 0.9977896
+    },
+    {
+      "word": "filme",
+      "start_time": 43.37,
+      "end_time": 44.03,
+      "speaker_id": "Falante B",
+      "confidence": 0.99993134
+    },
+    {
+      "word": "Um",
+      "start_time": 44.03,
+      "end_time": 44.47,
+      "speaker_id": "Falante B",
+      "confidence": 0.53606254
+    },
+    {
+      "word": "Monstro.",
+      "start_time": 44.47,
+      "end_time": 45.62,
+      "speaker_id": "Falante B",
+      "confidence": 0.8268142
+    },
+    {
+      "word": "Que",
+      "start_time": 48.93,
+      "end_time": 49.01,
+      "speaker_id": "Falante B",
+      "confidence": 0.33521318
+    },
+    {
+      "word": "eu",
+      "start_time": 49.01,
+      "end_time": 49.31,
+      "speaker_id": "Falante B",
+      "confidence": 0.9384544
+    },
+    {
+      "word": "não",
+      "start_time": 49.31,
+      "end_time": 49.31,
+      "speaker_id": "Falante B",
+      "confidence": 0.99924374
+    },
+    {
+      "word": "sei",
+      "start_time": 49.31,
+      "end_time": 49.37,
+      "speaker_id": "Falante B",
+      "confidence": 0.9927919
+    },
+    {
+      "word": "o",
+      "start_time": 49.37,
+      "end_time": 49.49,
+      "speaker_id": "Falante B",
+      "confidence": 0.9961712
+    },
+    {
+      "word": "nome",
+      "start_time": 49.49,
+      "end_time": 49.71,
+      "speaker_id": "Falante B",
+      "confidence": 0.99960655
+    },
+    {
+      "word": "completo",
+      "start_time": 49.71,
+      "end_time": 50.23,
+      "speaker_id": "Falante B",
+      "confidence": 0.9995813
+    },
+    {
+      "word": "do",
+      "start_time": 50.23,
+      "end_time": 50.55,
+      "speaker_id": "Falante B",
+      "confidence": 0.54281205
+    }
+  ],
+  "8": [
+    {
+      "word": "Obrigado.",
+      "start_time": 17.172,
+      "end_time": 18.903,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.82991594
+    },
+    {
+      "word": "Vamos",
+      "start_time": 19.016,
+      "end_time": 19.34,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.84917843
+    },
+    {
+      "word": "lá.",
+      "start_time": 19.34,
+      "end_time": 19.388,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.51808006
+    },
+    {
+      "word": "Você",
+      "start_time": 19.744,
+      "end_time": 19.906,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9957801
+    },
+    {
+      "word": "pode",
+      "start_time": 19.906,
+      "end_time": 20.181,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9998203
+    },
+    {
+      "word": "começar",
+      "start_time": 20.23,
+      "end_time": 20.715,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9996654
+    },
+    {
+      "word": "se",
+      "start_time": 20.715,
+      "end_time": 20.812,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.989312
+    },
+    {
+      "word": "apresentando,",
+      "start_time": 20.812,
+      "end_time": 21.654,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.7804415
+    },
+    {
+      "word": "seu",
+      "start_time": 21.929,
+      "end_time": 22.058,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.94098836
+    },
+    {
+      "word": "nome",
+      "start_time": 22.091,
+      "end_time": 22.608,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9999838
+    },
+    {
+      "word": "e",
+      "start_time": 22.673,
+      "end_time": 22.819,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.82059085
+    },
+    {
+      "word": "qual",
+      "start_time": 22.9,
+      "end_time": 23.061,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.99930453
+    },
+    {
+      "word": "personagem",
+      "start_time": 23.061,
+      "end_time": 23.66,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9922759
+    },
+    {
+      "word": "você",
+      "start_time": 23.66,
+      "end_time": 23.903,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.9920631
+    },
+    {
+      "word": "faz.",
+      "start_time": 23.951,
+      "end_time": 24.0,
+      "speaker_id": "Fernanda Gomes",
+      "confidence": 0.8936535
+    },
+    {
+      "word": "Meu",
+      "start_time": 25.919,
+      "end_time": 26.08,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9617383
+    },
+    {
+      "word": "nome",
+      "start_time": 26.08,
+      "end_time": 26.305,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9999734
+    },
+    {
+      "word": "é",
+      "start_time": 26.305,
+      "end_time": 26.402,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9997224
+    },
+    {
+      "word": "Felipe",
+      "start_time": 26.402,
+      "end_time": 27.094,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.63737833
+    },
+    {
+      "word": "Lima",
+      "start_time": 27.094,
+      "end_time": 27.335,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.98418695
+    },
+    {
+      "word": "Duran,",
+      "start_time": 27.335,
+      "end_time": 28.429,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.42878893
+    },
+    {
+      "word": "eu",
+      "start_time": 30.247,
+      "end_time": 30.424,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.8480417
+    },
+    {
+      "word": "faço",
+      "start_time": 30.633,
+      "end_time": 30.842,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9998074
+    },
+    {
+      "word": "o",
+      "start_time": 30.891,
+      "end_time": 30.955,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.77311337
+    },
+    {
+      "word": "personagem",
+      "start_time": 30.955,
+      "end_time": 31.502,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.99971074
+    },
+    {
+      "word": "Daniel.",
+      "start_time": 31.518,
+      "end_time": 31.969,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.30700588
+    },
+    {
+      "word": "E",
+      "start_time": 34.27,
+      "end_time": 34.286,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9443186
+    },
+    {
+      "word": "que",
+      "start_time": 34.286,
+      "end_time": 34.318,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.86209947
+    },
+    {
+      "word": "mais?",
+      "start_time": 34.318,
+      "end_time": 34.657,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.87988275
+    },
+    {
+      "word": "Eu",
+      "start_time": 35.351,
+      "end_time": 35.383,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.5489043
+    },
+    {
+      "word": "faço",
+      "start_time": 35.416,
+      "end_time": 35.609,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9841428
+    },
+    {
+      "word": "o",
+      "start_time": 35.609,
+      "end_time": 35.658,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.8297531
+    },
+    {
+      "word": "personagem",
+      "start_time": 35.658,
+      "end_time": 36.029,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9998234
+    },
+    {
+      "word": "Daniel.",
+      "start_time": 36.029,
+      "end_time": 36.271,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.461036
+    },
+    {
+      "word": "E",
+      "start_time": 36.642,
+      "end_time": 36.707,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.77505857
+    },
+    {
+      "word": "que",
+      "start_time": 36.707,
+      "end_time": 36.901,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9195151
+    },
+    {
+      "word": "mais?",
+      "start_time": 36.901,
+      "end_time": 37.078,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.9622763
+    },
+    {
+      "word": "Que",
+      "start_time": 37.595,
+      "end_time": 37.708,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.6217739
+    },
+    {
+      "word": "mais",
+      "start_time": 37.708,
+      "end_time": 37.885,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.999276
+    },
+    {
+      "word": "você",
+      "start_time": 37.885,
+      "end_time": 38.079,
+      "speaker_id": "Daniel Ator",
+      "confidence": 0.7174356
+    }
+  ]
+}

@@ -6444,6 +6444,183 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Adiciona um lote de clipes de texto/legenda em UMA única transação de histórico (1 Ctrl+Z).
+     * Cria a pista `trackName` ("Legendas") se não existir e `trackName + " 2"` apenas quando
+     * algum item trouxer `pistaIndice === 1`.
+     */
+    addTextClips(lote = [], { trackName = "Legendas", replaceIds = [], updateOrfasIds = [], limparOrfasIds = null } = {}) {
+        const fps = this.fps || 24;
+        const itens = Array.isArray(lote) ? lote : [];
+        const removerSet = new Set((replaceIds || []).map(String));
+        const orfasSet = new Set((updateOrfasIds || []).map(String));
+        // limparOrfasIds: regeneração parcial diz quais editadas deixaram de ser órfãs.
+        // null = comportamento antigo (toda editada fora de orfasSet volta a não-órfã).
+        const limparSet = Array.isArray(limparOrfasIds) ? new Set(limparOrfasIds.map(String)) : null;
+        if (itens.length === 0 && removerSet.size === 0 && orfasSet.size === 0) return [];
+
+        const garantirPistaTexto = (nome) => {
+            const existentes = this.getTextTracks();
+            const achada = existentes.find(t => String(t.name || "").trim().toLowerCase() === nome.toLowerCase());
+            if (achada) return achada;
+            const nova = this.addTextTrack(nome);
+            if (nova && nova.name !== nome) nova.name = nome;
+            return nova;
+        };
+
+        const inseridos = [];
+        this.history.begin();
+        try {
+            const pista1 = itens.some(it => (it.pistaIndice || 0) === 0) ? garantirPistaTexto(trackName) : null;
+            const pista2 = itens.some(it => (it.pistaIndice || 0) === 1) ? garantirPistaTexto(`${trackName} 2`) : null;
+
+            const currentCuts = this.conformCuts(this._getCuts() || [])
+                .filter(c => !removerSet.has(String(c.id)))
+                .map(c => {
+                    if (c.legenda && orfasSet.has(String(c.id))) {
+                        return { ...c, legenda: { ...c.legenda, orfa: true } };
+                    }
+                    if (c.legenda && c.legenda.editada && (!limparSet || limparSet.has(String(c.id)))) {
+                        return { ...c, legenda: { ...c.legenda, orfa: false } };
+                    }
+                    return c;
+                });
+
+            // Invariante: dois clipes nunca ocupam o mesmo tempo na mesma pista. A legenda que JÁ
+            // está na pista (do usuário ou de outra geração) nunca é mexida; a nova é aparada se o
+            // choque for pequeno, senão desce para "<trackName> 2", "<trackName> 3"…
+            const intervalo = (c) => {
+                const s = Number.isFinite(c.timelineStartFrame)
+                    ? Math.round(c.timelineStartFrame)
+                    : Math.round((Number(c.timeline_start) || 0) * fps);
+                const d = Number.isFinite(c.outFrame) && Number.isFinite(c.inFrame) && c.outFrame > c.inFrame
+                    ? Math.round(c.outFrame - c.inFrame)
+                    : Math.max(1, Math.round(((Number(c.out) || 0) - (Number(c.in) || 0)) * fps));
+                return [s, s + d];
+            };
+            const ocupantes = (trackId, s, e) => currentCuts.filter(c => {
+                if (c.track !== trackId) return false;
+                const [cs, ce] = intervalo(c);
+                return cs < e && s < ce;
+            });
+            const maxApara = Math.max(1, Math.round(0.25 * fps));
+            const minDur = Math.max(1, Math.round(0.5 * fps));
+            const encaixar = (trackId, s, e, podeApararInicio) => {
+                let ns = s, ne = e;
+                for (const c of ocupantes(trackId, s, e)) {
+                    const [cs, ce] = intervalo(c);
+                    if (podeApararInicio && cs <= ns && ce > ns && ce < ne && ce - ns <= maxApara) ns = ce;
+                    else if (cs > ns && cs < ne && ce >= ne && ne - cs <= maxApara) ne = cs;
+                    else return null;
+                }
+                if (ne - ns < Math.min(minDur, e - s)) return null;
+                return ocupantes(trackId, ns, ne).length === 0 ? [ns, ne] : null;
+            };
+            const pistasCandidatas = function* (preferida) {
+                if (preferida) yield preferida;
+                for (let k = 2; k <= 9; k++) {
+                    const nome = `${trackName} ${k}`;
+                    const existente = this.getTextTracks().find(t => String(t.name || "").trim().toLowerCase() === nome.toLowerCase());
+                    if (existente && existente.id === preferida?.id) continue;
+                    yield existente || garantirPistaTexto(nome);
+                }
+            }.bind(this);
+            let realocadas = 0, aparadas = 0, puladasTravadas = 0;
+
+            const stamp = Date.now();
+            itens.forEach((raw, idx) => {
+                const { pistaIndice, ...dados } = raw || {};
+                const trackObj = (pistaIndice === 1 && pista2) ? pista2 : (pista1 || garantirPistaTexto(trackName));
+                const sFrame0 = Number.isFinite(dados.timelineStartFrame)
+                    ? Math.max(0, Math.round(dados.timelineStartFrame))
+                    : Math.max(0, Math.round((Number(dados.timeline_start) || 0) * fps));
+                const durFrames0 = Number.isFinite(dados.outFrame) && Number.isFinite(dados.inFrame) && dados.outFrame > dados.inFrame
+                    ? Math.round(dados.outFrame - dados.inFrame)
+                    : Math.max(1, Math.round(((Number(dados.out) || 1) - (Number(dados.in) || 0)) * fps));
+                // Karaokê: tempos das palavras contam do início do clipe; aparar o início os deslocaria.
+                const podeApararInicio = !(Array.isArray(dados.legenda?.palavras) && dados.legenda.palavras.length);
+                const preferida = (dados.track && this.getTrack(dados.track)) || trackObj;
+                let destino = null, faixa = null;
+                for (const pista of pistasCandidatas(preferida)) {
+                    if (!pista || pista.locked) continue;
+                    faixa = encaixar(pista.id, sFrame0, sFrame0 + durFrames0, podeApararInicio);
+                    if (faixa) { destino = pista; break; }
+                }
+                if (!destino) {
+                    if (!preferida || preferida.locked) {
+                        puladasTravadas++;
+                        return;
+                    }
+                    destino = preferida;
+                    faixa = [sFrame0, sFrame0 + durFrames0];
+                }
+                const sFrame = faixa[0];
+                const durFrames = faixa[1] - faixa[0];
+                let legendaAjustada = dados.legenda;
+                let posYAjustado = dados.posY;
+                if (destino.id !== preferida?.id) {
+                    realocadas++;
+                    // Realocada por choque com legenda existente na preferida: vai para o lado oposto.
+                    if (dados.legenda && typeof dados.legenda === "object" && dados.legenda.tipo !== "som") {
+                        const choquesBase = preferida
+                            ? ocupantes(preferida.id, sFrame, sFrame + durFrames).filter(c => c.legenda)
+                            : [];
+                        if (choquesBase.length > 0) {
+                            const ocupanteNoTopo = choquesBase.some(c =>
+                                c.legenda?.ancora === "topo" || c.legenda?.posicao === "topo"
+                            );
+                            if (ocupanteNoTopo) {
+                                legendaAjustada = { ...dados.legenda, posicao: "centro", ancora: "baixo" };
+                                posYAjustado = 42;
+                            } else {
+                                legendaAjustada = { ...dados.legenda, posicao: "topo", ancora: "topo" };
+                                posYAjustado = -42;
+                            }
+                        }
+                    }
+                } else if (faixa[0] !== sFrame0 || faixa[1] !== sFrame0 + durFrames0) {
+                    aparadas++;
+                }
+                const clip = {
+                    ...dados,
+                    ...(legendaAjustada !== undefined ? { legenda: legendaAjustada } : {}),
+                    ...(posYAjustado !== undefined ? { posY: posYAjustado } : {}),
+                    id: dados.id || `leg_${stamp}_${idx}`,
+                    type: "text",
+                    track: destino.id,
+                    inFrame: 0,
+                    outFrame: durFrames,
+                    in: 0,
+                    out: durFrames / fps,
+                    timelineStartFrame: sFrame,
+                    timeline_start: sFrame / fps,
+                    link_id: null,
+                };
+                currentCuts.push(clip);
+                inseridos.push(clip);
+            });
+
+            this._setCuts(currentCuts);
+            if ((realocadas || aparadas || puladasTravadas) && typeof window !== "undefined" && typeof window.showToast === "function") {
+                const partes = [];
+                if (realocadas) partes.push(`${realocadas} foram para outra pista de legendas`);
+                if (aparadas) partes.push(`${aparadas} foram encurtadas`);
+                if (puladasTravadas) partes.push(`${puladasTravadas} ficaram de fora (pistas travadas)`);
+                window.showToast(`Para não sobrepor legendas que já estavam na pista: ${partes.join(" e ")}.`, "info");
+            }
+            if (inseridos.length > 0) {
+                this.selectedClipId = inseridos[0].id;
+                this.selectedClipIds.clear();
+                this.selectedClipIds.add(inseridos[0].id);
+                this._emit("timelineSelectedClipChanged", inseridos[0].id);
+            }
+        } finally {
+            this.history.commit();
+        }
+
+        return inseridos;
+    }
+
+    /**
      * Adiciona um corte de Cor Sólida (Color Matte - Task 18) à timeline.
      * Utilizável em qualquer pista de vídeo (V1, V2, V3...).
      */

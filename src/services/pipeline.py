@@ -39,7 +39,7 @@ GENERIC_TAG_BLOCKLIST = {
 }
 from src.db.repositories.entities import EntityRepository
 from src.nlp.json_parser import extract_json_from_markdown
-from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream
+from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
@@ -507,7 +507,8 @@ class PipelineService:
             
         cmd = [
             'ffmpeg', '-y', '-i', str(video_path),
-            '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1',
+            '-vn', '-af', FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO,
+            '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1',
             str(temp_wav_path)
         ]
         try:

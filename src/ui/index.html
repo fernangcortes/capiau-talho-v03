@@ -2126,8 +2126,25 @@
                         <option value="edl">EDL &middot; pista única (.edl)</option>
                         <option value="srt">Legendas SubRip (.srt)</option>
                         <option value="vtt">Legendas WebVTT (.vtt)</option>
+                        <option value="ass">Legendas ASS / Karaokê (.ass)</option>
+                        <option value="srv3">YouTube SRV3 Posicional (.srv3)</option>
+                        <option value="dcp_srt">Cinema / DCP &middot; SRT 24 fps (_DCP24.srt)</option>
+                        <option value="smpte_xml">Cinema / DCP &middot; SMPTE ST 428-7 (.xml)</option>
+                        <option value="interop_xml">Cinema / DCP &middot; CineCanvas Interop (.xml)</option>
+                        <option value="revisao_md">Checklist de Revisão (.md)</option>
                     </select>
                     <p id="export-format-hint" style="font-size: var(--fs-10); color: var(--text-secondary); margin: var(--sp-6) 0 0 0; line-height: 1.5;"></p>
+                </div>
+
+                <div id="export-subtitle-options" style="display: none; flex-direction: column; gap: var(--sp-6);">
+                    <label class="ev-check" style="display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-11); cursor: pointer; color: var(--text-primary);">
+                        <input type="checkbox" id="chk-export-somente-legendas" checked style="accent-color: var(--accent); cursor: pointer;">
+                        <span>Exportar somente clipes de legenda (ignorar GCs e cartelas)</span>
+                    </label>
+                    <label class="ev-check" style="display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-11); cursor: pointer; color: var(--text-primary);">
+                        <input type="checkbox" id="chk-export-legendas-cc" style="accent-color: var(--accent); cursor: pointer;">
+                        <span>Incluir versão acessível CC/LSE (identificação [Nome] e sons)</span>
+                    </label>
                 </div>
 
                 <div>
@@ -2143,6 +2160,110 @@
             <div class="modal-footer" style="padding-top: var(--sp-12); border-top: 1px solid var(--border-glass); gap: var(--sp-10); margin-top: var(--sp-10); justify-content: flex-end;">
                 <button id="btn-cancel-export" class="btn-secondary" style="height: 30px; font-size: var(--fs-11); padding: 0 var(--sp-12);">Cancelar</button>
                 <button id="btn-confirm-export" class="btn-primary" style="height: 30px; font-size: var(--fs-11); padding: 0 var(--sp-12);">Exportar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Gerar Legendas da Sequência (Estágio 4B / Frente C) -->
+    <div id="subtitle-generator-modal" class="modal-overlay">
+        <div class="modal-content glassmorphism" style="max-width: 780px; width: 94%; padding: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-10); max-height: 90vh;">
+            <div class="modal-header" style="padding-bottom: var(--sp-8); border-bottom: 1px solid var(--border-glass); display: flex; align-items: center; justify-content: space-between;">
+                <div style="display: flex; align-items: center; gap: var(--sp-8);">
+                    <i class="fa-solid fa-closed-captioning" style="color: var(--accent);"></i>
+                    <span style="font-size: var(--fs-12); font-weight: 700; color: var(--text-primary);">Gerar Legendas da Sequência</span>
+                </div>
+                <button id="leg-gen-btn-close" class="btn-icon-flat" aria-label="Fechar" style="width:24px;height:24px;"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-8);">
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Modo
+                    <select id="leg-gen-mode" class="nle-select" style="height:26px; font-size:var(--fs-10);">
+                        <option value="classica">Clássico (42×2 · Documentário/Cinema)</option>
+                        <option value="dinamica">Dinâmico (Karaokê · Redes)</option>
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Idioma
+                    <select id="leg-gen-lang" class="nle-select" style="height:26px; font-size:var(--fs-10);">
+                        <option value="pt-BR">Português (Brasil)</option>
+                        <option value="en-US">Inglês (EUA)</option>
+                        <option value="es-419">Espanhol (LatAm)</option>
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Faixa
+                    <select id="leg-gen-range" class="nle-select" style="height:26px; font-size:var(--fs-10);">
+                        <option value="all">Sequência inteira</option>
+                        <option value="in_out">Somente IN → OUT</option>
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Janela de Libras
+                    <select id="leg-gen-libras" class="nle-select" style="height:26px; font-size:var(--fs-10);">
+                        <option value="">Nenhuma (centro 50%)</option>
+                        <option value="dir">Direita (legenda em 42%)</option>
+                        <option value="esq">Esquerda (legenda em 58%)</option>
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Regeneração
+                    <select id="leg-gen-regen-mode" class="nle-select" style="height:26px; font-size:var(--fs-10);">
+                        <option value="preservar_editadas">Preservar editadas</option>
+                        <option value="substituir">Substituir todas</option>
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Máx. car./s (CPS)
+                    <input id="leg-gen-max-cps" type="number" min="10" max="28" step="1" value="17" style="height:26px; padding:0 6px; font-size:var(--fs-10); background:rgba(0,0,0,0.3); border:1px solid var(--border-glass); border-radius:4px; color:var(--text-primary);">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:3px; font-size:var(--fs-10); color:var(--text-secondary);">
+                    Deslocar todas (quadros)
+                    <input id="leg-gen-shift-frames" type="number" min="-48" max="48" step="1" value="0" style="height:26px; padding:0 6px; font-size:var(--fs-10); background:rgba(0,0,0,0.3); border:1px solid var(--border-glass); border-radius:4px; color:var(--text-primary);">
+                </label>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:var(--sp-10); padding:var(--sp-6) var(--sp-8); background:rgba(0,0,0,0.18); border:1px solid var(--border-glass); border-radius:4px;">
+                <span style="font-size:var(--fs-10); color:var(--text-muted); margin-right:4px;">Pistas de áudio:</span>
+                <div id="leg-gen-tracks" style="display:flex; flex-wrap:wrap; gap:var(--sp-8);"></div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-6); font-size:var(--fs-10); color:var(--text-primary);">
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-snap-cuts" checked style="accent-color:var(--accent);"> Colar nos cortes de vídeo</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-avoid-gcs" checked style="accent-color:var(--accent);"> Desviar de GCs (subir ao topo)</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-dash-dialogue" checked style="accent-color:var(--accent);"> Diálogo com travessão em sobreposição</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-speaker-tags" checked style="accent-color:var(--accent);"> Tags [Nome] para CC/LSE</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-filter-halluc" checked style="accent-color:var(--accent);"> Filtrar silêncio final (reversível)</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-audit-voice" checked style="accent-color:var(--accent);"> Auditar onset/fim na onda de voz</label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="leg-gen-discard-crumbs" checked style="accent-color:var(--accent);"> Descartar migalhas de corte (1–2 pal.)</label>
+            </div>
+
+            <div id="leg-gen-status" style="font-size:var(--fs-10); color:var(--text-secondary);"></div>
+
+            <div style="flex:1; min-height:140px; max-height:240px; overflow-y:auto; border:1px solid var(--border-glass); border-radius:4px; background:rgba(0,0,0,0.2);">
+                <table style="width:100%; border-collapse:collapse; color:var(--text-primary);">
+                    <thead style="position:sticky; top:0; background:rgba(18,18,24,0.95); font-size:var(--fs-9); text-transform:uppercase; color:var(--text-muted);">
+                        <tr>
+                            <th style="padding:4px 6px; text-align:left;">Início</th>
+                            <th style="padding:4px 6px; text-align:left;">Texto</th>
+                            <th style="padding:4px 6px; text-align:right;">CPS</th>
+                            <th style="padding:4px 6px; text-align:left;">Pos.</th>
+                            <th style="padding:4px 6px; text-align:left;">Avisos</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leg-gen-preview-body"></tbody>
+                </table>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:4px; max-height:86px; overflow-y:auto; padding:var(--sp-6) var(--sp-8); border:1px solid var(--border-glass); border-radius:4px; background:rgba(0,0,0,0.16);">
+                <span style="font-size:var(--fs-9); text-transform:uppercase; color:var(--text-muted); font-weight:700;">Suspeitas de Alucinação & Sincronia</span>
+                <div id="leg-gen-suspeitas" style="display:flex; flex-direction:column; gap:3px;"></div>
+            </div>
+
+            <div class="modal-footer" style="padding-top: var(--sp-8); border-top: 1px solid var(--border-glass); gap: var(--sp-8); justify-content: flex-end;">
+                <button id="leg-gen-btn-cancel" class="btn-secondary" style="height:26px; font-size:var(--fs-10); padding:0 var(--sp-10);">Fechar</button>
+                <button id="leg-gen-btn-preview" class="btn-secondary" style="height:26px; font-size:var(--fs-10); padding:0 var(--sp-10);">Gerar Prévia</button>
+                <button id="leg-gen-btn-apply" class="btn-primary" disabled style="height:26px; font-size:var(--fs-10); padding:0 var(--sp-12);">Aplicar na Timeline</button>
             </div>
         </div>
     </div>

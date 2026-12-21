@@ -208,6 +208,8 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
                         "textCategory": cut.get("textCategory", "lower_third"),
                         "keyframes": cut.get("keyframes") or {}
                     }
+                    if isinstance(cut.get("legenda"), dict):
+                        clip.metadata["capiau"]["legenda"] = cut["legenda"]
                     track.append(clip)
                     playhead_s += (out_s - in_s)
                 elif is_photo:

@@ -94,6 +94,20 @@ def playwright_instalado() -> bool:
     return importlib.util.find_spec("playwright") is not None and _navegador_executavel_disponivel()
 
 
+def _clipe_visual(clipe: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove campos que não alteram os pixels da foto (evita refazer cache ao mover legenda)."""
+    ignorar = {
+        "id", "timeline_start", "timelineStartFrame", "track", "link_id",
+        "in", "out", "inFrame", "outFrame", "pistaIndice",
+    }
+    copia = {k: v for k, v in clipe.items() if k not in ignorar}
+    leg = clipe.get("legenda")
+    if isinstance(leg, dict):
+        ignorar_leg = {"fonte", "chave", "gerada_em", "editada", "orfa", "revisao"}
+        copia["legenda"] = {k: v for k, v in leg.items() if k not in ignorar_leg}
+    return copia
+
+
 def _hash(*partes: Any) -> str:
     h = hashlib.sha1()
     for p in partes:
@@ -282,10 +296,11 @@ class GeradorTitulos:
             if f["familia"].lower() == familia
         ]
         assinatura_nav = self._nav.assinatura()
+        clipe_vis = _clipe_visual(clipe)
         base = (
-            _hash(clipe, largura, altura, assinatura_nav, assinatura_fontes)
+            _hash(clipe_vis, largura, altura, assinatura_nav, assinatura_fontes)
             if assinatura_fontes
-            else _hash(clipe, largura, altura, assinatura_nav)
+            else _hash(clipe_vis, largura, altura, assinatura_nav)
         )
         pasta = self.pasta_cache / base
         pasta.mkdir(parents=True, exist_ok=True)
@@ -354,6 +369,11 @@ def preparar_titulos(seq, escopo, inicio_s: float, fim_s: float,
             continue
         for c in sorted([c for c in seq.clipes if c.track == pista.id and c.tipo == "text"],
                         key=lambda c: (c.inicio_s, c.indice)):
+            # Eventos de som CC/LSE (legenda.tipo == "som") são exclusivos de faixas acessíveis
+            # (SRT/VTT/ASS/SRV3/DCP CC) e nunca são queimados sobre o vídeo limpo.
+            leg_meta = c.bruto.get("legenda") if isinstance(c.bruto, dict) else None
+            if isinstance(leg_meta, dict) and leg_meta.get("tipo") == "som":
+                continue
             ini = max(c.inicio_s, inicio_s)
             fim = min(c.fim_s, fim_s)
             if fim - ini <= 1e-9:

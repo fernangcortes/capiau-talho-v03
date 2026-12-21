@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "22_legenda_karaoke",
+  "descricao": "Legenda dinâmica (karaokê): grupo de 4 palavras com destaque cumulativo #facc15 sem fade (640x360, requires browser)",
+  "marcadores": ["needs_browser", "paridade"],
+  "fps": 24,
+  "resolucao": [640, 360],
+  "fontes": {"1": "barras_a.mp4"},
+  "sequencia": {
+    "version": 2,
+    "fps": 24,
+    "width": 640,
+    "height": 360,
+    "tracks": [
+      {"id": "T1", "name": "Legendas", "kind": "text", "order": 0},
+      {"id": "V1", "kind": "video", "order": 1}
+    ],
+    "clips": [
+      {"id": "v1", "type": "video", "track": "V1", "timeline_start": 0.0, "in": 0.0, "out": 2.0, "video_id": 1},
+      {
+        "id": "kara1",
+        "type": "text",
+        "textCategory": "subtitle",
+        "track": "T1",
+        "timeline_start": 0.0,
+        "in": 0.0,
+        "out": 2.0,
+        "text": "Um dois três quatro",
+        "fontFamily": "Montserrat",
+        "fontSize": 32,
+        "fontWeight": "800",
+        "color": "#ffffff",
+        "strokeWidth": 3,
+        "strokeColor": "#000000",
+        "posX": 0,
+        "posY": 42,
+        "legenda": {
+          "v": 1,
+          "modo": "dinamica",
+          "tipo": "fala",
+          "ancora": "baixo",
+          "posicao": "centro",
+          "palavras": [
+            {"t": "Um", "i": 0.0, "f": 0.5},
+            {"t": "dois", "i": 0.5, "f": 1.0},
+            {"t": "três", "i": 1.0, "f": 1.5},
+            {"t": "quatro", "i": 1.5, "f": 2.0}
+          ],
+          "cores": {"ativa": "#facc15", "apagada": "#ffffffb3"}
+        }
+      }
+    ]
+  },
+  "pedido": {"kind": "master", "faixa": null, "overrides": {"mute_audio": true}},
+  "quadros_chave": [4, 16, 28, 40],
+  "limiares": {
+    "estrito": {"psnr_min": 50.0, "max_abs": 2, "ssim_min": 0.995},
+    "deriva": {"psnr_min": 42.0, "max_abs": 6, "ssim_min": 0.985}
+  }
+}
