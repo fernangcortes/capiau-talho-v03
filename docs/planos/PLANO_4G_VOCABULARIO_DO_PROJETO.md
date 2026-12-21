@@ -118,7 +118,7 @@ Este é o "ajuste automático opcional" que o Fernando pediu. Ele **lê a transc
 | Motor | Parâmetro | Situação |
 |---|---|---|
 | faster-whisper (local) | `initial_prompt` (ou `hotwords`) | **Testado na Fase 0: 4 de 4 nomes corrigidos**, com +8 % a +53 % de tempo. O `hotwords` mudou "Mas a" para "Mas na"; preferir `initial_prompt`. |
-| AssemblyAI Universal-3 Pro | `keyterms_prompt` (lista de termos; não combinar com `prompt`) + `custom_spelling` (troca de/para depois da transcrição) | O SDK 1.11.1 instalado já aceita os dois. Não testado (é nuvem e custa). Os documentos dizem que o modelo é multilíngue nativo para português. |
+| AssemblyAI Universal-3 Pro | `keyterms_prompt` (lista de termos; não combinar com `prompt`) + `custom_spelling` (troca de/para depois da transcrição) | **Testado em 21/12/2026** (3 trechos reais, `evidencias/2026-12-20_nomes-contexto/exp_aai.json`): aceito de primeira. Sem a lista saíram "Amabel" (2×), "Karim" (2×), "Juliana", "Yasmin Santana" e "Karen", os mesmos erros do banco. Com a lista, todos saíram certos, menos "Juliane" (não "Julianne"). Efeito colateral: "Karen ou Karin?" virou "Karin ou Karin?". |
 | Deepgram Nova-3 | `keyterm` (termos simples, sem peso) | Português suportado, inclusive no modo multilíngue. Os documentos falam em ~100 termos ou ~500 tokens. Não testado. |
 | Parakeet (sherpa-onnx) | `hotwords_file` + `modified_beam_search` | **Não funcionou**: o sherpa pula os hotwords porque falta `bpe.vocab` na pasta do modelo. Fica para depois (gerar o `bpe.vocab` ou usar o *word boosting* GPU-PB do NeMo, que suporta TDT). |
 | Canary / SenseVoice | — | Sem parâmetro de vocabulário no caminho atual. Só a camada (b). |
