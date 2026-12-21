@@ -182,11 +182,11 @@
             id: "4C",
             title: "Estágio 4C — Parakeet TDT v3 Local, Alinhamento Forçado PT-BR e 4C-idx",
             status: "done",
-            statusLabel: "✅ Concluído na main · sem rev. T4",
-            commits: "470bc9e · merge ea752a2 · docs d178af0",
+            statusLabel: "✅ Concluído na main · rev. T4 8f76089 · M5/M9 6df44f0",
+            commits: "470bc9e · merge ea752a2 · docs d178af0 · rev. T4 8f76089 · M5/M9 6df44f0",
             planned: "Entregar motor local nvidia_parakeet em subprocesso isolado (sherpa_worker.py), revisão fixa com SHA-256 e créditos CC-BY-4.0, gate PT-BR M1..M14, alinhamento forçado PT-BR em 2 níveis (Opção A), destino único transcript × dialogue_utterance e badge FALA SOBREPOSTA no Índice (4C-idx).",
-            delivered: "sherpa_worker.py + sherpa_palavras.py (janelas 25 s ±4 s + remendo de lacunas), catálogo com revisão/SHA-256/CC-BY-4.0 (modelos_locais.py + modelosLocais.js + CREDITOS_TERCEIROS.md), alinhamento.py (Nível 1 lcs_energia −96,1% erro médio na edição; Nível 2 wav2vec2_ctc_ptbr opcional sob demanda), rota POST /api/video/{id}/transcript/realign, sync_dialogue_utterances com is_overlapping (sem duplicar dialogue_word e sem mexer no schema), badge âmbar FALA SOBREPOSTA em sequenceIndex.js, extensão de asr_comparar.py (S/D/I, LCS tempo, --gabarito, --silencio) e docs/MEDICAO_PARAKEET.md. Validado com 106 pytests, 13/13 partes do autoteste Node e timeline 'Teste 4C — Parakeet e Fala Sobreposta' (ID 70) no Making of Monstro.",
-            changed: "A sonda no sherpa-onnx 1.13.8 revelou que OfflineRecognizer.from_transducer fixa feature_dim=80 e normalize_samples=True, zerando áudios [-1, 1]; resolvido montando OfflineRecognizerConfig com feature_dim=128 e normalize_samples=False. Janelas ajustadas para 25 s (mitigando bug #4509 do encoder int8) com remendo leve de lacunas já incluído. Como fa-models exige sherpa-onnx v2.0.3+ (quebrando o pin do denoise) e não tem pacote PT-BR pronto, adotamos a Opção A em src/transcription/alinhamento.py.",
+            delivered: "sherpa_worker.py + sherpa_palavras.py (janelas 25 s ±4 s + remendo de lacunas), catálogo com revisão/SHA-256/CC-BY-4.0 (modelos_locais.py + modelosLocais.js + CREDITOS_TERCEIROS.md), alinhamento.py (Nível 1 lcs_energia −96,1% erro médio na edição; Nível 2 wav2vec2_ctc_ptbr opcional sob demanda), rota POST /api/video/{id}/transcript/realign, sync_dialogue_utterances com is_overlapping (sem duplicar dialogue_word e sem mexer no schema), badge âmbar FALA SOBREPOSTA em sequenceIndex.js, extensão de asr_comparar.py (S/D/I, LCS tempo, --gabarito, --silencio) e docs/MEDICAO_PARAKEET.md. Na revisão T4 (8f76089, lote sem conflito + tests/test_revisao_4c_t4.py): corrigido TypeError em pontuação após duration=0, partição de emendar_trecho, validação de arquivos/API privada no worker, returncode/pico_ram_mb, revisão estrita/pesos em modelos_locais.py, quebra de dialogue_utterance por is_overlapping + sweep-line e edit_dialogue_segment preservando outros falantes, Viterbi vetorizado/repetições/anti-OOM e cache CTC. Bancada HTML interativa (scripts/gerar_teste_humano_4c.py, 6df44f0) + M5/M9 oficiais: bastidor 24 kbps fez 17/30 limpas (acima de whisper_turbo 14/30) e 3 entrevistas limpas 128 kbps (#8/#16/#18) marcaram 6,6% / 11,8% / 15,2% vs AssemblyAI.",
+            changed: "A sonda no sherpa-onnx 1.13.8 revelou que OfflineRecognizer.from_transducer fixa feature_dim=80 e normalize_samples=True, zerando áudios [-1, 1]; resolvido montando OfflineRecognizerConfig com feature_dim=128 e normalize_samples=False. Janelas ajustadas para 25 s (mitigando bug #4509 do encoder int8) com remendo leve de lacunas já incluído. Como fa-models exige sherpa-onnx v2.0.3+ (quebrando o pin do denoise) e não tem pacote PT-BR pronto, adotamos a Opção A em src/transcription/alinhamento.py. Pendências H4/H5 da revisão T4 (narrative.py, sequenceIndex.js, settings_registry.py, api.js, library.js) aguardam merge do 4B.",
         },
         {
             id: "4B",
@@ -682,7 +682,7 @@
         },
         {
             id: "4C", stage: 4, track: "a2", status: "done", statusLabel: "✅ Concluído",
-            meta: "Commits 470bc9e · merge ea752a2 · docs d178af0 (sem rev. T4)",
+            meta: "Commits 470bc9e · merge ea752a2 · docs d178af0 · rev. T4 8f76089 · M5/M9 6df44f0",
             origin: "E_parakeet.md · MEDICAO_PARAKEET.md · NOVOS_PLANOS_IAS_2026-11.md (§10)",
             title: "Parakeet Local + Alinhamento Forçado PT-BR",
             deps: ["2B", "4B"], unlocks: ["4F", "5A", "5C"],
@@ -705,7 +705,7 @@
                 ],
             },
             files: ["src/transcription/sherpa_worker.py", "src/transcription/sherpa_palavras.py", "src/transcription/alinhamento.py", "src/ui/js/sequenceIndex.js"],
-            journey: "Concluído na main (ea752a2, sem revisão T4; docs d178af0). transcript segue fonte única, dialogue_utterance é sincronizada com is_overlapping (sem duplicar dialogue_word) e badge FALA SOBREPOSTA acende no Índice (4C-idx). AssemblyAI segue padrão global.",
+            journey: "Concluído na main (ea752a2; docs d178af0; revisão T4 lote sem conflito 8f76089; medição M5/M9 e bancada HTML 6df44f0; pendências H4/H5 pós-4B). transcript segue fonte única, dialogue_utterance é sincronizada por trecho com is_overlapping (sem duplicar dialogue_word) e badge FALA SOBREPOSTA acende no Índice (4C-idx). M9 bastidor: 17/30 limpas (vs Whisper 14/30); entrevistas limpas 128 kbps (#8/#16/#18): 6,6% / 11,8% / 15,2% vs AssemblyAI. AssemblyAI segue padrão global.",
         },
         {
             id: "4D", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Planejado",
