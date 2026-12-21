@@ -33,25 +33,45 @@ CENTROID_MERGE_THRESHOLD = 0.86
 
 # ── Coleta de itens ──────────────────────────────────────────────────────────
 
-def _collect_project_items(project_id: int) -> List[Dict[str, Any]]:
-    """Reúne os itens de conteúdo do projeto: blocos de fala, frames de b-roll e fotos."""
+def _collect_project_items(
+    project_id: int,
+    video_id: Optional[int] = None,
+    photo_id: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Reúne os itens de conteúdo do projeto: blocos de fala, frames de b-roll e fotos.
+
+    Com ``video_id`` (ou ``photo_id``) coleta só os itens dessa mídia, com o mesmo
+    resultado de coletar o projeto inteiro e filtrar depois. A diferença é o custo:
+    a coleta do projeto consulta o Qdrant uma vez por vídeo de b-roll (cada consulta
+    com filtro varre a coleção inteira no Qdrant embutido), ~250 s no Making of
+    Monstro, enquanto a coleta de uma mídia faz no máximo uma consulta.
+    """
     items: List[Dict[str, Any]] = []
     S = SettingsService.get_settings(project_id)
     MIN_ITEM_CHARS = S.get("themes.min_item_chars")
     frame_interval = S.get("vision.frame_interval")
 
+    # Uma foto não tem fala nem frames de b-roll; um vídeo não tem itens de foto.
+    want_dialogue_broll = photo_id is None
+    want_photos = video_id is None
+    video_filter = " AND v.id = ?" if video_id is not None else ""
+    video_params: tuple = (video_id,) if video_id is not None else ()
+
+    broll_ids: List[int] = []
     with get_db() as conn:
         cursor = conn.cursor()
 
         # 1. Blocos de diálogo de entrevistas (agrupados por falante contínuo)
-        cursor.execute("""
-            SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id
-            FROM transcript t
-            JOIN video v ON t.video_id = v.id
-            WHERE v.project_id = ? AND v.video_type = 'interview'
-            ORDER BY t.video_id, t.start_time
-        """, (project_id,))
-        rows = cursor.fetchall()
+        rows = []
+        if want_dialogue_broll:
+            cursor.execute(f"""
+                SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id
+                FROM transcript t
+                JOIN video v ON t.video_id = v.id
+                WHERE v.project_id = ? AND v.video_type = 'interview'{video_filter}
+                ORDER BY t.video_id, t.start_time
+            """, (project_id, *video_params))
+            rows = cursor.fetchall()
 
         current = None
         for r in rows:
@@ -75,11 +95,16 @@ def _collect_project_items(project_id: int) -> List[Dict[str, Any]]:
             items.append(current)
 
         # 2. Fotos de set analisadas (descrição enriquecida se disponível)
-        cursor.execute("""
-            SELECT id, description FROM photo
-            WHERE project_id = ? AND description IS NOT NULL AND description != ''
-        """, (project_id,))
-        for r in cursor.fetchall():
+        photo_rows = []
+        if want_photos:
+            photo_filter = " AND id = ?" if photo_id is not None else ""
+            photo_params: tuple = (photo_id,) if photo_id is not None else ()
+            cursor.execute(f"""
+                SELECT id, description FROM photo
+                WHERE project_id = ? AND description IS NOT NULL AND description != ''{photo_filter}
+            """, (project_id, *photo_params))
+            photo_rows = cursor.fetchall()
+        for r in photo_rows:
             if len(r["description"]) >= MIN_ITEM_CHARS:
                 items.append({
                     "kind": "photo",
@@ -92,8 +117,15 @@ def _collect_project_items(project_id: int) -> List[Dict[str, Any]]:
                 })
 
         # 3. Frames de b-roll indexados no Qdrant (texto já enriquecido com nomes)
-        cursor.execute("SELECT id FROM video WHERE project_id = ? AND video_type = 'broll'", (project_id,))
-        broll_ids = [r["id"] for r in cursor.fetchall()]
+        if want_dialogue_broll:
+            cursor.execute(
+                f"SELECT v.id FROM video v WHERE v.project_id = ? AND v.video_type = 'broll'{video_filter}",
+                (project_id, *video_params),
+            )
+            broll_ids = [r["id"] for r in cursor.fetchall()]
+
+    if not broll_ids:
+        return items
 
     try:
         from src.search.semantic import SemanticSearch
@@ -546,12 +578,11 @@ def assign_media_to_themes(project_id: int, video_id: Optional[int] = None, phot
     if not themes:
         return 0
 
-    # Coleta apenas os itens da mídia alvo
-    all_items = _collect_project_items(project_id)
+    # Coleta apenas os itens da mídia alvo (direto na fonte, sem varrer o projeto)
     if video_id is not None:
-        items = [it for it in all_items if it["video_id"] == video_id]
+        items = _collect_project_items(project_id, video_id=video_id)
     elif photo_id is not None:
-        items = [it for it in all_items if it["photo_id"] == photo_id]
+        items = _collect_project_items(project_id, photo_id=photo_id)
     else:
         return 0
     if not items:
