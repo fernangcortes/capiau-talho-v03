@@ -154,6 +154,7 @@
                 <a href="#timeline"><span class="rc-sn">04</span>Timeline</a>
                 <a href="#agente"><span class="rc-sn">05</span>Agente</a>
                 <a href="#titulos"><span class="rc-sn">06</span>Títulos</a>
+                <a href="#legendas"><span class="rc-sn">★</span>Legendas</a>
                 <a href="#rostos"><span class="rc-sn">07</span>Rostos</a>
                 <a href="#audio"><span class="rc-sn">08</span>Áudio</a>
                 <a href="#render"><span class="rc-sn">09</span>Render</a>
@@ -456,6 +457,7 @@
                                 <li data-reveal><strong>Acompanha você enquanto assiste:</strong> ligue <em>Seguir agulha</em> para a lista rolar junto com o player, ou destaque a aba num segundo monitor como folha de revisão sempre aberta.</li>
                                 <li data-reveal><strong>Planilha pronta em <code class="inline">.csv</code>:</strong> exporte a lista filtrada (timecodes de entrada/saída, duração, fonte, alertas e notas) para decupagem, conferência com a direção ou checagem de direitos.</li>
                                 <li data-reveal><strong>Arrumar em lote e anotar pendências:</strong> selecione várias linhas e aplique a mesma ação de uma vez (cada lote vira um único passo de desfazer); crie <strong>To-Dos</strong> que você conclui ou reabre; escolha as colunas visíveis, e a tabela se ajusta sozinha quando o painel fica estreito.</li>
+                                <li data-reveal><strong>Onda IV completa (<code class="inline">4A/4B/4C-idx</code>):</strong> selos de cor técnica (<strong>HDR→SDR</strong>, <strong>LOG SEM COR</strong>), revisão de <strong>legendas</strong> (<code class="inline">&gt;17 CPS</code>, <code class="inline">&gt;42×2</code>, <strong>PISCA CORTE</strong>, <strong>ÓRFÃ</strong> com clique em <strong>ESCUTAR</strong>/<strong>CONFIRMAR</strong>/<strong>REVISADO</strong>) e aviso de <strong>FALA SOBREPOSTA</strong>.</li>
                             </ul>
                             <div class="cluster rc-idx-actions" data-reveal>
                                 <span class="chip chip--emerald"><span class="chip__dot"></span>Local · aba nativa destacável</span>
@@ -685,7 +687,7 @@
                             <li data-reveal><strong>Catálogo Google Fonts</strong> com prévia ao vivo e download sob demanda.</li>
                             <li data-reveal><strong>Keyframes</strong> de opacidade, posição, escala e fades, com Linear, Ease-In, Ease-Out e Ease-In-Out.</li>
                             <li data-reveal><strong>Normalizador de créditos:</strong> cartelas de duas colunas a partir do texto bruto do roteiro.</li>
-                            <li data-reveal><strong>Exporta</strong> legendas em SRT e VTT, ou títulos como geradores no OTIO.</li>
+                            <li data-reveal><strong>Exporta</strong> títulos como geradores no OTIO e legendas em 8 formatos pelo servidor — veja o destaque <a class="inline-link" href="#legendas">Legendas profissionais</a> logo abaixo.</li>
                         </ul>
                     </div>
 
@@ -718,12 +720,95 @@
                                     <p class="ti-kf__row"><span class="ti-kf__n">Posição X</span><span class="ti-kf__track"><i class="ti-k" style="--x: 6"></i><i class="ti-k" style="--x: 38"></i><i class="ti-k ti-k--o" style="--x: 80"></i><i class="ti-k ti-k--o" style="--x: 96"></i><span class="ti-ph" data-ti-ph></span></span></p>
                                     <p class="ti-kf__row"><span class="ti-kf__n">Opacidade</span><span class="ti-kf__track"><i class="ti-k" style="--x: 6"></i><i class="ti-k" style="--x: 30"></i><i class="ti-k ti-k--o" style="--x: 86"></i><i class="ti-k ti-k--o" style="--x: 96"></i><span class="ti-ph" data-ti-ph></span></span></p>
                                 </div>
-                                <p class="ti-exp"><span>Exporta</span><span class="chip chip--amber">.srt</span><span class="chip chip--amber">.vtt</span><span class="chip chip--amber">.otio</span></p>
+                                <p class="ti-exp"><span>Exporta</span><span class="chip chip--amber">.srt</span><span class="chip chip--amber">.vtt</span><span class="chip chip--amber">.ass</span><span class="chip chip--amber">.srv3</span><span class="chip chip--amber">DCP</span><span class="chip chip--amber">.otio</span></p>
                             </div>
                         </div>
                         <p class="ti-live" data-ti-desc><strong>Ease-Out</strong> — entra rápido e pousa devagar: o clássico para um GC.</p>
                         <figcaption class="rc-cap">Demonstração interativa: o lower third entra pelos keyframes de posição e opacidade; o gráfico mostra a curva de easing escolhida e o ponto que percorre a curva no tempo.</figcaption>
                     </figure>
+                </div>
+
+                <!-- ─── Destaque: Legendas Profissionais, Karaokê e Acessibilidade (4B) ─── -->
+                <div class="rc-idx-spot" id="legendas" aria-labelledby="legendas-titulo">
+                    <div class="split rc-split rc-idx-grid">
+                        <div class="rc-idx-spot__copy">
+                            <p class="eyebrow eyebrow--amber" data-reveal>Legendas profissionais, karaokê e acessibilidade · Estágio 4B ✅</p>
+                            <h3 class="rc-idx-spot__title" id="legendas-titulo" data-reveal>Do depoimento transcrito à legenda pronta para cinema, YouTube e TV — sem sair da timeline</h3>
+                            <p class="rc-idx-spot__lead" data-reveal>Chega de ajustar quebras na mão ou descobrir erros de leitura depois do render. O CapIAu-Talho gera, refina pela voz, posiciona desviando de GCs e Libras, revisa no Índice e exporta em <strong>8 formatos pelo servidor</strong>.</p>
+                            <ul class="rc-points" role="list" data-reveal-stagger="70">
+                                <li data-reveal><strong>Assistente Gerar legendas (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>):</strong> prévia ao vivo antes de aplicar, escolha das pistas de áudio, recorte por <code class="inline">IN–OUT</code> e regeneração que preserva legendas já editadas e falas paralelas/CC.</li>
+                                <li data-reveal><strong>Modo Clássico e Karaokê dinâmico:</strong> padrão profissional (<code class="inline">42 caracteres × 2 linhas</code> e <code class="inline">≤ 17 cps</code>), snap a cortes, desvio automático de GCs e janela de Libras (sobe ao topo com <code class="inline">posY: -42</code> e segue arrastável no monitor), travessão de diálogo, zero palavra órfã e destaque palavra a palavra idêntico no player e no MP4.</li>
+                                <li data-reveal><strong>Sincronia real pela voz e anti-alucinação:</strong> refino dos tempos sobre o envelope acústico respeitando cada falante (<code class="inline">speaker_id</code>), alinhamento ao relógio do arquivo (<code class="inline">aresample</code>) e auditoria em decodificação única PCM que filtra palavras inventadas no silêncio.</li>
+                                <li data-reveal><strong>Revisão no Índice (<code class="inline">4B-idx</code>) e 3 ferramentas MCP:</strong> filtros <em>Legendas</em> e <em>Leg. c/ aviso</em>, selos <code class="inline">&gt;17 CPS</code>, <code class="inline">&gt;42×2</code>, <strong>PISCA CORTE</strong> e <strong>ÓRFÃ</strong>, clique direto em <strong>ESCUTAR</strong>/<strong>CONFIRMAR</strong>/<strong>REVISADO</strong> (1 <kbd>Ctrl</kbd>+<kbd>Z</kbd>) e ponte MCP (<code class="inline">get/update/export_sequence_subtitles</code>) respeitando pistas travadas.</li>
+                                <li data-reveal><strong>8 formatos no servidor + acessibilidade:</strong> <code class="inline">.srt</code>, <code class="inline">.vtt</code> (opção <code class="inline">por_palavra</code>), <code class="inline">.ass</code> (estilos por variante, topo e <code class="inline">{\k}</code>), <code class="inline">.srv3</code> (YouTube desviando de Libras/GC), pacote cinema <strong>DCP</strong> (<code class="inline">_DCP24.srt</code>, <code class="inline">_SMPTE.xml</code>, <code class="inline">_Interop.xml</code>), acessibilidade <strong>CC/LSE</strong> (<code class="inline">[Falante]</code> e eventos de som), relatório <code class="inline">_REVISAO.md</code>, <code class="inline">.srt</code> automático ao lado de <code class="inline">.otio</code>/<code class="inline">.xml</code> e <strong>24 configurações <code class="inline">legendas.*</code></strong>.</li>
+                            </ul>
+                            <div class="cluster rc-idx-actions" data-reveal>
+                                <span class="chip chip--emerald"><span class="chip__dot"></span>Local · 100% no servidor</span>
+                                <span class="chip chip--cyan">24 configs legendas.*</span>
+                                <span class="chip chip--amber">8 formatos + CC/LSE</span>
+                                <a class="link-arrow" href="plano.html#stage-4B">Ver no Plano Vivo (4B)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                                <a class="link-arrow" href="https://github.com/fernangcortes/capiau-talho-v03/wiki/12.-Titler-NLE-Legendas-e-Animacao">Guia completo na wiki<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                            </div>
+                        </div>
+
+                        <figure class="rc-demo idx-demo" data-reveal="right">
+                            <div class="rc-panel idx-panel">
+                                <div class="rc-panel__bar" aria-hidden="true">
+                                    <span class="rc-panel__title"><span class="rc-led rc-led--amber"></span>Legendas · Revisão 4B-idx</span>
+                                    <span class="rc-panel__meta">4 legendas · 1 aviso</span>
+                                </div>
+                                <div class="rc-idx-filters" aria-hidden="true">
+                                    <span class="idx-pill is-active">Legendas (4)</span>
+                                    <span class="idx-pill is-alert">Leg. c/ aviso (1)</span>
+                                    <span class="idx-pill">42×2</span>
+                                    <span class="idx-pill">≤17 cps</span>
+                                </div>
+                                <div class="table-wrap idx-table-wrap">
+                                    <table class="idx-table">
+                                        <caption class="sr-only">Exemplo ilustrativo de revisão de legendas no Índice de Sequência com desvio de GC e modos clássico e karaokê</caption>
+                                        <thead>
+                                            <tr><th scope="col">Pista</th><th scope="col">Legenda</th><th scope="col">Entrada</th><th scope="col">Ritmo</th><th scope="col">Status</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr class="is-now">
+                                                <td><span class="idx-track idx-track--v">L1</span></td>
+                                                <td class="idx-name">Clássica · 2 linhas equilibradas</td>
+                                                <td class="idx-tc">00:01:08:12</td>
+                                                <td class="idx-tc">14,2 cps</td>
+                                                <td><span class="idx-badge idx-badge--now">REVISADO</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="idx-track idx-track--v">L1</span></td>
+                                                <td class="idx-name">Desvio automático de GC (posY -42)</td>
+                                                <td class="idx-tc">00:01:22:04</td>
+                                                <td class="idx-tc">15,0 cps</td>
+                                                <td><span class="idx-badge idx-badge--violet">TOPO · GC</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="idx-track idx-track--v">L1</span></td>
+                                                <td class="idx-name">Fala rápida próxima ao corte</td>
+                                                <td class="idx-tc">00:01:41:18</td>
+                                                <td class="idx-tc">19,4 cps</td>
+                                                <td><span class="idx-badge idx-badge--amber">&gt;17 CPS · CONFIRMAR</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="idx-track idx-track--a">L2</span></td>
+                                                <td class="idx-name">Karaokê dinâmico · palavra a palavra</td>
+                                                <td class="idx-tc">00:02:04:00</td>
+                                                <td class="idx-tc">12,8 cps</td>
+                                                <td><span class="idx-badge idx-badge--now">KARAOKÊ</span></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="idx-foot" aria-hidden="true">
+                                    <span class="idx-follow"><i></i>Alt+Shift+C · Refino pela voz</span>
+                                    <span class="idx-csv">SRT · VTT · ASS · SRV3 · DCP</span>
+                                </div>
+                            </div>
+                            <figcaption class="rc-cap">Ilustração do fluxo de legendas 4B: geração automática com desvio de GC, revisão clicável no Índice e exportação padronizada no servidor em 8 formatos.</figcaption>
+                        </figure>
+                    </div>
                 </div>
             </div>
         </section>
@@ -904,7 +989,7 @@
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
                             <li data-reveal><strong>OpenTimelineIO (<code class="inline">.otio</code>):</strong> o Kdenlive 25.04+ abre nativamente; a wiki do projeto lista também o DaVinci Resolve.</li>
                             <li data-reveal><strong>XML do Final Cut Pro 7 (<code class="inline">.xml</code>):</strong> Premiere, Resolve e Final Cut importam.</li>
-                            <li data-reveal><strong>EDL</strong> para suítes de pós e de cor mais antigas (pista única), <strong>MP4</strong> renderizado pelo FFmpeg, legendas em <strong>SRT</strong> e <strong>VTT</strong> e relatório do <a class="inline-link" href="#indice-sequencia">Índice de Sequência</a> em <strong>CSV</strong>.</li>
+                            <li data-reveal><strong>EDL</strong> para suítes de pós e de cor mais antigas (pista única), <strong>MP4</strong> renderizado pelo FFmpeg, <strong>8 formatos de legenda pelo servidor</strong> (<strong>SRT</strong>, <strong>VTT</strong> com <code class="inline">por_palavra</code>, <strong>ASS</strong>, <strong>SRV3</strong> YouTube, <strong>DCP</strong> <code class="inline">_DCP.srt</code>/<code class="inline">_SMPTE.xml</code>/<code class="inline">_Interop.xml</code>, acessibilidade <strong>CC/LSE</strong> e relatório <code class="inline">_REVISAO.md</code>, com <code class="inline">.srt</code> automático ao lado de <code class="inline">.otio</code>/<code class="inline">.xml</code>) e relatório do <a class="inline-link" href="#indice-sequencia">Índice de Sequência</a> em <strong>CSV</strong>.</li>
                             <li data-reveal><strong>Usar proxies locais:</strong> uma opção na exportação aponta para os proxies, para montar offline em outra máquina.</li>
                         </ul>
                     </div>
@@ -926,13 +1011,14 @@
                                         <tr data-ex-row><th scope="row"><code>.xml</code><small>Final Cut Pro 7</small></th><td class="is-n" data-l="Kdenlive 25.04+"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Premiere Pro"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="DaVinci Resolve"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="Final Cut Pro"><i></i><span class="sr-only">sim</span></td><td class="is-n" data-l="Pós e cor legadas"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Players e web"><span class="sr-only">não documentado</span></td></tr>
                                         <tr data-ex-row><th scope="row"><code>.edl</code><small>pista única</small></th><td class="is-n" data-l="Kdenlive 25.04+"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Premiere Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="DaVinci Resolve"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Final Cut Pro"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Pós e cor legadas"><i></i><span class="sr-only">sim</span></td><td class="is-n" data-l="Players e web"><span class="sr-only">não documentado</span></td></tr>
                                         <tr data-ex-row><th scope="row"><code>.mp4</code><small>render pelo FFmpeg</small></th><td class="is-n" data-l="Kdenlive 25.04+"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Premiere Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="DaVinci Resolve"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Final Cut Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Pós e cor legadas"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Players e web"><i></i><span class="sr-only">sim</span></td></tr>
-                                        <tr data-ex-row><th scope="row"><code>.srt</code> <code>.vtt</code><small>legendas</small></th><td class="is-n" data-l="Kdenlive 25.04+"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Premiere Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="DaVinci Resolve"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Final Cut Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Pós e cor legadas"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Players e web"><i></i><span class="sr-only">sim</span></td></tr>
+                                        <tr data-ex-row><th scope="row"><code>.srt</code> <code>.vtt</code> <code>.ass</code> <code>.srv3</code><small>legendas e karaokê</small></th><td class="is-y" data-l="Kdenlive 25.04+"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="Premiere Pro"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="DaVinci Resolve"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="Final Cut Pro"><i></i><span class="sr-only">sim</span></td><td class="is-n" data-l="Pós e cor legadas"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Players e web"><i></i><span class="sr-only">sim</span></td></tr>
+                                        <tr data-ex-row><th scope="row"><code>DCP</code> <code>_REVISAO.md</code><small>SMPTE · Interop · CC/LSE</small></th><td class="is-n" data-l="Kdenlive 25.04+"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Premiere Pro"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="DaVinci Resolve"><span class="sr-only">não documentado</span></td><td class="is-n" data-l="Final Cut Pro"><span class="sr-only">não documentado</span></td><td class="is-y" data-l="Pós e cor legadas"><i></i><span class="sr-only">sim</span></td><td class="is-y" data-l="Players e web"><i></i><span class="sr-only">sim</span></td></tr>
                                     </tbody>
                                 </table>
                             </div>
                             <p class="ex-legend"><span><i class="ex-lg"></i>caminho documentado pelo projeto</span><span><i class="ex-lg ex-lg--star"></i>abre nativamente</span><span><i class="ex-lg ex-lg--n"></i>sem caminho documentado</span></p>
                         </div>
-                        <figcaption class="rc-cap">Matriz de formatos e destinos: .otio abre nativamente no Kdenlive 25.04+ e é listado para o Resolve; .xml vai para Premiere, Resolve e Final Cut; .edl atende suítes de pós e cor legadas; .mp4 e as legendas .srt/.vtt servem a players e à web.</figcaption>
+                        <figcaption class="rc-cap">Matriz de formatos e destinos: .otio abre nativamente no Kdenlive 25.04+ e é listado para o Resolve; .xml vai para Premiere, Resolve e Final Cut; .edl atende suítes de pós e cor legadas; .mp4, as legendas .srt/.vtt/.ass/.srv3 e o pacote DCP (SMPTE/Interop) + _REVISAO.md atendem cinema, NLEs, acessibilidade CC/LSE e web.</figcaption>
                     </figure>
                 </div>
             </div>

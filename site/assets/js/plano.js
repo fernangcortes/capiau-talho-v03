@@ -4,7 +4,7 @@
    - Seletor de lente global (Completa · Montador · Programador)
    - Mapa interativo de dependências em 4 pistas estilo timeline NLE
    - Diário de obra (Planejado × Realizado × Mudanças pelo caminho em 0A–2A e 3A)
-   - Raio-X completo das 36 frentes (0A–7D) com esquemas SVG e código com tooltips
+   - Raio-X completo das 38 frentes (0A–7D) com esquemas SVG e código com tooltips
    - Tradutor de tecniquês filtrável
    ========================================================================== */
 (() => {
@@ -152,11 +152,11 @@
             id: "2D",
             title: "Estágio 2D — Múltiplas Timelines em Abas & Clone Isolado (IA) (Task 25)",
             status: "done",
-            statusLabel: "✅ Concluído na main · 🟡 Revisão T4 aguardando merge",
-            commits: "23e464d..25b7e69 · 0d00038 · 4fc8ecf · merge 8afde06 · T4 cd6e9a2 / e19ff33 / ba7ad7d",
+            statusLabel: "✅ Concluído na main · Revisão T4 integrada",
+            commits: "23e464d..25b7e69 · 0d00038 · 4fc8ecf · merge 8afde06 · T4 cd6e9a2 / e19ff33 / ba7ad7d / c9c2eed",
             planned: "Sobre o TimelineSequenceState (1A) e o schema v2 (Gate H3): várias sequências por projeto em abas, autosave isolado por aba, cache de render separado por sequence_id e a base dos clones em que a IA vai editar no 3B.",
             delivered: "Barra de abas de sequência acima da timeline: nova (+ ou Ctrl+Alt+N), trocar (Ctrl+Alt+[ / ]), renomear com duplo clique, salvar (Ctrl+S, bolinha de não salvo), salvar como nova versão, duplicar, fechar (Ctrl+Alt+W, sempre fica uma sequência comum), excluir do banco e abrir sequências salvas. Abas abertas, ordem e aba ativa voltam ao reabrir o projeto, com recuperação de rascunho. Copiar e colar entre abas com transitionId refeito, pistas sem colisão, conversão de fps e desfazer atômico. Clone isolado (IA): cópia com kind ai_clone e parent_timeline_id, selo IA na aba, para experimentar sem risco hoje e para a IA/MCP editar no 3B. A barra de abas é retrátil (seta ou duplo clique no vazio, linha ciano de 4px, estado salvo).",
-            changed: "Na junção com a main (2B) o roteiro no editor real achou um áudio fantasma: migrateCutsToAV criava áudio na A1 para clipe colado sem par e para geradores (fundo de cor, ajuste, texto) ao reabrir a aba. Corrigido em 0d00038 com autoteste próprio. A barra retrátil (4fc8ecf) entrou a pedido, e o duplo clique no vazio da barra passou a recolher a própria barra em vez do cabeçalho da timeline. 4 autotestes antigos (3point_editing, tema_tokens, timeline_io, video_transitions) já falhavam na main e seguem pendentes; o 2D soma 3 cores fora de token. A revisão T4 de 18/12/2026 corrigiu saves concorrentes e recuperação de rascunhos (cd6e9a2), clipboard/transições/pistas (e19ff33) e autenticação/sincronização da API (ba7ad7d). As três correções estão publicadas nas branches fix/2d-t4-abas, fix/2d-t4-clipboard e fix/2d-t4-api, aguardando merge; validação: 10/10 + 6/6 em abas, 8/8 + 6/6 em clipboard e 6 testes da API.",
+            changed: "Na junção com a main (2B) o roteiro no editor real achou um áudio fantasma: migrateCutsToAV criava áudio na A1 para clipe colado sem par e para geradores (fundo de cor, ajuste, texto) ao reabrir a aba. Corrigido em 0d00038 com autoteste próprio. A barra retrátil (4fc8ecf) entrou a pedido, e o duplo clique no vazio da barra passou a recolher a própria barra em vez do cabeçalho da timeline. A revisão T4 de 18/12/2026 foi integrada na main em 19/12/2026 (saves concorrentes e rascunhos cd6e9a2, clipboard/transições/pistas e19ff33, autenticação/sincronização da API ba7ad7d e botão Salvar do export c9c2eed), restando apenas 2 pendências menores anotadas em a95b887 (4 rotas de escrita ainda sem Bearer e ordem vertical de pistas novas ao colar).",
         },
         {
             id: "DOC",
@@ -191,12 +191,12 @@
         {
             id: "4B",
             title: "Estágio 4B — Legendas Profissionais, Karaokê, Auditoria de Voz e 4B-idx",
-            status: "wip",
-            statusLabel: "🔧 Na branch feat/4b-legendas · teste manual feito · falta revisão T4 (Antigravity)",
-            commits: "10d29ae · revisão Claude f022cd6 · merge da main ac45fdc · correções dd86a73 / 5580924 · docs 58d8cd4 · teste manual 3eb4d5f",
+            status: "done",
+            statusLabel: "✅ Concluído na main · Revisão T4 lotes 1–4 OK",
+            commits: "merge 9785ae5 · T4 lotes 1–4: cbf3e56 · c69bf58 · e57c55f · 8d71629",
             planned: "Frente C (E0–E9): legendas no padrão de cinema/streaming (42×2, 17 cps, 5/6–7 s), karaokê palavra a palavra com a tipografia do player, trava contra palavras inventadas no silêncio, exportação pelo servidor (matando o gerador JS solto em panels.js) e o gancho 4B-idx no Índice.",
-            delivered: "Assistente Gerar legendas (Alt+Shift+C) com prévia, modo clássico e karaokê, IN–OUT, escolha de pistas e regeneração que preserva as legendas editadas; agrupamento com snap a cortes, desvio de GC, diálogo com travessão e posição para Libras; auditoria de voz e filtro de alucinação no silêncio final (alucinacao.py, legendas_fonte.py); exportação SRT/VTT/ASS/SRV3/DCP (SRT, SMPTE e Interop XML)/REVISAO.md, SRT ao lado do OTIO/XML; 22 configurações legendas.* no painel; 3 ferramentas MCP (get/update/export_sequence_subtitles); aba/filtro Legendas no Índice com selos CPS, 42×2, PISCA CORTE, ÓRFÃ e revisão ESCUTAR/CONFIRMAR.",
-            changed: "A revisão do Claude Code (18/12) achou 12 problemas e o reteste achou mais 2; todos corrigidos em 19/12: OTIO/XML e todo export de legenda pelo modal davam 500 (função inexistente), o assistente quebrava com ReferenceError, karaokê editado não acendia a última palavra e saía com o texto antigo no ASS/VTT, regenerar um trecho apagava o resto, idioma sem validação gravava fora da pasta, 21 das 22 configurações eram ignoradas, karaokê poluía o filtro de avisos, o Índice comparava a legenda errada e não via cortes, DCP fixo em 24 fps, MCP editava GC e criava legenda no centro, e test_mcp_3a com contagem antiga. Teste manual do Fernando (20/12, timelines 69 e 70 no Making of Monstro) achou legendas fora de sincronia, duas legendas no mesmo lugar, caixa de seleção torta, categoria sem efeito e a legenda do Daniel deslocada — esta por causa do proxy do vídeo 8, 4,14 s adiantado em relação ao original (realinhado provisoriamente). A timeline completa gerada pelo assistente achou mais 7: dedupe apagando palavras, CPS picando frases, falantes de vídeos diferentes misturados, falas simultâneas embaralhadas e uma sobre a outra, travessão entre entrevistas e MCP criando legenda na pista de GC. Tudo corrigido em 3eb4d5f. Faltam a revisão T4 no Antigravity e o merge na main.",
+            delivered: "Assistente Gerar legendas (Alt+Shift+C) com prévia ao vivo, modo clássico e karaokê via src/navegador/, IN–OUT, escolha de pistas e regeneração preservando legendas editadas e falas paralelas/CC; agrupamento com snap a cortes, desvio de GC e janela de Libras (posY -42 arrastável no monitor), diálogo com travessão e opção legendas.descartar_migalhas_corte; auditoria e refino de voz em decodificação única PCM (scipy.signal butter/sosfilt, POST /api/legendas/fonte com require_local_auth, speaker_id/tocados em refino_tempos.py, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO e alucinacao.py); exportação server-side em 8 formatos (SRT, VTT com por_palavra, ASS com variantes/topo/escape seguro, SRV3 YouTube, DCP SRT/SMPTE/Interop XML, CC/LSE, _REVISAO.md e SRT ao lado de OTIO/XML); 24 configurações legendas.*; 3 ferramentas MCP (get/update/export_sequence_subtitles; lite=11, full=32); aba/filtro Legendas no Índice (4B-idx) com selos CPS, 42×2, PISCA CORTE, ÓRFÃ e clique em ESCUTAR/CONFIRMAR/REVISADO (1 Ctrl+Z); e cenários 21–23 em tests/render_regressao/.",
+            changed: "A revisão do Claude Code (18/12) e o teste manual (20/12, timelines 69 e 70) foram seguidos pela revisão cruzada T4 em 4 lotes aprovados e verificados visualmente no Antigravity: Lote 1 (cbf3e56: regenMode, speed, falas paralelas, realocação oposta, migalhas); Lote 2 (c69bf58: geometria topo posY -42, legenda desativada oculta no monitor, máscara de desfoque, clique em revisão no Índice e aviso de não salvo no export); Lote 3 (e57c55f: ASS por variante/topo/escape seguro, VTT por palavra CC, _REVISAO.md e MCP no-op/pista travada/lado oposto); Lote 4 (8d71629: refino respeitando speaker_id e tocados, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO, require_local_auth + decodificação única PCM 2×→1× FFmpeg e cenários 21–23 com receipts). Integrado na main em 9785ae5 (Trem 2 encerrado; 4G.3 destravado).",
         },
     ];
 
@@ -653,32 +653,34 @@
             journey: "Concluído e validado com HLG real (IMG_2367.MOV, 39,57 dB proxy×master) e IMG_2826.CR2. A revisão T4 corrigiu bug crítico em media.py (proxy_path SDR virava None), adicionou guarda 409 contra regeneração concorrente e cancelamento em ingest.py/panels.js.",
         },
         {
-            id: "4B", stage: 4, track: "v2", status: "wip", statusLabel: "🔧 Na branch · teste manual feito · falta revisão T4",
-            meta: "Branch feat/4b-legendas · 10d29ae + correções dd86a73 / 5580924 / 3eb4d5f · aguardando T4 (Antigravity)",
-            origin: "C_legendas.md (E0–E9)",
-            title: "Legendas Profissionais & Karaokê via D1",
-            deps: ["1C"], unlocks: ["4C", "4E"],
+            id: "4B", stage: 4, track: "v2", status: "done", statusLabel: "✅ Concluído na main · Revisão T4 lotes 1–4 OK",
+            meta: "Merge 9785ae5 · T4 cbf3e56 / c69bf58 / e57c55f / 8d71629",
+            origin: "C_legendas.md (E0–E9) · REVISAO_4B_CLAUDE_2026-12-18.md",
+            title: "Legendas Profissionais, Karaokê, Refino de Voz & 8 Formatos",
+            deps: ["1C"], unlocks: ["4C", "4E", "4G"],
             whyOrder: "Usa o navegador único (1C) para quebrar texto em tela e renderizar karaokê com tipografia idêntica ao player.",
             whatBreaks: "O código antigo exportava legendas por um blob JS solto em panels.js:2631 deixando subtitles_export.py morto.",
-            metaphor: "Substituir legendas improvisadas por uma oficina tipográfica que respeita regras de cinema (42×2, 17 cps).",
-            practical: "Quebra automática elegante em até 2 linhas de 42 caracteres, trava contra frases inventadas no silêncio, export .srt/.vtt/.ass direto do servidor e efeito karaokê.",
-            importance: "Traz padrão de exibição/TV para legendagem e mata lógica duplicada no cliente.",
+            metaphor: "Substituir legendas improvisadas por uma oficina tipográfica de cinema, YouTube e TV (42×2, 17 cps, karaokê e acessibilidade).",
+            practical: "Assistente Alt+Shift+C com prévia ao vivo, quebra elegante 42×2 / 17 cps, snap a cortes, desvio de GC/Libras (posY -42), refino pela voz respeitando cada falante, anti-alucinação em decodificação única PCM, 24 configs legendas.*, revisão clicável 4B-idx no Índice, 3 tools MCP (lite=11, full=32) e exportação server-side em 8 formatos (SRT, VTT, ASS, SRV3, DCP SRT/SMPTE/Interop, CC/LSE, _REVISAO.md).",
+            importance: "Traz padrão profissional de exibição/streaming/cinema para legendagem e mata a lógica duplicada no cliente.",
             diagram: [
-                { t: "Bloco 'legenda'", s: "42 chars × 2 · 17 cps", c: "cyan" },
-                { t: "/export/{srt,vtt,ass}", s: "subtitles_export.py", c: "emerald" },
-                { t: "Karaokê (D1)", s: "render via src/navegador/", c: "violet" },
+                { t: "Assistente Alt+Shift+C", s: "42×2 · 17 cps · voz", c: "cyan" },
+                { t: "/export/{8 formatos}", s: "subtitles_export.py", c: "emerald" },
+                { t: "Karaokê + 4B-idx + MCP", s: "src/navegador/ + 3 tools", c: "violet" },
             ],
             code: {
-                lang: "Python", label: "Rota unificada de legendas (Frente C)",
+                lang: "Python", label: "src/api/routes/narrative.py (rotas unificadas do 4B)",
                 lines: [
-                    "@router.get('/export/{fmt}')",
-                    "def export_subtitles(fmt: Literal['srt', 'vtt', 'ass'], seq_id: str):",
-                    "    blocks = {{format_broadcast_lines(cues, max_chars=42, max_cps=17)::Aplica regras de legibilidade e filtro anti-alucinação antes de gerar o arquivo.}}(cues)",
-                    "    return render_subtitle_file(blocks, fmt) # elimina blob morto de panels.js:2631",
+                    "@router.get('/api/timeline/{timeline_id}/export/{export_format}')",
+                    "def export_timeline(timeline_id: int, export_format: str, cc: bool = False, por_palavra: bool = False):",
+                    "    conteudo, sufixo, media_type = {{exportar_formato_legenda::Gera srt, vtt, ass, srv3, dcp_srt, smpte_xml, interop_xml e revisao_md no servidor (zero blob morto em panels.js).}}(seq, fmt, incluir_cc=cc, por_palavra=por_palavra)",
+                    "",
+                    "@router.post('/api/legendas/fonte', dependencies=[Depends({{require_local_auth::Exige token Bearer local e valida faixas Pydantic (video_ids <= 100, silencio_db [-80, 0]).}})])",
+                    "def legendas_fonte(payload: LegendasFontePayload): ... # decodificacao unica PCM (scipy butter/sosfilt)",
                 ],
             },
-            files: ["src/export/subtitles_export.py", "src/ui/js/panels.js"],
-            journey: "Implementado na branch feat/4b-legendas: o gerador client-side morto de panels.js saiu, as exportações vêm do servidor e o Índice ganhou a aba/filtro Legendas (4B-idx). A revisão do Claude Code achou 12 problemas (2 bloqueavam o merge) e o reteste mais 2; todos corrigidos e cobertos por testes em 19/12. O teste manual de 20/12 (timelines 69 e 70) achou mais problemas — inclusive o proxy do vídeo 8 desalinhado 4,14 s — corrigidos em 3eb4d5f. Antes do merge: revisão T4 no Antigravity.",
+            files: ["src/export/subtitles_export.py", "src/services/legendas_fonte.py", "src/transcription/refino_tempos.py", "src/ui/js/legendasUI.js", "src/ui/js/sequenceIndex.js", "src/tools/handlers.py"],
+            journey: "Concluído e integrado na main em 9785ae5 após revisão do Claude Code (18/12), teste manual nas timelines 69 e 70 (20/12) e revisão cruzada T4 em 4 lotes no Antigravity (cbf3e56, c69bf58, e57c55f, 8d71629). Coberto pelos cenários 21–23 em tests/render_regressao/ (needs_browser).",
         },
         {
             id: "4C", stage: 4, track: "a2", status: "done", statusLabel: "✅ Concluído",
@@ -788,6 +790,33 @@
             },
             files: ["src/ui/js/panels.js", "src/ui/js/timelineState.js"],
             journey: "Fase 0 obrigatória: pesquisar Forscene/Blackbird, ScriptSync, Text-Based Editing do Premiere, Descript, Reduct e Trint, e perguntar onde o roteiro mora, se mistura notas de B-roll, granularidade e folgas. Guardar como tipo de sequência exige Gate H3 (timeline.kind só aceita 'sequence' e 'ai_clone').",
+        },
+        {
+            id: "4G", stage: 4, track: "a2", status: "plan", statusLabel: "⏳ Fase 0 ✅ · destravado pós-4B",
+            meta: "Estimativa: ~1–1,5 sem · Fase 0 concluída em 21/12/2026",
+            origin: "PLANO_4G_VOCABULARIO_DO_PROJETO.md (4G.1–4G.5) · teste AssemblyAI keyterms_prompt (5f6e43d)",
+            title: "Vocabulário do Projeto: nomes certos na transcrição e nas legendas",
+            deps: ["4B", "4C"], unlocks: [],
+            whyOrder: "Usa a base de legendas do 4B (aviso 4G.3) e os motores/transcrição do 4C para corrigir nomes próprios sem retranscrever o acervo.",
+            whatBreaks: "Sem uma fonte única (créditos + roteiro + cadastro), ~290 nomes próprios saem errados na transcrição (ex.: 'Karin' certa 1× e errada 85×) e regras antigas em person.aliases chegam a contradizer os créditos do filme.",
+            metaphor: "Entregar ao estenógrafo e ao legendador o caderno oficial de elenco e equipe antes — e um revisor ortográfico de nomes próprios depois.",
+            practical: "Fonte única vocabulario_do_projeto() priorizando os créditos, curadoria do cadastro, revisão sem retranscrever (automática só com 0 falsos; resto como sugestão com histórico), aviso 'nome suspeito' no painel de legendas, keyterms_prompt na AssemblyAI e regras de estilo da legenda.",
+            importance: "Resolve nomes próprios em todo o acervo (teste de aceitação: 437 vídeos do projeto 2) com relatório antes de gravar.",
+            diagram: [
+                { t: "vocabulario_do_projeto()", s: "créditos > roteiro > cadastro", c: "amber" },
+                { t: "Revisão 4G.2 (H3)", s: "transcript_correcao + re-escuta", c: "cyan" },
+                { t: "4G.3 Legendas + ASR", s: "aviso 4B + keyterms_prompt", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Camadas do 4G sobre fonte única de vocabulário",
+                lines: [
+                    "vocab = {{vocabulario_do_projeto(project_id)::Une créditos (prioridade máxima), roteiro, cadastro confirmado e dicionário errado→certo em uma única fonte.}}",
+                    "sugestoes = revisar_transcricao_sem_retranscrever(conn, vocab)  # automático só com certeza (0 falsos)",
+                    "params = {'keyterms_prompt': {{vocab.termos_chave()::Injetado no envio à AssemblyAI, Whisper (initial_prompt) e Deepgram (keyterm).}}}",
+                ],
+            },
+            files: ["src/nlp/name_fixer.py", "src/transcription/motores.py", "src/db/schema.py", "src/ui/js/legendasUI.js"],
+            journey: "Fase 0 concluída em 21/12/2026 com teste de vocabulário na AssemblyAI (5f6e43d). Com o merge do 4B (9785ae5), a camada 4G.3 está destravada para o Trem 3; a gravação de transcript_correcao passa pelo Gate H3.",
         },
         {
             id: "5A", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
@@ -1487,7 +1516,7 @@
 
         if (!filtered.length) {
             listEl.innerHTML = `<div class="pl-empty">
-                <p>Nenhuma frente encontrada para esse filtro ou busca. Limpe a caixa de busca ou escolha <strong>Todos (31)</strong>.</p>
+                <p>Nenhuma frente encontrada para esse filtro ou busca. Limpe a caixa de busca ou escolha <strong>Todos (${STAGES.length})</strong>.</p>
             </div>`;
             return;
         }

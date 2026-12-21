@@ -984,7 +984,7 @@
         if (!root) return;
         const rows = $$("[data-ex-row]", root);
         const file = $("[data-ex-file]", root), bar = $("[data-ex-bar]", root);
-        const F = ["primeiro_corte.otio", "primeiro_corte.xml", "primeiro_corte.edl", "primeiro_corte.mp4", "primeiro_corte.srt"];
+        const F = ["primeiro_corte.otio", "primeiro_corte.xml", "primeiro_corte.edl", "primeiro_corte.mp4", "primeiro_corte.srt", "primeiro_corte_SMPTE.xml"];
         const CYC = 2.6;
         let cur = -1;
         T.loop(root, (t) => {
