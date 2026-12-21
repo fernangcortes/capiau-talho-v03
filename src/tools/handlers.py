@@ -1608,16 +1608,42 @@ def _garantir_pista_texto(tracks: List[Dict[str, Any]], nome: str) -> Dict[str, 
     return nova
 
 
-def _pistas_candidatas_legenda(tracks: List[Dict[str, Any]], clips: List[Dict[str, Any]]):
-    """Pista das legendas (nunca a de GC), depois "Legendas 2" … "Legendas 9"."""
-    base = next((t for t in tracks if t.get("kind") == "text"
-                 and str(t.get("name") or "").strip().lower() == "legendas"), None)
+def _listar_pistas_candidatas_legenda(
+    tracks: List[Dict[str, Any]], clips: List[Dict[str, Any]]
+) -> List[Tuple[str, Optional[Dict[str, Any]]]]:
+    """Lista candidatas (nome, pista_ou_None) sem mutar `tracks`: Legendas, depois Legendas 2..9."""
+    base = next(
+        (
+            t for t in tracks
+            if t.get("kind") == "text"
+            and str(t.get("name") or "").strip().lower() == "legendas"
+        ),
+        None,
+    )
     if base is None:
-        base = next((t for t in tracks if t.get("kind") == "text"
-                     and any(_eh_clipe_legenda(c) and c.get("track") == t.get("id") for c in clips)), None)
-    yield base or _garantir_pista_texto(tracks, "Legendas")
+        base = next(
+            (
+                t for t in tracks
+                if t.get("kind") == "text"
+                and any(_eh_clipe_legenda(c) and c.get("track") == t.get("id") for c in clips)
+            ),
+            None,
+        )
+    candidatas: List[Tuple[str, Optional[Dict[str, Any]]]] = [
+        (str(base.get("name") or "Legendas") if base is not None else "Legendas", base)
+    ]
     for k in range(2, 10):
-        yield _garantir_pista_texto(tracks, f"Legendas {k}")
+        nome = f"Legendas {k}"
+        existente = next(
+            (
+                t for t in tracks
+                if t.get("kind") == "text"
+                and str(t.get("name") or "").strip().lower() == nome.lower()
+            ),
+            None,
+        )
+        candidatas.append((nome, existente))
+    return candidatas
 
 
 def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
@@ -1632,12 +1658,18 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
 
         clips = list(seq.get("clips") or seq.get("cuts") or [])
         tracks = list(seq.get("tracks") or [])
+        tracks_by_id = {
+            str(t.get("id")): t
+            for t in tracks
+            if isinstance(t, dict) and t.get("id") is not None
+        }
         by_id = {str(c.get("id")): c for c in clips if isinstance(c, dict) and c.get("id") is not None}
 
         atualizados = 0
         criados = 0
         nao_encontrados = []
         recusados = []
+        recusados_pista_travada = []
         recusados_sobreposicao = []
         aparados = []
         realocados = []
@@ -1650,14 +1682,26 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                 # GC, lower third, título comum ou vídeo: esta ferramenta não mexe neles.
                 recusados.append(cid)
             elif cid and alvo is not None:
+                pista_alvo = tracks_by_id.get(str(alvo.get("track")))
+                if pista_alvo and pista_alvo.get("locked"):
+                    recusados_pista_travada.append(cid)
+                    continue
                 c = alvo
+                antes = copy.deepcopy(c)
                 leg = dict(c.get("legenda") or {"v": 1, "modo": "classica", "tipo": "fala"})
                 rev = dict(leg.get("revisao") or {"status": "pendente", "tag": "", "nota": ""})
+                mudou_leg = False
+                mudou_rev = False
+
                 if upd.get("text") is not None:
-                    c["text"] = str(upd["text"])
-                    leg["editada"] = True
+                    novo_texto = str(upd["text"])
+                    if novo_texto != str(c.get("text", "")):
+                        c["text"] = novo_texto
+                        leg["editada"] = True
+                        mudou_leg = True
                 if upd.get("falante_tag") is not None:
                     leg["falante_tag"] = str(upd["falante_tag"])
+                    mudou_leg = True
                 if upd.get("posicao") is not None:
                     leg["posicao"] = str(upd["posicao"])
                     leg["ancora"] = "topo" if leg["posicao"] == "topo" else "baixo"
@@ -1672,14 +1716,19 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                                     ef["y"] = novo_pos_y
                                 if "posY" in ef:
                                     ef["posY"] = novo_pos_y
+                    mudou_leg = True
                 if upd.get("tipo") is not None:
                     leg["tipo"] = str(upd["tipo"])
+                    mudou_leg = True
                 if upd.get("revisao_status") is not None:
                     rev["status"] = str(upd["revisao_status"])
+                    mudou_rev = True
                 if upd.get("revisao_tag") is not None:
                     rev["tag"] = str(upd["revisao_tag"])
+                    mudou_rev = True
                 if upd.get("revisao_nota") is not None:
                     rev["nota"] = str(upd["revisao_nota"])
+                    mudou_rev = True
                 if upd.get("start_s") is not None or upd.get("duration_s") is not None:
                     novo_ini = max(0.0, float(upd["start_s"])) if upd.get("start_s") is not None \
                         else float(c.get("timeline_start") or 0.0)
@@ -1703,29 +1752,75 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                         c["timeline_start"] = round(faixa[0] / fps, 6)
                         c["in"] = 0.0 if upd.get("duration_s") is not None else float(c.get("in") or 0.0)
                         c["out"] = round(float(c["in"]) + (faixa[1] - faixa[0]) / fps, 6)
-                leg["revisao"] = rev
-                c["legenda"] = leg
-                atualizados += 1
+                if mudou_rev:
+                    leg["revisao"] = rev
+                    mudou_leg = True
+                if mudou_leg:
+                    c["legenda"] = leg
+                if c != antes:
+                    atualizados += 1
             elif not cid and upd.get("text"):
                 dur_s = max(0.5, float(upd.get("duration_s") or 2.0))
                 s_q = int(round(max(0.0, float(upd.get("start_s") or 0.0)) * fps))
                 e_q = s_q + max(1, int(round(dur_s * fps)))
-                pista_txt, faixa = None, None
-                for k, pista in enumerate(_pistas_candidatas_legenda(tracks, clips)):
-                    if pista.get("locked"):
+                candidatas = _listar_pistas_candidatas_legenda(tracks, clips)
+                pista_txt, faixa, k_escolhido = None, None, -1
+                tentadas_abertas = 0
+                puladas_travadas = 0
+                for k, (nome_cand, pista) in enumerate(candidatas):
+                    if pista is not None and pista.get("locked"):
+                        puladas_travadas += 1
                         continue
-                    faixa = _encaixar_na_pista(clips, pista["id"], s_q, e_q, fps)
+                    tentadas_abertas += 1
+                    if pista is None:
+                        pista = _garantir_pista_texto(tracks, nome_cand)
+                        tracks_by_id[str(pista["id"])] = pista
+                        candidatas[k] = (nome_cand, pista)
+                        faixa = (s_q, e_q)
+                    else:
+                        faixa = _encaixar_na_pista(clips, pista["id"], s_q, e_q, fps)
                     if faixa:
                         pista_txt = pista["id"]
+                        k_escolhido = k
                         if k > 0:
                             realocados.append(pista.get("name"))
                         break
                 if not faixa:
-                    recusados_sobreposicao.append({"novo_indice": idx, "colidiria_com": "Legendas 1–9 ocupadas"})
+                    if tentadas_abertas == 0 and puladas_travadas > 0:
+                        recusados_pista_travada.append(
+                            {"novo_indice": idx, "motivo": "todas as pistas de legenda estão travadas"}
+                        )
+                    else:
+                        recusados_sobreposicao.append({"novo_indice": idx, "colidiria_com": "Legendas 1–9 ocupadas"})
                     continue
                 if faixa != (s_q, e_q):
                     aparados.append(f"novo_{idx}")
+                tipo = str(upd.get("tipo") or "som")
                 pos = str(upd.get("posicao") or "centro")
+                if k_escolhido > 0 and tipo != "som":
+                    choques_base: List[Dict[str, Any]] = []
+                    for j in range(k_escolhido):
+                        p_ant = candidatas[j][1]
+                        if p_ant is None:
+                            continue
+                        col = [
+                            o for o in clips
+                            if _eh_clipe_legenda(o)
+                            and str(o.get("track")) == str(p_ant.get("id"))
+                            and _intervalo_quadros(o, fps)[0] < faixa[1]
+                            and faixa[0] < _intervalo_quadros(o, fps)[1]
+                        ]
+                        if col:
+                            choques_base = col
+                            if j == 0:
+                                break
+                    if choques_base:
+                        ocupante_no_topo = any(
+                            (o.get("legenda") or {}).get("ancora") == "topo"
+                            or (o.get("legenda") or {}).get("posicao") == "topo"
+                            for o in choques_base
+                        )
+                        pos = "centro" if ocupante_no_topo else "topo"
                 novo = {
                     "id": f"leg_mcp_{int(time.time() * 1000)}_{idx}",
                     "type": "text",
@@ -1756,7 +1851,7 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
                     "legenda": {
                         "v": 1,
                         "modo": "classica",
-                        "tipo": str(upd.get("tipo") or "som"),
+                        "tipo": tipo,
                         "ancora": "topo" if pos == "topo" else "baixo",
                         "posicao": pos,
                         "falante_tag": str(upd.get("falante_tag") or ""),
@@ -1773,15 +1868,16 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
             else:
                 nao_encontrados.append(cid)
 
-        seq["tracks"] = tracks
-        seq["clips"] = clips
-        # updated_at avança: a aba aberta no editor compara este carimbo com o do
-        # rascunho local e percebe que o banco ficou mais novo (sequenceTabs).
-        conn.execute(
-            "UPDATE timeline SET sequence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (json.dumps(seq, ensure_ascii=False), tl_id),
-        )
-        conn.commit()
+        if atualizados > 0 or criados > 0:
+            seq["tracks"] = tracks
+            seq["clips"] = clips
+            # updated_at avança: a aba aberta no editor compara este carimbo com o do
+            # rascunho local e percebe que o banco ficou mais novo (sequenceTabs).
+            conn.execute(
+                "UPDATE timeline SET sequence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (json.dumps(seq, ensure_ascii=False), tl_id),
+            )
+            conn.commit()
 
     return json.dumps(
         {
@@ -1791,6 +1887,7 @@ def handle_update_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
             "criados": criados,
             "nao_encontrados": nao_encontrados,
             "recusados_nao_legenda": recusados,
+            "recusados_pista_travada": recusados_pista_travada,
             # Tempo pedido cairia em cima de outro clipe da mesma pista (nada foi sobreposto).
             "recusados_sobreposicao": recusados_sobreposicao,
             "aparados_para_nao_sobrepor": aparados,

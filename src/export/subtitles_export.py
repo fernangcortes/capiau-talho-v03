@@ -70,6 +70,82 @@ def _escape_vtt_text(text: str) -> str:
     )
 
 
+def _escape_ass_text(text: Any) -> str:
+    """Escapa texto livre para eventos ASS sem disparar tags de override ou quebras `\\N`.
+
+    Ordem crítica: substitui `\\` por `\\` + WORD JOINER (U+2060) ANTES de escapar
+    `{` e `}`, preservando `\\{` e `\\}` para o libass e impedindo que `\\N`/`\\n`/`\\h`
+    virem quebra de linha ou espaço rígido.
+    """
+    s = str(text or "").replace("\r", "")
+    s = s.replace("\\", "\\\u2060")
+    s = s.replace("{", "\\{").replace("}", "\\}")
+    return s
+
+
+def _sanear_fonte_ass(font_family: Any, padrao: str = "Montserrat") -> str:
+    """Retorna apenas o primeiro nome de fonte, sem vírgulas/aspas/quebras que corrompam `[V4+ Styles]`."""
+    for parte in str(font_family or "").replace("\r", " ").replace("\n", " ").split(","):
+        limpa = parte.strip().strip('"').strip("'").strip()
+        if limpa:
+            return limpa
+    return padrao
+
+
+def _escape_md_cell(value: Any) -> str:
+    """Escapa quebras de linha e `|` para células de tabela GFM."""
+    s = str(value or "").replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return s.replace("|", "\\|").strip()
+
+
+def _agrupar_palavras_em_linhas(
+    clip: Dict[str, Any],
+    palavras: List[Dict[str, Any]],
+    *,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+) -> Tuple[str, List[List[Dict[str, Any]]]]:
+    """Preserva quebras de linha (`\\n`) e `falante_tag` (com `incluir_cc=True`) no modo dinâmico."""
+    main_text = str(clip.get("text") or "").strip()
+    linhas_base = [ln.strip() for ln in main_text.splitlines() if ln.strip()]
+    leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
+    tag = str(leg.get("falante_tag") or "").strip()
+    usar_tag = bool(
+        incluir_cc
+        and tag
+        and leg.get("tipo") != "som"
+        and linhas_base
+        and not linhas_base[0].startswith("[")
+    )
+
+    tag_prefixo = ""
+    if usar_tag:
+        tag_prefixo = tag
+        if len(f"{tag} {linhas_base[0]}") <= max_cpl:
+            contagens = [len(ln.split()) for ln in linhas_base]
+        else:
+            tag_sent = tag.replace(" ", "\x00")
+            requebradas = _requebrar(f"{tag_sent} {' '.join(linhas_base)}", max_cpl=max_cpl)
+            contagens = []
+            for idx_ln, ln in enumerate(requebradas):
+                toks = ln.split()
+                if idx_ln == 0 and toks and toks[0] == tag_sent:
+                    toks = toks[1:]
+                contagens.append(len(toks))
+    else:
+        contagens = [len(ln.split()) for ln in linhas_base]
+
+    if not contagens or sum(contagens) != len(palavras):
+        return tag_prefixo, [list(palavras)]
+
+    linhas_pal: List[List[Dict[str, Any]]] = []
+    pos = 0
+    for qtd in contagens:
+        linhas_pal.append(list(palavras[pos:pos + qtd]))
+        pos += qtd
+    return tag_prefixo, linhas_pal
+
+
 def _format_mmss(seconds: float) -> str:
     s = max(0.0, float(seconds))
     return f"{int(s // 60):02d}:{s % 60:05.2f}"
@@ -364,15 +440,29 @@ def generate_vtt(
         palavras = palavras_karaoke_efetivas(clip) if (por_palavra and leg.get("modo") == "dinamica") else None
 
         if isinstance(palavras, list) and palavras:
-            partes = []
-            for p_idx, p in enumerate(palavras):
-                t_rel = float(p.get("i", 0.0) or 0.0)
-                w_txt = _escape_vtt_text(p.get("t", ""))
-                if p_idx == 0:
-                    partes.append(w_txt)
-                else:
-                    partes.append(f"<{_format_vtt_time(start_s + t_rel)}>{w_txt}")
-            texto = " ".join(partes)
+            tag_prefixo, linhas_pal = _agrupar_palavras_em_linhas(
+                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl
+            )
+            linhas_vtt: List[str] = []
+            p_idx = 0
+            for idx_ln, lp in enumerate(linhas_pal):
+                partes: List[str] = []
+                if idx_ln == 0 and tag_prefixo:
+                    partes.append(_escape_vtt_text(tag_prefixo))
+                for p in lp:
+                    t_rel = float(p.get("i", 0.0) or 0.0)
+                    w_txt = _escape_vtt_text(p.get("t", ""))
+                    if p_idx == 0:
+                        partes.append(w_txt)
+                    else:
+                        partes.append(f"<{_format_vtt_time(start_s + t_rel)}>{w_txt}")
+                    p_idx += 1
+                if partes:
+                    linhas_vtt.append(" ".join(partes))
+            sub_text = str(clip.get("subtext") or "").strip()
+            if sub_text:
+                linhas_vtt.extend(_escape_vtt_text(ln.strip()) for ln in sub_text.splitlines() if ln.strip())
+            texto = "\n".join(linhas_vtt)
         else:
             texto = "\n".join(_escape_vtt_text(ln) for ln in linhas)
 
@@ -407,6 +497,43 @@ def generate_ass(
         "Chapter": "Style: Chapter,Playfair Display,56,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,1,3,5,40,40,40,1",
         "Quote": "Style: Quote,Cormorant Garamond,46,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,1,0,0,100,100,1,0,1,1,2,5,80,80,40,1",
     }
+    variantes_estilo: Dict[Tuple[str, str, int, str, str, int], str] = {
+        ("classica", "Inter", 44, "&H00FFFFFF", "&H00FFFFFF", 2): "LegendaBase",
+        ("classica", "Inter", 44, "&H00FFFFFF", "&H00FFFFFF", 8): "LegendaTopo",
+    }
+    contadores_base: Dict[str, int] = {}
+
+    def _registrar_estilo_variante(
+        modo_cat: str,
+        base_name: str,
+        font_name: str,
+        font_size: int,
+        prim: str,
+        sec: str,
+        alignment: int,
+        bold: int,
+        outline: int,
+    ) -> str:
+        chave = (modo_cat, font_name, font_size, prim, sec, alignment)
+        existente = variantes_estilo.get(chave)
+        if existente is not None:
+            return existente
+        n = contadores_base.get(base_name, 0) + 1
+        contadores_base[base_name] = n
+        if n == 1 and base_name not in ("LegendaBase", "LegendaTopo"):
+            nome = base_name
+        else:
+            suf = n if base_name not in ("LegendaBase", "LegendaTopo") else n + 1
+            nome = f"{base_name}_{suf}"
+            while nome in styles:
+                suf += 1
+                nome = f"{base_name}_{suf}"
+        styles[nome] = (
+            f"Style: {nome},{font_name},{font_size},{prim},{sec},&H00000000,&H80000000,"
+            f"{bold},0,0,0,100,100,0,0,1,{outline},1,{alignment},40,40,{margin_v},1"
+        )
+        variantes_estilo[chave] = nome
+        return nome
 
     events: List[str] = []
     for clip in clipes:
@@ -419,20 +546,25 @@ def generate_ass(
         categoria = clip.get("textCategory", "subtitle")
 
         if leg:
+            alignment = 8 if leg.get("posicao") == "topo" else 2
             if leg.get("modo") == "dinamica":
-                style_name = "LegendaDinamica"
                 cores = leg.get("cores") or {}
                 prim = _color_hex_to_ass(cores.get("ativa", "#facc15"), "&H0015CCFA")
                 sec = _color_hex_to_ass(cores.get("apagada", "#ffffff"), "&H00FFFFFF")
-                styles["LegendaDinamica"] = (
-                    f"Style: LegendaDinamica,{clip.get('fontFamily') or 'Montserrat'},"
-                    f"{int(round(float(clip.get('fontSize') or 72)))},"
-                    f"{prim},{sec},&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,4,1,2,40,40,{margin_v},1"
+                font_name = _sanear_fonte_ass(clip.get("fontFamily"), "Montserrat")
+                font_size = max(1, int(round(float(clip.get("fontSize") or 72))))
+                base_name = "LegendaDinamicaTopo" if alignment == 8 else "LegendaDinamica"
+                style_name = _registrar_estilo_variante(
+                    "dinamica", base_name, font_name, font_size, prim, sec, alignment, bold=1, outline=4
                 )
-            elif leg.get("posicao") == "topo":
-                style_name = "LegendaTopo"
             else:
-                style_name = "LegendaBase"
+                font_name = _sanear_fonte_ass(clip.get("fontFamily"), "Inter")
+                font_size = max(1, int(round(float(clip.get("fontSize") or 44))))
+                prim = _color_hex_to_ass(clip.get("color", "#ffffff"), "&H00FFFFFF")
+                base_name = "LegendaTopo" if alignment == 8 else "LegendaBase"
+                style_name = _registrar_estilo_variante(
+                    "classica", base_name, font_name, font_size, prim, prim, alignment, bold=0, outline=3
+                )
         elif categoria == "lower_third":
             style_name = "LowerThird"
         elif categoria == "chapter":
@@ -457,9 +589,26 @@ def generate_ass(
             diff_cs = dur_cs - sum(ks)
             if ks:
                 ks[-1] = max(1, ks[-1] + diff_cs)
-            line_content = " ".join(f"{{\\k{k}}}{p.get('t', '')}" for k, p in zip(ks, palavras))
+            tag_prefixo, linhas_pal = _agrupar_palavras_em_linhas(
+                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl
+            )
+            linhas_ass: List[str] = []
+            k_idx = 0
+            for idx_ln, lp in enumerate(linhas_pal):
+                partes: List[str] = []
+                if idx_ln == 0 and tag_prefixo:
+                    partes.append(_escape_ass_text(tag_prefixo))
+                for p in lp:
+                    partes.append(f"{{\\k{ks[k_idx]}}}{_escape_ass_text(p.get('t', ''))}")
+                    k_idx += 1
+                if partes:
+                    linhas_ass.append(" ".join(partes))
+            sub_text = str(clip.get("subtext") or "").strip()
+            if sub_text:
+                linhas_ass.extend(_escape_ass_text(ln.strip()) for ln in sub_text.splitlines() if ln.strip())
+            line_content = "\\N".join(linhas_ass)
         else:
-            line_content = "\\N".join(linhas)
+            line_content = "\\N".join(_escape_ass_text(ln) for ln in linhas)
 
         pos_prefix = ""
         if leg and leg.get("posicao") == "dir":
@@ -701,8 +850,9 @@ def generate_revisao_md(sequence_or_cuts: Any, titulo: str = "Timeline") -> str:
         if not nota and not tag:
             continue
         start_s, _ = _janela_clipe(clip)
-        texto = str(clip.get("text", "")).replace("\n", " ").strip()
-        linha = f"| {_format_mmss(start_s)} | {texto} | {nota or tag} |"
+        texto = _escape_md_cell(clip.get("text", ""))
+        nota_cell = _escape_md_cell(nota or tag)
+        linha = f"| {_format_mmss(start_s)} | {texto} | {nota_cell} |"
         if tag == "ESCUTAR" or "ESCUTAR" in nota.upper():
             grupos["ESCUTAR"].append(linha)
         elif tag == "CONFIRMAR" or "CONFIRMAR" in nota.upper():

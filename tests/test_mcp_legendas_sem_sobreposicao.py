@@ -130,3 +130,33 @@ def test_legenda_nova_sobre_outra_desce_para_legendas_2(tl):
     nomes = [t["name"] for t in sorted(seq["tracks"], key=lambda t: t["order"])]
     assert nomes == ["GCs", "Legendas", "Legendas 2", "V1"]
     assert _sobreposicoes(seq) == []
+
+
+def test_mcp_realocacao_fala_para_legendas_2_usa_lado_oposto_e_pos_y(tl):
+    chamar, ler = tl
+    # l3 ocupa [29.9, 32.9] na base (centro). Fala nova colide -> Legendas 2 no topo (posY=-42).
+    r1 = chamar([{"text": "Fala paralela base.", "tipo": "fala", "start_s": 30.5, "duration_s": 1.5}])
+    assert r1["criados"] == 1 and r1["criados_em_outra_pista"] == ["Legendas 2"]
+    seq = ler()
+    nova_topo = next(c for c in seq["clips"] if c["text"] == "Fala paralela base.")
+    assert nova_topo["legenda"]["posicao"] == "topo"
+    assert nova_topo["legenda"]["ancora"] == "topo"
+    assert nova_topo["posY"] == -42
+
+    # Coloca uma legenda no topo em T2 [50.0, 52.0] via atualização e cria fala sobre ela -> centro/42.
+    r_add = chamar([{"text": "Ocupante topo.", "tipo": "fala", "posicao": "topo", "start_s": 50.0, "duration_s": 2.0}])
+    assert r_add["criados"] == 1
+    r2 = chamar([{"text": "Fala paralela topo.", "tipo": "fala", "start_s": 50.2, "duration_s": 1.5}])
+    assert r2["criados"] == 1 and r2["criados_em_outra_pista"] == ["Legendas 2"]
+    seq2 = ler()
+    nova_base = next(c for c in seq2["clips"] if c["text"] == "Fala paralela topo.")
+    assert nova_base["legenda"]["posicao"] == "centro"
+    assert nova_base["legenda"]["ancora"] == "baixo"
+    assert nova_base["posY"] == 42
+
+    # Evento CC/LSE (tipo="som") realocado mantém centro/42.
+    r3 = chamar([{"text": "[sirene]", "tipo": "som", "start_s": 31.0, "duration_s": 1.0}])
+    assert r3["criados"] == 1 and r3["criados_em_outra_pista"] == ["Legendas 3"]
+    seq3 = ler()
+    novo_som = next(c for c in seq3["clips"] if c["text"] == "[sirene]")
+    assert novo_som["legenda"]["posicao"] == "centro" and novo_som["posY"] == 42

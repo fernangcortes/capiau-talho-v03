@@ -183,3 +183,148 @@ def test_mcp_posicao_topo_e_base_sincroniza_pos_y(tmp_path, monkeypatch):
     assert leg_base["posY"] == 42 and leg_base["y"] == 42
     assert leg_base["effects"][0]["y"] == 42 and leg_base["effects"][0]["posY"] == 42
     assert leg_base["legenda"]["ancora"] == "baixo"
+
+
+def test_mcp_sem_mudanca_efetiva_nao_incrementa_atualizados_nem_avanca_updated_at(tmp_path, monkeypatch):
+    """Regressão #11 (Lote 3 T4): no-ops não incrementam atualizados nem alteram updated_at."""
+    db_path = tmp_path / "mcp_noop.db"
+    init_db(db_path)
+    seq = {
+        "version": 2,
+        "fps": 24,
+        "width": 1920,
+        "height": 1080,
+        "tracks": [{"id": "T1", "name": "Legendas", "kind": "text", "locked": False}],
+        "clips": [
+            {
+                "id": "l1", "type": "text", "textCategory": "subtitle", "track": "T1",
+                "timeline_start": 1.0, "in": 0.0, "out": 2.0, "text": "Um",
+                "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "posicao": "centro",
+                            "revisao": {"status": "pendente", "tag": "", "nota": ""}},
+            },
+            {
+                "id": "l2", "type": "text", "textCategory": "subtitle", "track": "T1",
+                "timeline_start": 3.5, "in": 0.0, "out": 2.0, "text": "Dois",
+                "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "posicao": "centro",
+                            "revisao": {"status": "pendente", "tag": "", "nota": ""}},
+            },
+            {
+                "id": "gc_1", "type": "text", "textCategory": "lower_third", "track": "T1",
+                "timeline_start": 0.0, "in": 0.0, "out": 1.0, "text": "Diretor",
+            },
+        ],
+    }
+    ts_orig = "2000-01-01 00:00:00"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO timeline (id, project_id, name, sequence_json, updated_at) VALUES (1, 1, 'Noop', ?, ?)",
+        (json.dumps(seq, ensure_ascii=False), ts_orig),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(str(db_path))
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(handlers, "get_db", _fake_db)
+
+    # 1. Overlap recusado sem outros campos.
+    ok, raw = registry.TOOL_REGISTRY.validate_and_execute(
+        "update_sequence_subtitles",
+        {"timeline_id": 1, "updates": [{"clip_id": "l2", "start_s": 1.2}]},
+    )
+    res = json.loads(raw)
+    assert ok and res["atualizados"] == 0 and res["recusados_sobreposicao"]
+    with _fake_db() as c:
+        assert c.execute("SELECT updated_at FROM timeline WHERE id = 1").fetchone()[0] == ts_orig
+
+    # 2. Mesmo texto / campos idênticos.
+    ok, raw = registry.TOOL_REGISTRY.validate_and_execute(
+        "update_sequence_subtitles",
+        {"timeline_id": 1, "updates": [{"clip_id": "l1", "text": "Um", "revisao_status": "pendente"}]},
+    )
+    res = json.loads(raw)
+    assert ok and res["atualizados"] == 0
+    with _fake_db() as c:
+        assert c.execute("SELECT updated_at FROM timeline WHERE id = 1").fetchone()[0] == ts_orig
+
+    # 3. Apenas GC recusado e clip_id inexistente.
+    ok, raw = registry.TOOL_REGISTRY.validate_and_execute(
+        "update_sequence_subtitles",
+        {"timeline_id": 1, "updates": [{"clip_id": "gc_1", "text": "Outro"}, {"clip_id": "nao_existe", "text": "X"}]},
+    )
+    res = json.loads(raw)
+    assert ok and res["atualizados"] == 0 and res["recusados_nao_legenda"] == ["gc_1"] and res["nao_encontrados"] == ["nao_existe"]
+    with _fake_db() as c:
+        assert c.execute("SELECT updated_at FROM timeline WHERE id = 1").fetchone()[0] == ts_orig
+
+
+def test_mcp_recusa_edicao_e_criacao_em_pista_travada(tmp_path, monkeypatch):
+    """Regressão #11 (Lote 3 T4): respeita pista locked=True na edição e na criação."""
+    db_path = tmp_path / "mcp_lock.db"
+    init_db(db_path)
+    tracks = [{"id": "T1", "name": "Legendas", "kind": "text", "locked": True, "order": 0}]
+    for k in range(2, 10):
+        tracks.append({"id": f"T{k}", "name": f"Legendas {k}", "kind": "text", "locked": True, "order": k - 1})
+    seq = {
+        "version": 2,
+        "fps": 24,
+        "width": 1920,
+        "height": 1080,
+        "tracks": tracks,
+        "clips": [
+            {
+                "id": "l_lock", "type": "text", "textCategory": "subtitle", "track": "T1",
+                "timeline_start": 1.0, "in": 0.0, "out": 2.0, "text": "Travada",
+                "legenda": {"v": 1, "modo": "classica", "tipo": "fala", "posicao": "centro"},
+            }
+        ],
+    }
+    ts_orig = "2000-01-01 00:00:00"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO timeline (id, project_id, name, sequence_json, updated_at) VALUES (1, 1, 'Lock', ?, ?)",
+        (json.dumps(seq, ensure_ascii=False), ts_orig),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(str(db_path))
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(handlers, "get_db", _fake_db)
+
+    ok, raw = registry.TOOL_REGISTRY.validate_and_execute(
+        "update_sequence_subtitles",
+        {
+            "timeline_id": 1,
+            "updates": [
+                {"clip_id": "l_lock", "text": "Tentar mudar"},
+                {"text": "Nova em travadas", "tipo": "fala", "start_s": 5.0, "duration_s": 2.0},
+            ],
+        },
+    )
+    res = json.loads(raw)
+    assert ok is True
+    assert res["atualizados"] == 0 and res["criados"] == 0
+    assert "l_lock" in res["recusados_pista_travada"]
+    assert any(isinstance(x, dict) and x.get("novo_indice") == 1 for x in res["recusados_pista_travada"])
+
+    with _fake_db() as c:
+        row = c.execute("SELECT sequence_json, updated_at FROM timeline WHERE id = 1").fetchone()
+    assert row[1] == ts_orig
+    salvo = json.loads(row[0])
+    assert len(salvo["tracks"]) == 9
+    assert salvo["clips"][0]["text"] == "Travada"
