@@ -154,3 +154,78 @@ def test_mascara_voz_fecha_oclusao_e_ignora_estalo():
     assert voz[150:156].all(), "oclusão de 50 ms (p, t, k) dentro da fala é voz"
     assert not voz[295:310].any(), "estalo de 30 ms não é voz"
     assert conf[100] and forte[120]
+
+
+def _ws(word, s, e, spk):
+    return {"word": word, "start_time": s, "end_time": e, "speaker_id": spk, "confidence": 0.99}
+
+
+def test_colapso_nao_cruza_speaker_id():
+    """#7: 2 curtas de A + 2 curtas de B não formam colapso de 4; expansão à esquerda respeita falante."""
+    en = _energia(5.0, [(0.8, 1.8, VOZ_DB), (2.2, 3.5, VOZ_DB)])
+    palavras = [
+        _ws("um", 1.00, 1.02, "A"),
+        _ws("dois", 1.02, 1.04, "A"),
+        _ws("três", 1.04, 1.06, "B"),
+        _ws("quatro", 1.06, 1.08, "B"),
+    ]
+    out, ajustes = refinar_tempos_palavras(palavras, en)
+    assert ajustes == []
+    assert [p["start_time"] for p in out] == [1.00, 1.02, 1.04, 1.06]
+
+    # Expansão à esquerda não absorve palavra no silêncio de outro falante.
+    palavras2 = [
+        _ws("antes", 1.98, 2.10, "A"),
+        _ws("um", 2.10, 2.12, "B"),
+        _ws("dois", 2.12, 2.14, "B"),
+        _ws("três", 2.14, 2.16, "B"),
+        _ws("fim.", 3.20, 3.40, "B"),
+    ]
+    out2, _ = refinar_tempos_palavras(palavras2, en)
+    assert out2[0]["start_time"] == 1.98 and "tempo_refinado" not in out2[0]
+    assert out2[1]["tempo_refinado"] == "COLAPSO_REDISTRIBUIDO"
+
+
+def test_colapso_nao_retoca_palavra_ja_tocada():
+    """#7: dois blocos colapsados colados não reabsorvem o final do 1º nem duplicam índice em ajustes."""
+    en = _energia(6.0, [(0.5, 1.5, VOZ_DB), (2.0, 3.0, VOZ_DB), (3.5, 5.0, VOZ_DB)])
+    palavras = [
+        _ws("a1", 1.80, 1.82, "A"),
+        _ws("a2", 1.82, 1.84, "A"),
+        _ws("a3", 1.84, 1.86, "A"),
+        _ws("b1", 1.86, 1.88, "B"),
+        _ws("b2", 1.88, 1.90, "B"),
+        _ws("b3", 1.90, 1.92, "B"),
+        _ws("fim.", 4.50, 4.80, "B"),
+    ]
+    out, ajustes = refinar_tempos_palavras(palavras, en)
+    indices = [a["indice"] for a in ajustes]
+    assert len(indices) == len(set(indices)), f"Índices duplicados em ajustes: {indices}"
+
+
+def test_caso_b_nao_cruza_speaker_id_nem_retoca_tocados():
+    """#7: Caso B não empurra palavra de A para a fala de B nem altera palavra já tocada por colapso."""
+    en = _energia(5.0, [(0.50, 1.60, VOZ_DB), (1.60, 1.95, FRACA_DB), (2.60, 4.0, VOZ_DB)])
+    palavras_spk = [
+        _ws("arte.", 0.96, 1.59, "A"),
+        _ws("E", 1.92, 2.07, "A"),
+        _ws("eu", 2.65, 2.68, "B"),
+        _ws("sou", 2.88, 2.97, "B"),
+    ]
+    out_spk, _ = refinar_tempos_palavras(palavras_spk, en)
+    assert out_spk[1]["start_time"] == 1.92 and "tempo_refinado" not in out_spk[1]
+
+    # Mesmo falante, mas a palavra seguinte inicia um bloco de colapso (já em `tocados`).
+    palavras_toc = [
+        _ws("arte.", 0.96, 1.59, "A"),
+        _ws("E", 1.92, 2.07, "A"),
+        _ws("eu", 2.65, 2.67, "A"),
+        _ws("sou", 2.67, 2.69, "A"),
+        _ws("a", 2.69, 2.71, "A"),
+        _ws("atriz.", 3.50, 3.80, "A"),
+    ]
+    out_toc, ajustes_toc = refinar_tempos_palavras(palavras_toc, en)
+    assert out_toc[2]["tempo_refinado"] == "COLAPSO_REDISTRIBUIDO"
+    assert out_toc[1]["start_time"] == 1.92 and "tempo_refinado" not in out_toc[1]
+    indices_toc = [a["indice"] for a in ajustes_toc]
+    assert len(indices_toc) == len(set(indices_toc))

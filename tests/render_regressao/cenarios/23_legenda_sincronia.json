@@ -5,7 +5,15 @@
   "marcadores": ["needs_browser", "paridade"],
   "fps": 24,
   "resolucao": [640, 360],
-  "fontes": {"1": "barras_a.mp4", "2": "barras_b.mp4"},
+  "fontes": {"1": "barras_a.mp4"},
+  "fontes_audio_sintetico": {
+    "2": {
+      "gerador": "seno",
+      "freq_hz": 440.0,
+      "dbfs": -18.0,
+      "duracao_s": 2.0
+    }
+  },
   "sequencia": {
     "version": 2,
     "fps": 24,

@@ -4,13 +4,16 @@ from __future__ import annotations
 import os
 import sqlite3
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+from scipy import signal
 
 from src.config import CONFIG
 from src.db.repositories.narrative import NarrativeRepository
+from src.media.ffmpeg import FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.transcription.alucinacao import (
     auditar_sincronia_voz,
     avaliar_transcricao,
@@ -102,6 +105,80 @@ FILTRO_AUDITORIA = "highpass=f=250,lowpass=f=3500"
 # contem como voz e o início da palavra não seja empurrado para a vogal.
 FILTRO_REFINO = "highpass=f=120,lowpass=f=7500"
 
+TAXA_ENERGIA_HZ = 16000
+BANDA_AUDITORIA_HZ = (250.0, 3500.0)
+BANDA_REFINO_HZ = (120.0, 7500.0)
+
+
+@lru_cache(maxsize=8)
+def _sos_passa_banda(hp_hz: float, lp_hz: float, taxa: int = TAXA_ENERGIA_HZ) -> np.ndarray:
+    """Filtros Butterworth de 2ª ordem em cascata (equivalente a `highpass=f=...,lowpass=f=...`)."""
+    sos_hp = signal.butter(2, hp_hz, btype="highpass", fs=taxa, output="sos")
+    sos_lp = signal.butter(2, lp_hz, btype="lowpass", fs=taxa, output="sos")
+    return np.vstack([sos_hp, sos_lp])
+
+
+def calcular_envelope_banda_10ms(
+    amostras_f32_ou_i16: np.ndarray,
+    hp_hz: float,
+    lp_hz: float,
+    taxa: int = TAXA_ENERGIA_HZ,
+) -> np.ndarray:
+    """Filtra o PCM em memória (`sosfilt`) e devolve envelope RMS em dB a cada 10 ms."""
+    arr = np.asarray(amostras_f32_ou_i16)
+    passo = max(1, int(round(0.01 * taxa)))
+    if arr.size < passo:
+        return np.array([], dtype=np.float32)
+    if arr.dtype == np.int16:
+        sinal_f64 = arr.astype(np.float64) / 32768.0
+    else:
+        sinal_f64 = arr.astype(np.float64)
+    filtradas = signal.sosfilt(_sos_passa_banda(hp_hz, lp_hz, taxa), sinal_f64).astype(np.float32)
+    return calcular_energia_db_10ms(filtradas, taxa=taxa)
+
+
+def _extrair_pcm_16k(
+    arquivo: Path,
+    inicio_s: float = 0.0,
+    duracao_s: Optional[float] = None,
+) -> Optional[np.ndarray]:
+    """Decodifica uma única vez para PCM s16le mono 16 kHz, preservando o relógio do arquivo quando `inicio_s <= 0`."""
+    cmd = ["ffmpeg", "-nostdin", "-v", "error"]
+    if inicio_s > 0.0:
+        cmd += ["-ss", f"{inicio_s:.3f}"]
+    if duracao_s is not None and duracao_s > 0.0:
+        cmd += ["-t", f"{duracao_s:.3f}"]
+    cmd += ["-i", str(arquivo), "-vn"]
+    if inicio_s <= 0.0:
+        cmd += ["-af", FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO]
+    cmd += [
+        "-f", "s16le", "-ac", "1", "-ar", str(TAXA_ENERGIA_HZ),
+        "pipe:1",
+    ]
+    r = subprocess.run(cmd, capture_output=True, timeout=60, **_kw_subprocess())
+    if r.returncode != 0 or not r.stdout:
+        return None
+    return np.frombuffer(r.stdout, dtype=np.int16)
+
+
+def _extrair_envelopes_10ms(
+    arquivo: Path,
+    *,
+    inicio_s: float = 0.0,
+    duracao_s: Optional[float] = None,
+    precisa_auditoria: bool = True,
+    precisa_refino: bool = True,
+) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+    """Decodifica o PCM uma única vez e calcula em memória os envelopes de auditoria e refino."""
+    if not precisa_auditoria and not precisa_refino:
+        return None, None
+    pcm = _extrair_pcm_16k(arquivo, inicio_s=inicio_s, duracao_s=duracao_s)
+    if pcm is None:
+        return None, None
+    en_aud = calcular_envelope_banda_10ms(pcm, *BANDA_AUDITORIA_HZ) if precisa_auditoria else None
+    en_ref = calcular_envelope_banda_10ms(pcm, *BANDA_REFINO_HZ) if precisa_refino else None
+    return en_aud, en_ref
+
 
 def _extrair_energia_voz_10ms(
     arquivo: Path,
@@ -109,23 +186,30 @@ def _extrair_energia_voz_10ms(
     duracao_s: Optional[float] = None,
     filtro: str = FILTRO_AUDITORIA,
 ) -> Optional[np.ndarray]:
+    if filtro == FILTRO_AUDITORIA:
+        pcm = _extrair_pcm_16k(arquivo, inicio_s=inicio_s, duracao_s=duracao_s)
+        return None if pcm is None else calcular_envelope_banda_10ms(pcm, *BANDA_AUDITORIA_HZ)
+    if filtro == FILTRO_REFINO:
+        pcm = _extrair_pcm_16k(arquivo, inicio_s=inicio_s, duracao_s=duracao_s)
+        return None if pcm is None else calcular_envelope_banda_10ms(pcm, *BANDA_REFINO_HZ)
     cmd = ["ffmpeg", "-nostdin", "-v", "error"]
     if inicio_s > 0.0:
         cmd += ["-ss", f"{inicio_s:.3f}"]
     if duracao_s is not None and duracao_s > 0.0:
         cmd += ["-t", f"{duracao_s:.3f}"]
+    af = f"{FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO},{filtro}" if inicio_s <= 0.0 else filtro
     cmd += [
         "-i", str(arquivo),
         "-vn",
-        "-af", filtro,
-        "-f", "s16le", "-ac", "1", "-ar", "16000",
+        "-af", af,
+        "-f", "s16le", "-ac", "1", "-ar", str(TAXA_ENERGIA_HZ),
         "pipe:1",
     ]
     r = subprocess.run(cmd, capture_output=True, timeout=60, **_kw_subprocess())
     if r.returncode != 0 or not r.stdout:
         return None
     amostras = np.frombuffer(r.stdout, dtype=np.int16)
-    return calcular_energia_db_10ms(amostras, taxa=16000)
+    return calcular_energia_db_10ms(amostras, taxa=TAXA_ENERGIA_HZ)
 
 
 def _buscar_overlaps_video(conn: sqlite3.Connection, video_id: int) -> List[Dict[str, Any]]:
@@ -251,19 +335,19 @@ def carregar_fontes_legendas(
                         auditados.update(idxs)
                         dur_pad = max(0.1, fim_pad - ini_pad)
                         sub_en: Optional[np.ndarray] = None
-                        if auditar_voz:
-                            try:
-                                sub_en = _extrair_energia_voz_10ms(arquivo, inicio_s=ini_pad, duracao_s=dur_pad)
-                            except Exception as exc:
-                                avisos_fonte.append(f"auditoria de voz indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}")
                         sub_en_ref: Optional[np.ndarray] = None
-                        if refinar_tempos:
-                            try:
-                                sub_en_ref = _extrair_energia_voz_10ms(
-                                    arquivo, inicio_s=ini_pad, duracao_s=dur_pad, filtro=FILTRO_REFINO
-                                )
-                            except Exception as exc:
-                                avisos_fonte.append(f"refino de tempos indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}")
+                        try:
+                            sub_en, sub_en_ref = _extrair_envelopes_10ms(
+                                arquivo,
+                                inicio_s=ini_pad,
+                                duracao_s=dur_pad,
+                                precisa_auditoria=auditar_voz,
+                                precisa_refino=refinar_tempos,
+                            )
+                        except Exception as exc:
+                            avisos_fonte.append(
+                                f"energia de voz indisponível ({ini_pad:.1f}–{fim_pad:.1f}s): {exc}"
+                            )
                         sub_palavras = [palavras[i] for i in idxs]
                         if sub_en_ref is not None:
                             sub_palavras, sub_ajustes = refinar_tempos_palavras(sub_palavras, sub_en_ref, offset_s=ini_pad)
@@ -284,18 +368,18 @@ def carregar_fontes_legendas(
                     if auditar_voz:
                         suspeitas_voz_ranges = auditar_sincronia_voz(palavras, None)
                 else:
-                    if refinar_tempos:
-                        try:
-                            en_ref = _extrair_energia_voz_10ms(arquivo, filtro=FILTRO_REFINO)
-                            if en_ref is not None:
-                                palavras, ajustes_tempo = refinar_tempos_palavras(palavras, en_ref)
-                        except Exception as exc:
-                            avisos_fonte.append(f"refino de tempos indisponível: {exc}")
-                    if auditar_voz:
-                        try:
-                            energia = _extrair_energia_voz_10ms(arquivo)
-                        except Exception as exc:
-                            avisos_fonte.append(f"auditoria de voz indisponível: {exc}")
+                    try:
+                        energia, en_ref = _extrair_envelopes_10ms(
+                            arquivo,
+                            inicio_s=0.0,
+                            duracao_s=None,
+                            precisa_auditoria=auditar_voz,
+                            precisa_refino=refinar_tempos,
+                        )
+                        if refinar_tempos and en_ref is not None:
+                            palavras, ajustes_tempo = refinar_tempos_palavras(palavras, en_ref)
+                    except Exception as exc:
+                        avisos_fonte.append(f"energia de voz indisponível: {exc}")
         elif (filtrar_alucinacao or auditar_voz) and palavras:
             avisos_fonte.append("Arquivo de áudio/proxy não acessível localmente; checagens acústicas puladas.")
 

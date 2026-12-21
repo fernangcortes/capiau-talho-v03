@@ -74,4 +74,41 @@ def test_todas_as_extracoes_de_asr_e_vad_usam_o_relogio_do_arquivo():
         assert blocos, rel
         for b in blocos:
             assert "FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO" in b, f"{rel}: extração sem o filtro: {b[:80]}"
+    # #8: motores.py (audio_16k e _converter_wav_16k) e legendas_fonte.py (_extrair_pcm_16k)
+    for rel in ("src/transcription/motores.py", "src/services/legendas_fonte.py"):
+        texto = (raiz / rel).read_text(encoding="utf-8")
+        assert "FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO" in texto, f"{rel}: falta FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO"
     assert FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO == "aresample=async=1:first_pts=0"
+
+
+@pytest.mark.parametrize("nome, esperado", [("atrasado.mov", 2.5), ("mts.ts", 0.5)])
+def test_motores_e_legendas_fonte_respeitam_relogio_do_arquivo(fontes, tmp_path, nome, esperado):
+    import numpy as np
+
+    from src.services.legendas_fonte import _extrair_envelopes_10ms
+    from src.transcription.motores import _converter_wav_16k, audio_16k
+
+    origem = fontes / nome
+
+    # 1. audio_16k (Whisper)
+    amostras = audio_16k(origem)
+    passo = 160  # 10 ms em 16 kHz
+    n = amostras.size // passo
+    rms_w = np.sqrt(np.mean(amostras[:n * passo].reshape(n, passo) ** 2, axis=1))
+    ativos_w = np.where(rms_w > 0.05)[0]
+    assert ativos_w.size > 0
+    assert (ativos_w[0] * 0.01) == pytest.approx(esperado, abs=0.06)
+
+    # 2. _converter_wav_16k (NeMo / Sherpa / Parakeet)
+    wav_out = tmp_path / f"conv_{nome}.wav"
+    _converter_wav_16k(origem, wav_out, "teste")
+    assert _inicio_do_bipe(wav_out) == pytest.approx(esperado, abs=0.05)
+
+    # 3. _extrair_envelopes_10ms (auditoria + refino com inicio_s=0.0)
+    en_aud, en_ref = _extrair_envelopes_10ms(origem, inicio_s=0.0, precisa_auditoria=True, precisa_refino=True)
+    assert en_aud is not None and en_ref is not None
+    ativos_aud = np.where(en_aud > -30.0)[0]
+    ativos_ref = np.where(en_ref > -30.0)[0]
+    assert ativos_aud.size > 0 and ativos_ref.size > 0
+    assert (ativos_aud[0] * 0.01) == pytest.approx(esperado, abs=0.06)
+    assert (ativos_ref[0] * 0.01) == pytest.approx(esperado, abs=0.06)

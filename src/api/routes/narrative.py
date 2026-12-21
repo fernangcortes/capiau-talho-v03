@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, List, Tuple
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, BackgroundTasks, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.api.dependencies import get_db_conn
 from src.api.security import (
@@ -64,16 +64,16 @@ def get_transcript(video_id: int, conn: sqlite3.Connection = Depends(get_db_conn
 
 
 class LegendasFontePayload(BaseModel):
-    video_ids: List[int]
+    video_ids: List[int] = Field(..., max_length=100)
     filtrar_alucinacao: bool = True
     auditar_voz: bool = True
-    silencio_db: float = -35.0
-    silencio_min_s: float = 0.6
+    silencio_db: float = Field(-35.0, ge=-80.0, le=0.0)
+    silencio_min_s: float = Field(0.6, ge=0.1, le=10.0)
     ranges_by_video: Optional[Dict[str, List[List[float]]]] = None
     refinar_tempos: bool = True
 
 
-@router.post("/api/legendas/fonte")
+@router.post("/api/legendas/fonte", dependencies=[Depends(require_local_auth)])
 def post_legendas_fonte(payload: LegendasFontePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Retorna palavras, sobreposições (4C), suspeitas de alucinação e auditoria de voz (Estágio 4B)."""
     from src.services.legendas_fonte import carregar_fontes_legendas

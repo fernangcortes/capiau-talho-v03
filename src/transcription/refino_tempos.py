@@ -65,6 +65,17 @@ def _termina_com_pontuacao(p: Dict[str, Any]) -> bool:
     return bool(re.search(r"[.,;:!?…]['\")»”]*$", txt))
 
 
+def _falante(p: Dict[str, Any]) -> str:
+    return str(p.get("speaker_id") or "").strip()
+
+
+def _mesmo_falante(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    fa, fb = _falante(a), _falante(b)
+    if not fa or not fb:
+        return True
+    return fa == fb
+
+
 def _preencher_runs(mask: np.ndarray, valor: bool, max_len: int, so_internos: bool) -> np.ndarray:
     """Inverte runs de `valor` com comprimento <= max_len (internos = cercados pelo valor oposto)."""
     out = mask.copy()
@@ -177,11 +188,16 @@ def _redistribuir_colapsos(
     n = len(out)
     i = 0
     while i < n:
-        if (_fim(out[i]) - _ini(out[i])) > DUR_COLAPSO_S:
+        if i in tocados or (_fim(out[i]) - _ini(out[i])) > DUR_COLAPSO_S:
             i += 1
             continue
         j = i
-        while j < n and (_fim(out[j]) - _ini(out[j])) <= DUR_COLAPSO_S:
+        while (
+            j < n
+            and j not in tocados
+            and (_fim(out[j]) - _ini(out[j])) <= DUR_COLAPSO_S
+            and _mesmo_falante(out[i], out[j])
+        ):
             j += 1
         if (j - i) < MIN_COLAPSADAS:
             i = j
@@ -189,9 +205,14 @@ def _redistribuir_colapsos(
         a = i
         # Inclui à esquerda palavras coladas ao bloco que estão no silêncio ("de" na pausa), menos
         # as que terminam com pontuação ("né?"): essas fecham a frase anterior.
-        while a > 0 and abs(_ini(out[a]) - _fim(out[a - 1])) <= 0.02 and \
-                not _termina_com_pontuacao(out[a - 1]) and \
-                _fracao_voz(voz, eixo, _ini(out[a - 1]), _fim(out[a - 1])) < 0.3:
+        while (
+            a > 0
+            and (a - 1) not in tocados
+            and _mesmo_falante(out[a - 1], out[i])
+            and abs(_ini(out[a]) - _fim(out[a - 1])) <= 0.02
+            and not _termina_com_pontuacao(out[a - 1])
+            and _fracao_voz(voz, eixo, _ini(out[a - 1]), _fim(out[a - 1])) < 0.3
+        ):
             a -= 1
         L = _ini(out[a])
         R = _ini(out[j]) if j < n else _fim(out[j - 1]) + 2.0
@@ -269,7 +290,13 @@ def _ancorar_inicios(
         # Caso B: (quase) nenhuma voz forte dentro da palavra. Palavra com pontuação no fim ("Bi,",
         # "inclusive,") fecha a frase ANTERIOR: o ASR a jogou no silêncio depois da fala dela, e
         # empurrá-la para a voz seguinte atrasaria a palavra seguinte. Essas ficam como estão.
-        if i + 1 >= n or _termina_com_pontuacao(out[i]) or float(forte[qs:qe].mean()) > FRACAO_FORTE_MAX_SEM_VOZ:
+        if (
+            i + 1 >= n
+            or (i + 1) in tocados
+            or not _mesmo_falante(out[i], out[i + 1])
+            or _termina_com_pontuacao(out[i])
+            or float(forte[qs:qe].mean()) > FRACAO_FORTE_MAX_SEM_VOZ
+        ):
             continue
         # Se há voz no começo da palavra, ela tem de ser a cauda da ANTERIOR (o trecho de voz começou
         # antes da anterior começar). Voz que nasce na própria palavra é ela falada baixinho ("alguns").

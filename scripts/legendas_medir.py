@@ -8,7 +8,7 @@ Mede com dados sinteticos:
    em Node com 600 e 2 700 clipes de legenda (classica sem `palavras` e dinamica com `palavras`).
 
 Uso:
-    PYTHONUTF8=1 c:\\Users\\FGC\\dev\\capiau\\talho\\.venv\\Scripts\\python.exe scripts/legendas_medir.py
+    PYTHONUTF8=1 python scripts/legendas_medir.py
 """
 from __future__ import annotations
 

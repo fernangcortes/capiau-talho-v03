@@ -719,3 +719,136 @@ def test_17_titulo_caixa_desfoque_ouro_bypass_e_blur(tmp_path: Path) -> None:
     var_cb = _variancia_laplaciano(q_cb[160:200, 260:380])
     var_sb = _variancia_laplaciano(q_sb[160:200, 260:380])
     assert var_cb < 0.25 * var_sb
+
+
+def _remover_pista(sequencia: Dict[str, Any], track_id: str) -> None:
+    sequencia["clips"] = [c for c in sequencia["clips"] if c.get("track") != track_id]
+    sequencia["tracks"] = [t for t in sequencia["tracks"] if t.get("id") != track_id]
+
+
+def _mascara_diff(q_com: np.ndarray, q_sem: np.ndarray, limiar: int = 15) -> np.ndarray:
+    return np.abs(q_com.astype(np.int16) - q_sem.astype(np.int16)).max(axis=-1) > limiar
+
+
+@pytest.mark.needs_browser
+def test_21_legenda_classica_base_duas_linhas_e_desvio_topo(tmp_path: Path) -> None:
+    """Legenda clássica: 1 e 2 linhas ancoradas na mesma base, desvio ao topo durante GC e bypass."""
+    cenario = referencias.carregar_cenario("21_legenda_classica")
+    res = ajudantes.renderizar_cenario(cenario, tmp_path / "leg21", modo="intermediario")
+    res_sem = ajudantes.renderizar_cenario(
+        cenario,
+        tmp_path / "leg21_sem_t2",
+        modo="intermediario",
+        mutar_sequencia=lambda s: _remover_pista(s, "T2"),
+    )
+    q_com = ajudantes.extrair_quadros(res["caminho"])
+    q_sem = ajudantes.extrair_quadros(res_sem["caminho"])
+    assert len(q_com) == 72
+
+    # q=12 (leg1, 1 linha na base)
+    m12 = _mascara_diff(q_com[12], q_sem[12])
+    ys12 = np.where(m12)[0]
+    assert ys12.size > 100
+    assert int(ys12.min()) > 240
+    assert 300 <= int(ys12.max()) <= 352
+    assert int(m12[:120, :].sum()) == 0
+
+    # Sem fade: q=0 ja apresenta o texto completo
+    m0 = _mascara_diff(q_com[0], q_sem[0])
+    assert int(m0.sum()) > 0.7 * int(m12.sum())
+
+    # q=36 (leg2, 2 linhas na base): mesma linha de base, altura maior
+    m36 = _mascara_diff(q_com[36], q_sem[36])
+    ys36 = np.where(m36)[0]
+    assert ys36.size > ys12.size
+    assert abs(int(ys36.max()) - int(ys12.max())) <= 5
+    assert (int(ys36.max()) - int(ys36.min())) > (int(ys12.max()) - int(ys12.min())) + 12
+    assert int(m36[:120, :].sum()) == 0
+
+    # q=60 (leg3, topo durante GC em T1)
+    m60 = _mascara_diff(q_com[60], q_sem[60])
+    ys60 = np.where(m60)[0]
+    assert ys60.size > 100
+    assert 10 <= int(ys60.min()) <= 60
+    assert int(ys60.max()) < 120
+    assert int(m60[180:, :].sum()) == 0
+
+    # Bypass: leg1 disabled=True == sem T2 no quadro 12
+    res_dis = ajudantes.renderizar_cenario(
+        cenario,
+        tmp_path / "leg21_dis",
+        modo="intermediario",
+        mutar_sequencia=lambda s: next(c for c in s["clips"] if c.get("id") == "leg1").__setitem__("disabled", True),
+    )
+    q_dis12 = ajudantes.extrair_quadros(res_dis["caminho"], indices=[12])[0]
+    assert metricas.max_abs(q_dis12, q_sem[12]) == 0
+
+
+@pytest.mark.needs_browser
+def test_22_legenda_karaoke_destaque_cumulativo(tmp_path: Path) -> None:
+    """Karaokê: pixels amarelos (#facc15) e alcance x_max crescem de forma monotônica."""
+    cenario = referencias.carregar_cenario("22_legenda_karaoke")
+    res = ajudantes.renderizar_cenario(cenario, tmp_path / "leg22", modo="intermediario")
+    res_sem = ajudantes.renderizar_cenario(
+        cenario,
+        tmp_path / "leg22_sem_t1",
+        modo="intermediario",
+        mutar_sequencia=lambda s: _remover_pista(s, "T1"),
+    )
+    q_com = ajudantes.extrair_quadros(res["caminho"])
+    q_sem = ajudantes.extrair_quadros(res_sem["caminho"])
+    assert len(q_com) == 48
+
+    amarelos: List[int] = []
+    xmaxs: List[int] = []
+    for idx in cenario["quadros_chave"]:
+        m = _mascara_diff(q_com[idx], q_sem[idx])
+        faixa_m = m[220:, :]
+        rgb = q_com[idx, 220:, :]
+        eh_amarelo = (
+            faixa_m
+            & (rgb[..., 0] > 180)
+            & (rgb[..., 1] > 140)
+            & ((rgb[..., 0].astype(np.int16) - rgb[..., 2].astype(np.int16)) > 90)
+        )
+        xs = np.where(eh_amarelo)[1]
+        assert xs.size > 0, f"Nenhuma palavra amarela ativa no quadro {idx}"
+        amarelos.append(int(xs.size))
+        xmaxs.append(int(xs.max()))
+
+    assert 0 < amarelos[0] < amarelos[1] < amarelos[2] < amarelos[3], amarelos
+    assert xmaxs[0] < xmaxs[1] < xmaxs[2] < xmaxs[3], xmaxs
+
+
+@pytest.mark.needs_browser
+def test_23_legenda_sincronia_2x_e_jcut(tmp_path: Path) -> None:
+    """Sincronia com vídeo 2x (q=6 -> quadro fonte 12) e legenda entrando 1 quadro antes do J-cut."""
+    cenario = referencias.carregar_cenario("23_legenda_sincronia")
+    res = ajudantes.renderizar_cenario(cenario, tmp_path / "leg23", modo="intermediario")
+    res_sem = ajudantes.renderizar_cenario(
+        cenario,
+        tmp_path / "leg23_sem_t1",
+        modo="intermediario",
+        mutar_sequencia=lambda s: _remover_pista(s, "T1"),
+    )
+    q_com = ajudantes.extrair_quadros(res["caminho"])
+    q_sem = ajudantes.extrair_quadros(res_sem["caminho"])
+    assert len(q_com) == 48
+
+    # q=6 (0.25 s): antes da legenda, V1 em speed=2.0 exibe quadro fonte 12
+    assert int(_mascara_diff(q_com[6], q_sem[6]).sum()) == 0
+    assert ler_ids(q_com[6, ::2, ::2][None, ...])[0] == (12, 0)
+
+    # q=10: 1 quadro antes de leg_sync (0.458333 s -> q=11)
+    assert int(_mascara_diff(q_com[10], q_sem[10]).sum()) == 0
+
+    # q=11 (entrada 1 quadro antes de a1 em 0.50 s), q=12 e q=24 (pos-V1 2x): legenda visivel na base
+    for idx in (11, 12, 24):
+        m = _mascara_diff(q_com[idx], q_sem[idx])
+        assert int(m[220:, :].sum()) > 100, f"Legenda ausente no quadro {idx}"
+
+    # Em q=24, V1 (2.0 s @ 2x = 1.0 s) ja terminou: topo do quadro deve estar preto
+    assert int(q_com[24, :200, :].max()) <= 4
+
+    # q=47 (pos-fim de leg_sync em 1.958333 s): sem legenda
+    assert int(_mascara_diff(q_com[47], q_sem[47]).sum()) == 0
