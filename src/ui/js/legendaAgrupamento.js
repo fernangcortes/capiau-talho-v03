@@ -97,11 +97,29 @@ function _ehCapitalizadaMeio(palavra, idx) {
     return /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(limpa);
 }
 
+/**
+ * Regras de estilo da legenda PT-BR aplicadas a cada palavra da transcrição ANTES do
+ * agrupamento (a contagem de 42 caracteres e o fim de frase já enxergam o texto final).
+ * A transcrição fica intacta: só o texto da legenda muda. Ponto de extensão para o
+ * vocabulário do projeto (bloco 4G): novas regras entram nesta lista, com `id` estável.
+ */
+export const REGRAS_ESTILO_LEGENDA = Object.freeze([
+    // Fala interrompida: o ASR marca "uma coisa de—"; na legenda brasileira, reticências.
+    Object.freeze({ id: "travessao_final_reticencias", de: /[—–]+$/u, para: "..." }),
+]);
+
+/** Aplica `REGRAS_ESTILO_LEGENDA` ao texto de uma palavra. */
+export function aplicarEstiloLegenda(texto, regras = REGRAS_ESTILO_LEGENDA) {
+    let t = String(texto ?? "");
+    for (const r of regras) t = t.replace(r.de, r.para);
+    return t;
+}
+
 /** Remove tokens vazios/ruído (♪, ) e cola pontuação solta na palavra anterior. */
 export function limparEColarPontuacao(palavras) {
     const saida = [];
     for (const w of palavras || []) {
-        const txt = String(w?.texto ?? w?.word ?? "").trim();
+        const txt = aplicarEstiloLegenda(String(w?.texto ?? w?.word ?? "").trim());
         if (!txt || _SIMBOLO_RUIDO.test(txt)) continue;
         if (_PONTUACAO_SOLTA.test(txt) && saida.length > 0) {
             const ant = saida[saida.length - 1];
@@ -152,8 +170,15 @@ function _custoQuebra(esqPal, dirPal, idxQuebra) {
     return score;
 }
 
+/** Palavra sozinha numa das duas linhas ("Bom," / "uma pincelada na minha história de ator.").
+ *  Pesa mais que o bônus de quebrar na vírgula (+40) e o desequilíbrio entre as linhas, então
+ *  só sobra quando é a única quebra que cabe em 42. Fica fora de `_custoQuebra` porque
+ *  `_escolherMelhorCorte` usa aquela função com uma palavra de cada lado. */
+const PENALIDADE_ORFA = 60;
+
 /**
  * Quebra `texto` em até `maxLinhas` de no máximo `maxCpl` caracteres.
+ * Evita deixar uma palavra sozinha numa linha (órfã) sempre que houver outra quebra que caiba.
  * Devolve array de linhas ou `null` se não couber.
  */
 export function quebrarLinhas(texto, maxCpl = 42, maxLinhas = 2) {
@@ -168,7 +193,8 @@ export function quebrarLinhas(texto, maxCpl = 42, maxLinhas = 2) {
         const l1 = pal.slice(0, i).join(" ");
         const l2 = pal.slice(i).join(" ");
         if (l1.length > maxCpl || l2.length > maxCpl) continue;
-        const score = _custoQuebra(pal.slice(0, i), pal.slice(i), i - 1);
+        let score = _custoQuebra(pal.slice(0, i), pal.slice(i), i - 1);
+        if (i === 1 || i === pal.length - 1) score -= PENALIDADE_ORFA;
         if (!melhor || score > melhor.score) {
             melhor = { score, linhas: [l1, l2] };
         }
