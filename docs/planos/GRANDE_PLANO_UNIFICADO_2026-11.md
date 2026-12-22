@@ -260,6 +260,21 @@
    * **Travas:** nunca tocar em mídia original; proxy só é candidato se o original estiver **acessível agora** (os brutos vivem em HD externo: com ele desligado, o proxy é a única cópia utilizável); nada usado por timeline fora da quarentena, aba aberta ou tarefa em andamento; cópia de exportação que é base de clone ou de render em curso fica.
    * **Painel:** quanto espaço cada tipo ocupa, o que está na quarentena e até quando, **Restaurar**, **Liberar agora** (com confirmação) e registro do que foi apagado.
 
+   #### Incompatibilidade na importação = sinal de ferramenta que falta (22/12/2026)
+
+   Critério do usuário: o que um arquivo real usa e o Talho não consegue receber é candidato a ferramenta nova. Levantamento em 25 arquivos públicos (Kdenlive, Premiere, Resolve, Final Cut e EDL) e no projeto `makingof/mkof-26082026-2.kdenlive`. Nada aqui está aprovado: é a lista para decidir prioridade.
+
+   | Recurso encontrado | Onde apareceu | No Talho hoje | O que falta |
+   | :--- | :--- | :--- | :--- |
+   | **Reforço de volume acima de 0 dB** | 33 clipes a +13 dB num `.fcpxml`, 2 no Resolve | Não existe: o volume do clipe para em 0 dB | Ferramenta nova: ganho de clipe, igual no player e no FFmpeg |
+   | **Sequência aninhada / clipe composto** | Premiere, Resolve e Final Cut | Não existe: a importação abre em clipes soltos | Ferramenta nova: sequência dentro de sequência (base: abas do `2D`) |
+   | **Multicam** | 1 arquivo do Final Cut | Não existe: entra só o ângulo ativo | Ferramenta nova |
+   | **Zoom e posição animados** (*keyframes*) | Resolve, Premiere e Final Cut | Há Transform/Crop fixos (`2C`) | Animar Transform/Crop; trazer primeiro os valores fixos |
+   | **Transições além da dissolução** | Final Cut (*Gaussian*, *Black Hole*) | Dissolução e passagem por preto/branco | Ampliar o catálogo |
+   | **Marcadores e guias** | 6 arquivos; 51 guias no projeto do Monstro | Marcadores existem | Só ligar na importação |
+   | **Legendas e títulos** | Final Cut, Resolve, Premiere; 19 no Monstro | Títulos e legendas existem | Só ligar na importação |
+   | **Projeto `.kdenlive` direto** | Formato do próprio usuário | Só o `.otio` exportado | Leitor próprio (é XML), sem passar pela exportação |
+
 ---
 
 ### Estágio 5 — Busca Híbrida, OCR Local, Conhecimento do Acervo & Visualizações Operacionais
