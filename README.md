@@ -123,6 +123,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
+| Visão e rostos | Gemini direto no Google (chave do AI Studio, com volta à OpenRouter se falhar) e fotos em lote pela metade do preço | Beta |
 | Visão e rostos | Rostos locais (YuNet + SFace + DBSCAN), desambiguação em massa e autocura | Estável |
 | Visão e rostos | Movimento de câmera calibrado com gabarito real (estável, na mão, deslocamento, REC caótico) como filtro de busca; desligado por padrão, com densidade de quadros ajustável para máquinas mais fortes | Beta |
 | Visão e rostos | Camada de detecção facial no Source Player (`Ctrl+Alt+B`; segurar `Alt` espia as caixas) | Beta |
