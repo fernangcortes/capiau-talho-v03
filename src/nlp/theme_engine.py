@@ -18,6 +18,8 @@ from src.config import CONFIG
 from src.db.connection import get_db
 from src.nlp.prompt_templates import get_theme_naming_prompt
 from src.nlp.json_parser import extract_json_from_markdown
+from src.search.fatiador_falas import fatiar_falas
+from src.search.fatiador_textos import contador_de_tokens
 from src.services.settings_service import SettingsService
 
 # Similaridade mínima para: fundir cluster em tema existente / atribuição incremental
@@ -34,6 +36,32 @@ CENTROID_MERGE_THRESHOLD = 0.86
 
 
 # ── Coleta de itens ──────────────────────────────────────────────────────────
+
+def _dividir_falas_longas(blocos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Troca cada bloco de fala que não cabe no modelo de embeddings pelos seus pedaços.
+
+    O modelo ignora o que passa do limite de tokens: sem isto, o tema de um bloco de
+    40 minutos era decidido pelo primeiro minuto. O bloco que cabe segue inteiro.
+    Cada bloco traz em "palavras" as linhas de `transcript` que o formam.
+    """
+    # Um token cobre ao menos um caractere: com até 100 o bloco cabe com folga, e não é
+    # preciso consultar o tokenizer.
+    if all(len(b["text"]) <= 100 for b in blocos):
+        return [{k: v for k, v in b.items() if k != "palavras"} for b in blocos]
+
+    from src.search.semantic import SemanticSearch
+    encoder = SemanticSearch.get_instance().encoder
+    contar, limite = contador_de_tokens(encoder), encoder.max_seq_length
+
+    saida = []
+    for bloco in blocos:
+        palavras = bloco.pop("palavras")
+        if contar(bloco["text"]) <= limite:
+            saida.append(bloco)
+        else:
+            saida += [{**bloco, **p} for p in fatiar_falas(palavras, contar, limite)]
+    return saida
+
 
 def _collect_project_items(
     project_id: int,
@@ -63,7 +91,8 @@ def _collect_project_items(
     with get_db() as conn:
         cursor = conn.cursor()
 
-        # 1. Blocos de diálogo de entrevistas e de b-rolls (agrupados por falante contínuo)
+        # 1. Blocos de diálogo de entrevistas e de b-rolls (agrupados por falante contínuo;
+        #    o bloco que não cabe no modelo entra em pedaços)
         rows = []
         if want_dialogue_broll:
             cursor.execute(f"""
@@ -75,26 +104,26 @@ def _collect_project_items(
             """, (project_id, *video_params))
             rows = cursor.fetchall()
 
-        current = None
+        blocos: List[Dict[str, Any]] = []
         for r in rows:
+            current = blocos[-1] if blocos else None
             if current is None or current["speaker_id"] != r["speaker_id"] or current["video_id"] != r["video_id"]:
-                if current and len(current["text"]) >= MIN_ITEM_CHARS:
-                    items.append(current)
-                current = {
+                blocos.append({
                     "kind": "dialogue" if r["video_type"] == "interview" else "broll_dialogue",
                     "video_id": r["video_id"],
                     "photo_id": None,
                     "speaker_id": r["speaker_id"],
                     "start_time": r["start_time"],
                     "end_time": r["end_time"],
-                    "text": r["word"]
-                }
+                    "text": r["word"],
+                    "palavras": [dict(r)],
+                })
             else:
                 current["end_time"] = r["end_time"]
                 word = r["word"]
                 current["text"] += word if word in [".", ",", "!", "?", ";", ":"] else " " + word
-        if current and len(current["text"]) >= MIN_ITEM_CHARS:
-            items.append(current)
+                current["palavras"].append(dict(r))
+        items += [b for b in _dividir_falas_longas(blocos) if len(b["text"]) >= MIN_ITEM_CHARS]
 
         # 2. Fotos de set analisadas (descrição enriquecida se disponível)
         photo_rows = []

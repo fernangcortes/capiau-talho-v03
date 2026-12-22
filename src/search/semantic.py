@@ -3,9 +3,15 @@ import os
 import time
 from pathlib import Path
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, MatchAny
+from qdrant_client.models import (
+    Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, MatchAny,
+    HasIdCondition, IsEmptyCondition, PayloadField,
+)
 from sentence_transformers import SentenceTransformer
 from src.config import CONFIG
+from src.search.fatiador_falas import fatiar_falas, texto_para_embedding
+from src.search.fatiador_textos import contador_de_tokens, fatiar_texto
+import copy
 import uuid
 
 import threading
@@ -175,49 +181,70 @@ class SemanticSearch:
             print(f"[QDRANT] Erro ao inicializar a coleção: {e}")
             raise
 
-    def index_transcript_chunks(self, project_id: int, video_id: int, dialogues: list, video_type: str = "interview") -> None:
-        """Indexa os parágrafos de transcrição de depoimentos isolados por project_id.
-        
-        'dialogues' deve ser uma lista de dicionários contendo:
-        {'speaker_id': str, 'start_time': float, 'end_time': float, 'text': str}
+    def _fatiar_falas(self, falas: list) -> list:
+        """Corta as falas em pedaços que cabem no limite de tokens do modelo carregado."""
+        # Cópia: contar sem truncar no tokenizer do encoder mudaria o estado que
+        # outra thread (uma busca) pode estar usando no mesmo instante.
+        tokenizer = copy.deepcopy(self.encoder.tokenizer)
+        return fatiar_falas(
+            falas,
+            contar_tokens=lambda texto: len(tokenizer(texto, truncation=False)["input_ids"]),
+            max_tokens=self.encoder.max_seq_length,
+        )
+
+    def index_transcript_chunks(self, project_id: int, video_id: int, falas: list, video_type: str = "interview") -> int:
+        """Indexa a transcrição de um vídeo e devolve quantos pedaços gravou.
+
+        'falas' são as palavras com tempo (NarrativeRepository.get_transcript_words).
+        Blocos com 'text' também servem, mas aí o tempo de cada pedaço é estimado.
+        Os pontos de fala anteriores do vídeo que não foram regravados são apagados;
+        lista vazia apaga todos.
         """
         # Mesma guarda de index_broll_descriptions. Sem ela, com o Qdrant travado
         # por outro processo isto estourava AttributeError (client=None) e derrubava
         # a transcricao INTEIRA para status='error' -- depois do ASR ja pago.
         if not self.is_available or not self.encoder or not self.client:
             print(f"[QDRANT] [AVISO] Buscador indisponivel: a transcricao do video {video_id} "
-                  f"foi salva, mas NAO entrou na busca semantica. Reindexe depois. "
+                  f"foi salva, mas NAO entrou na busca semantica. Reindexe depois "
+                  f"(scripts/reindexar_falas.py). "
                   f"Motivo: {self.error_message or 'desconhecido'}")
-            return
+            return 0
+
         points = []
-        for idx, dial in enumerate(dialogues):
-            text_to_embed = f"{dial['speaker_id']}: \"{dial['text']}\""
-            # Gera embedding usando a CPU local
-            vector = self.encoder.encode(text_to_embed).tolist()
-            
-            # ID único do ponto no formato string UUID v5
-            point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"proj_{project_id}_vid_{video_id}_chunk_{idx}"))
-            
-            points.append(PointStruct(
-                id=point_id,
-                vector=vector,
-                payload={
-                    "project_id": project_id,
-                    "video_id": video_id,
-                    "media_type": video_type,
-                    "speaker_id": dial['speaker_id'],
-                    "start_time": dial['start_time'],
-                    "end_time": dial['end_time'],
-                    "text": dial['text']
-                }
-            ))
-            
-        if points:
-            self.client.upsert(
-                collection_name=self.collection_name,
-                points=points
+        pedacos = self._fatiar_falas(falas)
+        if pedacos:
+            vetores = self.encoder.encode(
+                [texto_para_embedding(p["speaker_id"], p["text"]) for p in pedacos],
+                show_progress_bar=False,
             )
-            print(f"[QDRANT] {len(points)} falas indexadas ({video_type}) para projeto {project_id}, vídeo {video_id}")
+            points = [
+                PointStruct(
+                    # ID único do ponto no formato string UUID v5
+                    id=str(uuid.uuid5(uuid.NAMESPACE_DNS, f"proj_{project_id}_vid_{video_id}_chunk_{idx}")),
+                    vector=vetor.tolist(),
+                    payload={"project_id": project_id, "video_id": video_id, "media_type": video_type, **pedaco},
+                )
+                for idx, (pedaco, vetor) in enumerate(zip(pedacos, vetores))
+            ]
+            self.client.upsert(collection_name=self.collection_name, points=points)
+
+        # Só depois de gravar: apaga as sobras da indexação anterior. Fala se reconhece
+        # por ter speaker_id; media_type não serve, a fala de B-roll também é 'broll'.
+        manter = [IsEmptyCondition(is_empty=PayloadField(key="speaker_id"))]
+        if points:
+            manter.append(HasIdCondition(has_id=[p.id for p in points]))
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=Filter(
+                must=[
+                    FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+                    FieldCondition(key="video_id", match=MatchValue(value=video_id)),
+                ],
+                must_not=manter,
+            ),
+        )
+        print(f"[QDRANT] {len(points)} falas indexadas ({video_type}) para projeto {project_id}, vídeo {video_id}")
+        return len(points)
 
     def index_broll_descriptions(self, project_id: int, video_id: int, descriptions: list):
         """Indexa as análises visuais de frames do B-Roll isolados por project_id.
@@ -608,9 +635,8 @@ class SemanticSearch:
         text = payload.get("text", "") or ""
         tags = payload.get("tags") or []
 
-        if media_type in ("interview", "video"):
-            speaker = payload.get("speaker_id", "")
-            return f"{speaker}: \"{text}\"" if speaker else text
+        if payload.get("speaker_id") or media_type in ("interview", "video"):
+            return texto_para_embedding(payload.get("speaker_id", ""), text)
         if media_type == "broll":
             ts = payload.get("start_time", 0.0)
             return f"B-Roll frame {ts}s: {text}. Elementos: {', '.join(tags)}"
@@ -762,22 +788,31 @@ class SemanticSearch:
         )
 
     def index_production_doc(self, project_id: int, doc_id: int, filename: str, content: str):
-        """Indexa um documento de contexto fatiando-o em parágrafos no Qdrant local."""
+        """Indexa um documento de contexto em parágrafos no Qdrant local.
+
+        O parágrafo que passa do limite de tokens do modelo vira várias partes, cada
+        uma com seu vetor; as partes de indexações anteriores que sobraram são apagadas.
+        """
         paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
-        
+        prefixo = f"Documento '{filename}' | Parágrafo: "
+        contar = contador_de_tokens(self.encoder)
+
+        def cabe(texto: str) -> bool:
+            return contar(prefixo + texto) <= self.encoder.max_seq_length
+
+        # A primeira parte mantém o ID que o parágrafo inteiro tinha.
+        partes = [
+            (f"proj_{project_id}_doc_{doc_id}_para_{idx}" + (f"_{n}" if n else ""), parte)
+            for idx, paragrafo in enumerate(paragraphs) if len(paragrafo) >= 10
+            for n, parte in enumerate(fatiar_texto(paragrafo, cabe))
+        ]
+        vetores = self.encoder.encode([prefixo + t for _, t in partes], show_progress_bar=False) if partes else []
+
         points = []
-        for idx, text in enumerate(paragraphs):
-            if len(text) < 10:
-                continue
-                
-            text_to_embed = f"Documento '{filename}' | Parágrafo: {text}"
-            vector = self.encoder.encode(text_to_embed).tolist()
-            
-            point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"proj_{project_id}_doc_{doc_id}_para_{idx}"))
-            
+        for (chave, text), vetor in zip(partes, vetores):
             points.append(PointStruct(
-                id=point_id,
-                vector=vector,
+                id=str(uuid.uuid5(uuid.NAMESPACE_DNS, chave)),
+                vector=vetor.tolist(),
                 payload={
                     "project_id": project_id,
                     "doc_id": doc_id,
@@ -792,7 +827,19 @@ class SemanticSearch:
                 collection_name=self.collection_name,
                 points=points
             )
-            print(f"[QDRANT] {len(points)} parágrafos indexados para o documento ID {doc_id} no projeto {project_id}")
+            # Só depois de gravar: apaga o que sobrou da indexação anterior.
+            self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=Filter(
+                    must=[
+                        FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+                        FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+                        FieldCondition(key="media_type", match=MatchValue(value="doc")),
+                    ],
+                    must_not=[HasIdCondition(has_id=[p.id for p in points])],
+                ),
+            )
+            print(f"[QDRANT] {len(points)} trechos indexados para o documento ID {doc_id} no projeto {project_id}")
 
     def delete_production_doc_vectors(self, project_id: int, doc_id: int):
         """Remove todos os vetores indexados de um documento de produção."""

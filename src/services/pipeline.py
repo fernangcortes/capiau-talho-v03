@@ -672,11 +672,11 @@ class PipelineService:
                         [(video_id, e["entity_type"], e["text"], e["start_time"], e["end_time"])
                          for e in entidades],
                     )
-                dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
+                palavras = NarrativeRepository.get_transcript_words(conn, video_id)
                 
             # Indexação semântica no Qdrant
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(project_id, video_id, dialogues, video_type)
+            search_engine.index_transcript_chunks(project_id, video_id, palavras, video_type)
             
             if finalizar:
                 # Gera resumo automático

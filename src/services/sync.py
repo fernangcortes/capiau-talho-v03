@@ -1128,12 +1128,12 @@ class SyncService:
                                 _atomic_copy_file(src_photo, dest_photo, created_files)
                                 copied_files.append(str(dest_photo))
 
-                # Prepara diálogos das entrevistas antes do commit (usados após o commit)
-                interview_dialogues: List[Tuple[int, List[Dict[str, Any]]]] = []
+                # Prepara as falas das entrevistas antes do commit (usados após o commit)
+                interview_words: List[Tuple[int, List[Dict[str, Any]]]] = []
                 for new_vid_id in interview_video_ids:
-                    dialogues = NarrativeRepository.get_transcript_dialogues(conn, new_vid_id)
-                    if dialogues:
-                        interview_dialogues.append((new_vid_id, dialogues))
+                    palavras = NarrativeRepository.get_transcript_words(conn, new_vid_id)
+                    if palavras:
+                        interview_words.append((new_vid_id, palavras))
 
                 conn.commit()
             except Exception:
@@ -1188,13 +1188,13 @@ class SyncService:
             except Exception as q_err:
                 pending_outbox_items.append(("doc", new_doc_id, "index_doc", str(q_err)))
 
-        for new_vid_id, dialogues in interview_dialogues:
+        for new_vid_id, palavras in interview_words:
             if init_err is not None:
                 pending_outbox_items.append(("video", new_vid_id, "index_transcript", init_err))
                 continue
             try:
                 _ensure_qdrant_available(search_engine)
-                search_engine.index_transcript_chunks(new_project_id, new_vid_id, dialogues, "interview")
+                search_engine.index_transcript_chunks(new_project_id, new_vid_id, palavras, "interview")
             except Exception as q_err:
                 pending_outbox_items.append(("video", new_vid_id, "index_transcript", str(q_err)))
 
@@ -1345,10 +1345,10 @@ class SyncService:
                                 d_row["content"],
                             )
                     elif op == "index_transcript" and media_id is not None:
-                        dialogues = NarrativeRepository.get_transcript_dialogues(conn, media_id)
-                        if dialogues:
+                        palavras = NarrativeRepository.get_transcript_words(conn, media_id)
+                        if palavras:
                             search_engine.index_transcript_chunks(
-                                proj_id, media_id, dialogues, "interview"
+                                proj_id, media_id, palavras, "interview"
                             )
                     else:
                         raise ValueError(f"Operação de outbox desconhecida: {op}")
