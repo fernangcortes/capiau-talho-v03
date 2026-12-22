@@ -18,6 +18,7 @@ from src.db.repositories.entities import EntityRepository
 from src.nlp.prompt_templates import get_enrichment_rewrite_prompt
 from src.nlp.json_parser import extract_json_from_markdown
 from src.nlp.llm_text import raciocinio
+from src.services.gemini_direto import post_chat, tem_rota
 
 
 def _enrich_key(raw_text: str, entities: List[Dict[str, str]], replacements: Dict[str, str]) -> str:
@@ -43,8 +44,7 @@ def rewrite_description_llm(
     from src.services.settings_service import SettingsService
     from src.core.tasks import TASK_MANAGER
     S = SettingsService.get_settings(project_id)
-    api_key = S.api_key("openrouter")
-    if not api_key or api_key == "your_openrouter_api_key_here":
+    if not tem_rota(S, S.get("llm.text_model")):
         msg = "[WARN] Chave API OpenRouter não configurada. Usando substituição por regex."
         if task_key:
             TASK_MANAGER.add_log(task_key, msg, "WARN")
@@ -76,7 +76,6 @@ def rewrite_description_llm(
         "temperature": S.get("enrichment.temperature"),
         "max_tokens": S.get("enrichment.max_tokens"),
     }
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     timeout = S.get("enrichment.timeout")
     nivel = S.get("llm.text_reasoning")
 
@@ -84,12 +83,7 @@ def rewrite_description_llm(
         try:
             if task_key:
                 TASK_MANAGER.add_log(task_key, f"[LLM] Chamando modelo {model}...", "LLM")
-            response = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers=headers,
-                json={**base_payload, "model": model, **raciocinio(model, nivel)},
-                timeout=timeout
-            )
+            response = post_chat(S, {**base_payload, "model": model, **raciocinio(model, nivel)}, timeout, "ENRICH")
             if response.status_code != 200:
                 err_msg = f"Falha LLM (modelo {model}, status {response.status_code}): {response.text[:200]}"
                 if task_key:

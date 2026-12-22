@@ -822,7 +822,7 @@ def test_chamada_de_visao_avisa_o_gasto_real(monkeypatch):
     monkeypatch.setattr(SettingsService, "get_settings", _settings(**{"api.openrouter_key": "sk-teste"}))
     monkeypatch.setattr(mod.SettingsService, "get_settings",
                         lambda pid=None: type("S", (), {"get": lambda s, k: _settings()(pid).get(k),
-                                                        "api_key": lambda s, p: "sk-teste"})())
+                                                        "api_key": lambda s, p: "sk-teste" if p == "openrouter" else ""})())
     monkeypatch.setattr(mod.requests, "post", lambda url, headers, json, timeout: enviados.append(json) or Resposta())
     monkeypatch.setattr(mod, "OBSERVADORES_DE_USO", [vistos.append])
     assert mod.PipelineService._call_vision_api([], 1, "Triage") == {"categoria": "cena"}

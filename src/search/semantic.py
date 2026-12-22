@@ -113,7 +113,7 @@ class SemanticSearch:
         """Diz se algum worker de lote esta vivo (import tardio: evita ciclo)."""
         try:
             from src.core.tasks import worker_is_running
-            return any(worker_is_running(t) for t in ("asr", "vision"))
+            return any(worker_is_running(t) for t in ("asr", "vision", "lote"))
         except Exception:
             return False
 

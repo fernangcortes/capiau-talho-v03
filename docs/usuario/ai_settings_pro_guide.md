@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 191 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 192 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -632,9 +632,10 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `api.assemblyai_key` | Chave AssemblyAI | (segredo) |  | simple | global |  | Chave de API do serviço de transcrição de falas. Armazenada localmente; se vazia, usa a do arquivo .env. |
 | `api.deepgram_key` | Chave Deepgram | (segredo) |  | simple | global |  | Chave do Deepgram (transcrição Nova-3 em nuvem). Armazenada localmente; se vazia, usa DEEPGRAM_API_KEY do .env. |
 | `api.auphonic_key` | Chave Auphonic | (segredo) |  | simple | global |  | Chave de API do serviço de nuvem Auphonic, que faz o que falta aqui dentro: tira reverb, equilibra o timbre e melhora voz de arquivo (plano gratuito de 2 h por mês). Fica guardada só neste computador; se ficar vazia, os recursos de nuvem ficam desligados. |
-| `api.gemini_key` | Chave Google Gemini | (segredo) |  | simple | global |  | Chave direta para Gemini 3.8 Flash, 3.1 Pro e Spatial Grounding. |
+| `api.gemini_key` | Chave Google Gemini | (segredo) |  | simple | global |  | Chave do Google AI Studio. Com ela, as análises com modelos Gemini gastam o seu crédito do Google, e o lote de fotos (metade do preço) fica disponível. |
 | `api.typesafe_key` | Chave TypeSafe AI | (segredo) |  | simple | global |  | Chave para o Jev (Sistema 1 comercial de baixa latência e safety gatekeeper). |
 | `llm.text_model` | Modelo de texto | `CONFIG.TEXT_MODEL` |  | simple | both |  | Modelo de IA usado para resumos, temas, sugestões de timeline e a conversa do Welcome Hub, via OpenRouter. Padrão: DeepSeek V4.1 Flash (rápido e barato); DeepSeek V4 Pro entrega mais qualidade a um custo maior. |
+| `llm.gemini_route` | Modelos Gemini: por onde chamar | `auto` | `auto`, `openrouter` | simple | global |  | Com a chave do Google cadastrada, visão, resumos, reescritas e detecção de objetos com modelos Gemini usam o seu crédito do AI Studio. Se o Google falhar, a chamada vai pela OpenRouter. |
 | `llm.text_reasoning` | Modelo de texto: raciocínio em resumos e reescritas | `none` | `none`, `low`, `medium`, `high`, `padrao` | pro | both |  | Quanto o modelo 'pensa' antes de escrever um resumo ou pôr os nomes numa descrição. Pensar é cobrado e gasta o limite da resposta: no padrão do DeepSeek, parte das descrições voltava vazia. Não afeta a conversa nem o agente de edição. |
 | `llm.vision_model` | Modelo de visão | `CONFIG.VISION_MODEL` |  | simple | both |  | Modelo de IA que descreve imagens (frames de B-roll e fotos de set). As opções ':free' não custam nada, mas têm limite de pedidos por dia da OpenRouter (1000/dia só se a conta já tiver US$10+ em compras acumuladas, senão 50/dia) e podem falhar com timeout sob carga — por isso o 'Modelo de reserva' abaixo existe. |
 | `llm.vision_model_fallback` | Modelo de visão: reserva | `CONFIG.VISION_MODEL_FALLBACK` |  | simple | both |  | Entra em ação só depois que o modelo principal falhar 'Tentativas antes da reserva' vezes seguidas. Pensado para um modelo grátis como principal e um pago e confiável como rede de segurança. |

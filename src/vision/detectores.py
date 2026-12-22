@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from src.services.gemini_direto import OPENROUTER_URL, post_chat, rota_direta
 from src.vision.spatial_grounding import clamp_gemini_box, pixel_to_gemini_box
 
 MOTOR_YOLO_WORLD = "yolo_world"
@@ -298,28 +299,29 @@ PROMPT_GEMINI = (
 def _gemini(img_path: Path, classes_pt: List[str], min_conf: float, project_id: Optional[int], http: Any = None):
     from src.services.settings_service import SettingsService
     S = SettingsService.get_settings(project_id)
-    chave = S.api_key("openrouter")
-    if not chave:
-        raise DetectorIndisponivel("sem chave da OpenRouter (Configurações > api.openrouter_key)")
     avisos = []
     modelo = S.get("llm.vision_model")
     if not str(modelo).startswith("google/gemini"):
         avisos.append(f"Modelo de visão configurado ({modelo}) não é Gemini; caixas pedidas ao {MODELO_GEMINI_PADRAO}.")
         modelo = MODELO_GEMINI_PADRAO
+    chave = S.api_key("openrouter")
+    if not chave and (http is not None or not rota_direta(S, modelo)):
+        raise DetectorIndisponivel("sem chave da OpenRouter nem do Google (Configurações > Chaves)")
     b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
     corpo = {"model": modelo, "temperature": 0, "max_tokens": 4096,
              "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": [
         {"type": "text", "text": PROMPT_GEMINI.format(classes=", ".join(classes_pt))},
         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]}
-    if http is None:
-        import requests as http
     try:
-        r = http.post("https://openrouter.ai/api/v1/chat/completions", json=corpo, timeout=60,
-                      headers={"Authorization": f"Bearer {chave}", "Content-Type": "application/json"})
+        if http is None:
+            r = post_chat(S, corpo, 60, "Detector")
+        else:
+            r = http.post(OPENROUTER_URL, json=corpo, timeout=60,
+                          headers={"Authorization": f"Bearer {chave}", "Content-Type": "application/json"})
     except Exception as e:
         raise DetectorIndisponivel(f"OpenRouter fora do ar ou sem rede: {type(e).__name__}") from e
     if r.status_code != 200:
-        raise DetectorIndisponivel(f"OpenRouter respondeu HTTP {r.status_code}: {(r.text or '')[:200].replace(chave, '***')}")
+        raise DetectorIndisponivel(f"OpenRouter respondeu HTTP {r.status_code}: {(r.text or '')[:200].replace(chave or '***', '***')}")
     from src.nlp.json_parser import extract_json_from_markdown
     conteudo = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     try:

@@ -97,8 +97,8 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     {
         "key": "api.gemini_key", "type": "secret", "default": "",
         "label": "Chave Google Gemini",
-        "help": "Chave direta para Gemini 3.8 Flash, 3.1 Pro e Spatial Grounding.",
-        "help_tech": "Usado nas chamadas da API Gemini e Grounding Espacial nativo.",
+        "help": "Chave do Google AI Studio. Com ela, as análises com modelos Gemini gastam o seu crédito do Google, e o lote de fotos (metade do preço) fica disponível.",
+        "help_tech": "GEMINI_API_KEY no .env também vale. Usada em services/gemini_direto.py e lote_fotos.py.",
         "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
     },
     {
@@ -115,6 +115,16 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "help": "Modelo de IA usado para resumos, temas, sugestões de timeline e a conversa do Welcome Hub, via OpenRouter. Padrão: DeepSeek V4.1 Flash (rápido e barato); DeepSeek V4 Pro entrega mais qualidade a um custo maior.",
         "help_tech": "Substitui CONFIG.TEXT_MODEL nas chamadas de rag, timeline_ai, summary, theme_engine e enrichment.",
         "category": "models_keys", "level": "simple", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "llm.gemini_route", "type": "enum", "default": "auto",
+        "enum": ["auto", "openrouter"],
+        "enum_labels": {"auto": "Direto no Google, se houver chave", "openrouter": "Sempre pela OpenRouter"},
+        "label": "Modelos Gemini: por onde chamar",
+        "help": "Com a chave do Google cadastrada, visão, resumos, reescritas e detecção de objetos com modelos Gemini "
+                "usam o seu crédito do AI Studio. Se o Google falhar, a chamada vai pela OpenRouter.",
+        "help_tech": "services/gemini_direto.py. Chave recusada, saldo ou cota no fim pausam a rota direta por 10 min.",
+        "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
     },
     {
         "key": "llm.text_reasoning", "type": "enum", "default": "none",

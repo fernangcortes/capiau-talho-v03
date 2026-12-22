@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 214 rotas em 12 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 218 rotas em 13 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -508,6 +508,15 @@ Total: 214 rotas em 12 grupos. A documentação interativa completa (parâmetros
 | GET | `/api/faces/project/{project_id}/unlabeled-faces` | Retorna rostos nao rotulados (ou placeholders) para desambiguacao rapida, ordenados cronologicamente. |
 | GET | `/api/faces/video/{video_id}/faces` | Retorna rostos do video com compatibilidade, excluindo detecções descartadas. |
 | POST | `/api/faces/video/{video_id}/frame/detect` | Executa deteccao facial Tier 0 em um frame de video. |
+
+### lotes
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| GET | `/api/project/{project_id}/lote-fotos` | Lote aberto (com o estado no Google) ou, sem lote, a prévia do que seria enviado. |
+| POST | `/api/project/{project_id}/lote-fotos` | Envia as fotos pendentes (ou todas, com force) ao Google, com metade do preço. |
+| DELETE | `/api/project/{project_id}/lote-fotos` | Desiste do lote aberto. As fotos ficam como estão. |
+| POST | `/api/project/{project_id}/lote-fotos/aplicar` | Grava nas fotos as respostas do lote que o Google já terminou. |
 
 ### MCP & Tool Registry
 

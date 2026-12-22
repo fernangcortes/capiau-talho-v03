@@ -489,6 +489,16 @@ export class CapIAuAPI {
         return this.request(`/api/settings?project_id=${projectId}`);
     }
 
+    // Lote de fotos no Google: metade do preço, resposta em até 24 h (src/services/lote_fotos.py)
+    static loteFotos(projectId, acao = "", force = false) {
+        const base = `/api/project/${projectId}/lote-fotos`;
+        const qs = force ? "?force=true" : "";
+        if (acao === "enviar") return this.request(base + qs, { method: "POST" });
+        if (acao === "aplicar") return this.request(`${base}/aplicar`, { method: "POST" });
+        if (acao === "descartar") return this.request(base, { method: "DELETE" });
+        return this.request(base + qs);
+    }
+
     static analyzeAllVision(projectId, force = false) {
         return this.request(`/api/project/${projectId}/analyze-all-vision?force=${force}`, { method: "POST" });
     }

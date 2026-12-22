@@ -45,6 +45,7 @@ from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
 from src.core.tasks import TASK_MANAGER
 from src.services.settings_service import SettingsService
+from src.services.gemini_direto import post_chat, tem_rota
 from src.transcription.motores import CHAVE_DO_MOTOR, ErroASR, OpcoesASR, resolver_motores, transcrever
 
 # Quem quer saber o gasto real das chamadas de visão (ex.: scripts/triagem_rodada.py)
@@ -91,15 +92,12 @@ class PipelineService:
         (nunca sobrescrever dado bom com o resultado vazio, ver analyze_photo_vision).
         """
         S = SettingsService.get_settings(project_id)
-        api_key = S.api_key("openrouter")
-        if not api_key or api_key == "your_openrouter_api_key_here":
+        primary = S.get("llm.vision_model")
+        if not tem_rota(S, primary):
             return {}
 
-        primary = S.get("llm.vision_model")
         fallback = S.get("llm.vision_model_fallback")
         retries = max(1, S.get("vision.max_retries"))
-        url = "https://openrouter.ai/api/v1/chat/completions"
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         base_payload = {
             "messages": messages,
             "temperature": S.get("vision.temperature"),
@@ -111,7 +109,7 @@ class PipelineService:
         def _attempt(model: str) -> Optional[Dict[str, Any]]:
             payload = {**base_payload, "model": model}
             try:
-                response = requests.post(url, headers=headers, json=payload, timeout=timeout)
+                response = post_chat(S, payload, timeout, log_prefix)
                 if response.status_code != 200:
                     print(f"[{log_prefix}] Falha na API de visão (modelo {model}, status {response.status_code}): {response.text[:300]}")
                     return None
@@ -1489,8 +1487,42 @@ class PipelineService:
                 pass
 
     @staticmethod
-    def analyze_photo_vision(photo_id: int, filepath: Path) -> bool:
-        """Analisa foto de set via API de Visão, SQLite e indexação Qdrant."""
+    def preparar_foto(photo_id: int, filepath: Path) -> Dict[str, Any]:
+        """Imagem e prompt de uma foto, iguais na análise na hora e no lote (lote_fotos)."""
+        with get_db() as conn:
+            photo = MediaRepository.get_photo(conn, photo_id)
+            if not photo:
+                raise ValueError(f"foto {photo_id} não encontrada")
+            project_id = photo['project_id']
+            proxy_path = CONFIG.PROXIES_DIR / "photos" / f"proxy_photo_{photo_id}.webp"
+            target_path = proxy_path if proxy_path.exists() else Path(filepath)
+            known_entities = []
+            try:
+                known_entities = EntityRepository.get_known_names(conn, project_id)
+            except Exception:
+                pass
+            detected_people = []
+            for r in conn.execute("""
+                SELECT name, bounding_box FROM face
+                WHERE photo_id = ? AND name IS NOT NULL AND name != ''
+                  AND name NOT IN ('Não Relevante', 'Não é Rosto')
+            """, (photo_id,)).fetchall():
+                try:
+                    bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
+                except Exception:
+                    bbox = None
+                detected_people.append({"name": r["name"], "bbox": bbox})
+        from src.nlp.prompt_templates import get_photo_vision_prompt
+        return {"target_path": target_path, "ext": target_path.suffix.lower().replace('.', ''),
+                "known_entities": known_entities,
+                "prompt": get_photo_vision_prompt(known_entities, detected_people, project_id=project_id)}
+
+    @staticmethod
+    def analyze_photo_vision(photo_id: int, filepath: Path, analise: Optional[Dict[str, Any]] = None) -> bool:
+        """Analisa foto de set via API de Visão, SQLite e indexação Qdrant.
+
+        `analise` traz a resposta já pronta (modo lote): grava sem chamar a API.
+        """
         with get_db() as conn:
             photo = MediaRepository.get_photo(conn, photo_id)
             if not photo:
@@ -1500,37 +1532,14 @@ class PipelineService:
         TASK_MANAGER.update_progress(f"photo-{photo_id}", 0.0, "running", task_type="vision")
             
         try:
-            proxy_path = CONFIG.PROXIES_DIR / "photos" / f"proxy_photo_{photo_id}.webp"
-            target_path = proxy_path if proxy_path.exists() else filepath
-            ext = target_path.suffix.lower().replace('.', '')
-
-            import base64
-            with open(target_path, "rb") as img_file:
-                base64_img = base64.b64encode(img_file.read()).decode('utf-8')
-
-            known_entities = []
-            detected_people = []
-            with get_db() as conn:
-                try:
-                    known_entities = EntityRepository.get_known_names(conn, project_id)
-                except Exception:
-                    pass
-                cursor = conn.cursor()
-                cursor.execute("""
-                    SELECT name, bounding_box FROM face
-                    WHERE photo_id = ? AND name IS NOT NULL AND name != ''
-                      AND name NOT IN ('Não Relevante', 'Não é Rosto')
-                """, (photo_id,))
-                for r in cursor.fetchall():
-                    try:
-                        bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
-                    except Exception:
-                        bbox = None
-                    detected_people.append({"name": r["name"], "bbox": bbox})
-
-            from src.nlp.prompt_templates import get_photo_vision_prompt
-            vision_prompt = get_photo_vision_prompt(known_entities, detected_people, project_id=project_id)
-            analysis = PipelineService.call_openrouter_vision(base64_img, ext, prompt=vision_prompt, project_id=project_id)
+            foto = PipelineService.preparar_foto(photo_id, filepath)
+            target_path, known_entities = foto["target_path"], foto["known_entities"]
+            if analise is not None:
+                analysis = analise
+            else:
+                import base64
+                base64_img = base64.b64encode(target_path.read_bytes()).decode('utf-8')
+                analysis = PipelineService.call_openrouter_vision(base64_img, foto["ext"], prompt=foto["prompt"], project_id=project_id)
             if not analysis:
                 # Chamada falhou (ver call_openrouter_vision) -- NAO sobrescreve a
                 # descricao/tags que ja existiam. Devolve status a 'error' para a
@@ -1756,8 +1765,7 @@ class PipelineService:
         `video_type` ficou só por compatibilidade: não decide mais a fonte.
         """
         S = SettingsService.get_settings(project_id)
-        api_key = S.api_key("openrouter")
-        if not api_key or api_key == "your_openrouter_api_key_here":
+        if not tem_rota(S, S.get("llm.text_model")):
             return False
 
         max_chars = S.get("summary.transcript_max_chars")
@@ -1794,11 +1802,6 @@ class PipelineService:
         else:
             return False
             
-        url = "https://openrouter.ai/api/v1/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
-        }
         from src.nlp.llm_text import raciocinio
         payload = {
             "model": S.get("llm.text_model"),
@@ -1808,7 +1811,7 @@ class PipelineService:
         }
 
         try:
-            response = requests.post(url, headers=headers, json=payload, timeout=S.get("summary.timeout"))
+            response = post_chat(S, payload, S.get("summary.timeout"), "Resumo")
             if response.status_code == 200:
                 res_json = response.json()
                 msg = res_json.get('choices', [{}])[0].get('message', {})

@@ -12,12 +12,10 @@ em vez de estimativa.
 O enrichment_engine NAO foi refatorado para usar este helper nesta entrega (seria
 risco de regressao fora de escopo); fica anotado como limpeza futura.
 """
-import requests
 from typing import Any, Dict, Optional, Tuple
 
 from src.nlp.json_parser import extract_json_from_markdown
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+from src.services.gemini_direto import post_chat, tem_rota
 
 
 _FAMILIAS_COM_RACIOCINIO = ("deepseek/", "~deepseek/", "google/gemini-3", "google/gemini-helium", "anthropic/", "openai/gpt-5", "openai/gpt-6")
@@ -56,8 +54,7 @@ def call_text_llm(
     usage_total = {"prompt_tokens": 0, "completion_tokens": 0}
 
     S = SettingsService.get_settings(project_id)
-    api_key = S.api_key("openrouter")
-    if not api_key or api_key == "your_openrouter_api_key_here":
+    if not tem_rota(S, S.get("llm.text_model")):
         print(f"[{log_prefix}] Chave da OpenRouter nao configurada.")
         return None, usage_total
     if not prompt or not prompt.strip():
@@ -66,7 +63,6 @@ def call_text_llm(
     primary = S.get("llm.text_model")
     fallback = S.get("llm.text_model_fallback")
     retries = max(1, retries)
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     base_payload = {
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,
@@ -75,10 +71,7 @@ def call_text_llm(
 
     def _attempt(model: str) -> Optional[Dict[str, Any]]:
         try:
-            response = requests.post(
-                OPENROUTER_URL, headers=headers,
-                json={**base_payload, "model": model}, timeout=timeout
-            )
+            response = post_chat(S, {**base_payload, "model": model}, timeout, log_prefix)
             if response.status_code != 200:
                 print(f"[{log_prefix}] Falha LLM (modelo {model}, status {response.status_code}): {response.text[:200]}")
                 return None

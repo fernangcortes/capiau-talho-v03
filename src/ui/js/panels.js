@@ -247,6 +247,9 @@ export class PanelsManager {
             });
         }
 
+        const btnLoteFotos = document.getElementById("btn-lote-fotos");
+        if (btnLoteFotos) btnLoteFotos.addEventListener("click", () => this.loteDeFotos(btnLoteFotos));
+
         if (this.btnSaveTimeline) this.btnSaveTimeline.addEventListener("click", (e) => this.saveActiveTimeline(e.currentTarget || this.btnSaveTimeline));
         if (this.btnExportTimeline) {
             this.btnExportTimeline.addEventListener("click", () => this.exportTimeline());
@@ -749,6 +752,63 @@ export class PanelsManager {
 
         // Inicia pooling de progresso de tarefas a cada 2.5 segundos
         this.startTasksProgressLoop();
+    }
+
+    /** Lote de fotos no Google: sem lote aberto, oferece enviar; com lote, mostra o estado ou aplica. */
+    async loteDeFotos(btn) {
+        const projeto = STATE.currentProjectId;
+        const avisar = (msg, tipo = "info") => {
+            if (window.logManager) window.logManager.log("VisãoIA", msg, tipo === "error" ? "ERROR" : "ACTION");
+            if (window.showToast) window.showToast(msg, tipo, btn);
+            else alert(msg);
+        };
+        const motivo = (err) => {
+            try { return JSON.parse(err.message).detail || err.message; } catch (_) { return err.message || String(err); }
+        };
+        const perguntar = (title, message, confirmText, cancelText = "Cancelar") =>
+            showConfirmModal({ title, message, confirmText, cancelText, danger: false, target: btn });
+        btn.disabled = true;
+        try {
+            const { lote, previa } = await CapIAuAPI.loteFotos(projeto);
+            if (lote && !["enviado", "aplicando"].includes(lote.estado)) {
+                avisar(`O lote de ${lote.criado} não terminou no Google (${lote.estado}). As fotos ficaram como estavam; você já pode enviar outro.`, "warning");
+                return;
+            }
+            if (lote && !lote.pronto) {
+                avisar(`Lote de ${lote.fotos} foto(s) enviado em ${lote.criado}: o Google ainda está processando. Pode fechar o Talho.`);
+                return;
+            }
+            if (lote) {
+                const falta = lote.pedidos - lote.aplicados;
+                if (!await perguntar("Lote de fotos pronto",
+                    `O Google terminou o lote de ${lote.fotos} foto(s).\n\nAplicar agora as ${falta} resposta(s) que faltam?\n\n` +
+                    "A busca semântica fica indisponível enquanto as respostas são gravadas e volta sozinha.", "Aplicar", "Depois")) return;
+                await CapIAuAPI.loteFotos(projeto, "aplicar");
+                avisar("Aplicando o lote de fotos. Acompanhe na aba de tarefas.", "success");
+                return;
+            }
+            let dados = previa;
+            let force = false;
+            if (!dados.count) {
+                force = true;
+                dados = (await CapIAuAPI.loteFotos(projeto, "", true)).previa;
+                if (!dados.count) { avisar("Este projeto não tem fotos."); return; }
+            }
+            const custo = dados.custo_maximo_usd == null ? "não calculado para este modelo" : `até US$ ${Number(dados.custo_maximo_usd).toFixed(2)}`;
+            const alvo = force
+                ? `Todas as ${dados.count} foto(s) já foram analisadas. Refazer todas, trocando descrição, categoria e tags?`
+                : `Enviar ${dados.count} foto(s) pendente(s) ao Google?`;
+            if (!await perguntar("Fotos em lote",
+                `${alvo}\n\nModelo: ${dados.modelo}\nCusto estimado: ${custo} (metade do preço normal)\n\n` +
+                "A resposta chega em até 24 h, em geral bem antes, e você pode fechar o Talho. " +
+                "Nada muda nas fotos até você aplicar o resultado.", force ? "Refazer Todas" : "Enviar")) return;
+            await CapIAuAPI.loteFotos(projeto, "enviar", force);
+            avisar("Montando e enviando o lote de fotos. Acompanhe na aba de tarefas.", "success");
+        } catch (err) {
+            avisar(motivo(err), "error");
+        } finally {
+            btn.disabled = false;
+        }
     }
 
     async onVideoChanged(video) {

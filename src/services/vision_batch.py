@@ -59,6 +59,37 @@ def _select_photos(conn, project_id: int, force: bool) -> List[Any]:
     return cursor.fetchall()
 
 
+def fotos_para_rajada(photo_rows: List[Any]) -> List[dict]:
+    """Fotos na ordem em que as rajadas sao procuradas (pasta, depois hora do arquivo)."""
+    photos_with_time = []
+    offline = 0
+    for p in photo_rows:
+        path = Path(p['filepath'])
+        exists = path.exists()
+        if not exists:
+            offline += 1
+        mtime = path.stat().st_mtime if exists else 0.0
+        photos_with_time.append({
+            "id": p["id"],
+            "filepath": path,
+            "mtime": mtime,
+            "parent_dir": str(path.parent),
+        })
+
+    # Original inacessivel (cartao/HD externo desconectado) => mtime 0 para todas:
+    # a janela de tempo das rajadas vira inerte e o agrupamento passa a depender
+    # so de pasta + CLIP. O proxy WebP local ainda permite agrupar, mas o usuario
+    # precisa saber que uma salvaguarda saiu do ar -- degradacao silenciosa, nao.
+    if offline:
+        print(f"[VisionBatch] ATENCAO: {offline} de {len(photo_rows)} fotos estao com o "
+              f"original inacessivel; sem mtime a janela 'burst.time_window_s' nao filtra "
+              f"nada e as rajadas serao decididas so por pasta + semelhanca CLIP. "
+              f"Conecte o drive de origem para o agrupamento por tempo valer.")
+
+    photos_with_time.sort(key=lambda x: (x["parent_dir"], x["mtime"]))
+    return photos_with_time
+
+
 def run_vision_batch(project_id: int, force_videos: bool = False, force_photos: bool = False) -> None:
     """Analisa a visao de todos os videos e fotos pendentes (ou todos, se force).
 
@@ -93,32 +124,7 @@ def run_vision_batch(project_id: int, force_videos: bool = False, force_photos: 
         done_units += 1
 
     # 2. Fotos: agrupa rajadas por semelhanca visual (CLIP local) e analisa 1 por grupo
-    photos_with_time = []
-    offline = 0
-    for p in photo_rows:
-        path = Path(p['filepath'])
-        exists = path.exists()
-        if not exists:
-            offline += 1
-        mtime = path.stat().st_mtime if exists else 0.0
-        photos_with_time.append({
-            "id": p["id"],
-            "filepath": path,
-            "mtime": mtime,
-            "parent_dir": str(path.parent),
-        })
-
-    # Original inacessivel (cartao/HD externo desconectado) => mtime 0 para todas:
-    # a janela de tempo das rajadas vira inerte e o agrupamento passa a depender
-    # so de pasta + CLIP. O proxy WebP local ainda permite agrupar, mas o usuario
-    # precisa saber que uma salvaguarda saiu do ar -- degradacao silenciosa, nao.
-    if offline:
-        print(f"[VisionBatch] ATENCAO: {offline} de {len(photo_rows)} fotos estao com o "
-              f"original inacessivel; sem mtime a janela 'burst.time_window_s' nao filtra "
-              f"nada e as rajadas serao decididas so por pasta + semelhanca CLIP. "
-              f"Conecte o drive de origem para o agrupamento por tempo valer.")
-
-    photos_with_time.sort(key=lambda x: (x["parent_dir"], x["mtime"]))
+    photos_with_time = fotos_para_rajada(photo_rows)
 
     if not photos_with_time:
         print("[VisionBatch] Nenhuma foto na fila. Lote concluido.")
