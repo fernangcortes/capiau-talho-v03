@@ -2,7 +2,7 @@
 """Corrige grafias de nome próprio nos textos que a IA gera a partir da transcrição.
 
 Por que existe: o ASR erra nome próprio com frequência e o resumo automático herda
-o erro — a legenda ouve "Baiar" no lugar de Bayard, "Wambi" no lugar de Zambier,
+o erro — a legenda ouve "Baiar" no lugar de Bayard, "Wambi" no lugar de Wambier,
 "Virgínia" no lugar de Virshna. Como `generate_video_summary` reescreve
 title/description/summary/tags a cada transcrição, corrigir à mão depois não
 resolve: o erro volta no próximo reprocessamento.
@@ -26,7 +26,7 @@ Cada item de `aliases` pode ser:
     {"errado": "Virg[íi]nia", "certo": "Virshna", "regex": true}
 
 A forma explícita existe porque o nome do catálogo NÃO serve como texto em prosa:
-lá as pessoas estão como "Jones Ator", "Millie Maquiagem", "Bruno Zambier Som".
+lá as pessoas estão como "Jones Ator", "Millie Maquiagem", "Bruno Wambier Som".
 Escrever "o ator Jones Ator" seria pior que o erro original.
 
 `SEMENTE` abaixo só entra em cena quando o projeto ainda não tem alias nenhum
@@ -56,8 +56,8 @@ REGRAS_GERAIS: Dict[str, str] = {
 SEMENTE: Dict[str, str] = {
     r"\bBaiar\b": "Bayard",
     r"\bYasmin\b": "Yasmim",
-    r"\bWambier\b": "Zambier",
-    r"\bWambi\b": "Zambier",
+    r"\bZambier\b": "Wambier",
+    r"\bWambi\b": "Wambier",
     r"\bVirg[íi]nia\b": "Virshna",
     r"\bEmily Montenegro\b": "Millie",
     r"\bEmily\b": "Millie",
@@ -137,12 +137,22 @@ def _aliases_da_tabela(conn: sqlite3.Connection, tabela: str, project_id: int) -
     return regras
 
 
+def _nomes_cadastrados(conn: sqlite3.Connection, project_id: int) -> List[str]:
+    nomes: List[str] = []
+    for sql in ("SELECT name FROM person WHERE project_id = ? AND name IS NOT NULL",
+                "SELECT name FROM entity WHERE project_id = ? AND entity_type = 'person' AND status = 'confirmed'"):
+        try:
+            nomes += [r[0] for r in conn.execute(sql, (project_id,)) if r[0]]
+        except sqlite3.Error:
+            pass  # banco antigo sem a tabela ou a coluna
+    return nomes
+
+
 def carregar_regras(project_id: int, conn: Optional[sqlite3.Connection] = None) -> Dict[str, str]:
     """Monta o mapa de correção do projeto: banco + regras gerais.
 
     Sem nenhum alias cadastrado, cai na SEMENTE — é o estado de projeto novo (ou
-    ainda não semeado), e nesse caso deixar de corrigir seria pior que corrigir
-    com um mapa embutido.
+    ainda não semeado) —, mas só nas regras de quem está no cadastro do projeto.
 
     Ordena as regras da mais longa para a mais curta: "Johnny Schneider" tem de
     ser testada antes de "Johnny", senão sobra o sobrenome errado.
@@ -156,7 +166,10 @@ def carregar_regras(project_id: int, conn: Optional[sqlite3.Connection] = None) 
     do_banco += _aliases_da_tabela(conn, "person", project_id)
 
     if not do_banco:
-        return {**SEMENTE, **REGRAS_GERAIS}
+        # Só vale a regra cujo nome certo é de alguém deste projeto: "Emília" -> "Millie"
+        # estragaria o texto de um filme que tem mesmo uma Emília.
+        nomes = list(enumerate(_nomes_cadastrados(conn, project_id)))
+        return {**{p: c for p, c in SEMENTE.items() if _melhor_dono(c, nomes)}, **REGRAS_GERAIS}
 
     # Mais específica primeiro; dedup preservando a primeira ocorrência
     do_banco.sort(key=lambda r: len(r[0]), reverse=True)
@@ -288,7 +301,7 @@ def _melhor_dono(certo: str, catalogo: Sequence[Tuple[int, str]]) -> Optional[Tu
     """Escolhe a linha do catálogo a que a regra pertence.
 
     Casa por tokens do substituto — "Jones Schneider" pertence a "Jones Ator",
-    "Zambier" pertence a "Bruno Zambier Som".
+    "Wambier" pertence a "Bruno Wambier Som".
 
     Pontua pela QUANTIDADE de tokens em comum, não pelo primeiro que bater: com
     "primeiro que bate", a regra de "Thiago Moyses" ia parar em "Cristina Moyses",

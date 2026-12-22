@@ -17,7 +17,8 @@ from src.config import CONFIG
 from src.api.security import require_local_auth
 from src.db.connection import get_db
 from src.db.repositories.entities import EntityRepository
-from src.nlp.enrichment_engine import enrich_after_face_labeling, enrich_photo, enrich_video_frames, enrich_in_background
+from src.nlp.nomes_nos_textos import apelidos_depois_de_renomear, nomes_do_projeto
+from src.services import nomes_sync
 from src.services.face_service import get_face_service, FaceService
 from src.vision.face_pipeline import get_pipeline, FacePipeline
 from src.vision.cv_utils import imread_unicode, imwrite_unicode
@@ -438,12 +439,7 @@ def add_manual_face(payload: ManualFaceCreate):
 
         conn.commit()
 
-    # Reescreve e reindexa as descrições afetadas em background (LLM + Qdrant)
-    # if payload.photo_id:
-    #     enrich_in_background(enrich_photo, payload.project_id, payload.photo_id)
-    # elif payload.video_id and payload.timestamp is not None:
-    #     enrich_in_background(enrich_video_frames, payload.project_id, payload.video_id, [payload.timestamp])
-    pass
+    nomes_sync.apos_nomear(payload.project_id, [{**r, "nome": None} for r in nomes_sync.rostos([face_id])], payload.name)
 
     return {"status": "success", "face_id": face_id, "person_id": person_id}
 
@@ -679,6 +675,8 @@ def merge_project_clusters(project_id: int, request: MergeClustersRequest):
         cursor = conn.cursor()
         cursor.execute("SELECT id FROM face WHERE project_id = ? AND cluster_id = ?", (project_id, request.src_cluster_id))
         src_face_ids = [r["id"] for r in cursor.fetchall()]
+        antes = nomes_sync.rostos(src_face_ids, conn) + [r for r in nomes_sync.rostos_do_grupo(project_id, request.dest_cluster_id)
+                                                         if r["nome"] != request.name]
         _clear_old_name_mentions(conn, project_id, src_face_ids, request.name)
         conn.commit()
 
@@ -693,8 +691,7 @@ def merge_project_clusters(project_id: int, request: MergeClustersRequest):
 
     if merged_face_ids:
         _register_person_entity_mentions(project_id, request.name, merged_face_ids)
-    # enrich_in_background(enrich_after_face_labeling, project_id, cluster_id=request.dest_cluster_id)
-    pass
+    nomes_sync.apos_nomear(project_id, antes, request.name)
 
     return {"status": "success", "message": f"Cluster {request.src_cluster_id} mesclado com {request.dest_cluster_id}"}
 
@@ -711,6 +708,7 @@ def reassign_project_faces(project_id: int, request: ReassignFacesRequest):
     with get_db() as conn:
         cursor = conn.cursor()
         
+        antes = nomes_sync.rostos(request.face_ids, conn)
         # Limpar menções antigas das faces antes de aplicar novo nome/reassociar
         _clear_old_name_mentions(conn, project_id, request.face_ids, target_name)
         
@@ -754,8 +752,7 @@ def reassign_project_faces(project_id: int, request: ReassignFacesRequest):
             
     if target_name:
         _register_person_entity_mentions(project_id, target_name, request.face_ids)
-    # enrich_in_background(enrich_after_face_labeling, project_id, face_ids=request.face_ids)
-    pass
+    nomes_sync.apos_nomear(project_id, antes, target_name)
 
     return {"status": "success", "message": f"{len(request.face_ids)} faces reatribuídas com sucesso.", "target_cluster_id": target_cluster_id}
 
@@ -770,9 +767,11 @@ class ConfirmClusterRequest(BaseModel):
 def confirm_cluster_endpoint(request: ConfirmClusterRequest):
     """Operador confirma manualmente TODOS os rostos de um grupo/cluster (Tier 4)."""
     service = get_face_service()
+    antes = nomes_sync.rostos_do_grupo(request.project_id, request.cluster_id)
     res = service.confirm_cluster_faces(request.project_id, request.cluster_id, request.target_name)
     if res.get("status") == "error":
         raise HTTPException(status_code=400, detail=res.get("message", "Erro ao confirmar cluster"))
+    nomes_sync.apos_nomear(request.project_id, antes, res.get("name"))
     return res
 
 
@@ -993,6 +992,7 @@ def dissociate_project_faces(project_id: int, request: DissociateFacesRequest):
         with get_db() as conn:
             cursor = conn.cursor()
             
+            antes = nomes_sync.rostos(request.face_ids, conn)
             # Limpar as menções antigas antes de desassociar
             _clear_old_name_mentions(conn, project_id, request.face_ids, None)
             
@@ -1018,9 +1018,7 @@ def dissociate_project_faces(project_id: int, request: DissociateFacesRequest):
             
             conn.commit()
             
-        # Re-enriquecer em background
-        # enrich_in_background(enrich_after_face_labeling, project_id, face_ids=request.face_ids)
-        pass
+        nomes_sync.apos_nomear(project_id, antes, None)
         
         return {"status": "success", "message": f"{len(request.face_ids)} faces desassociadas com sucesso."}
     except Exception as e:
@@ -1041,6 +1039,8 @@ def label_face(face_id: int, payload: LabelFaceRequest):
     
     if not new_name:
         with get_db() as conn:
+            antes = nomes_sync.rostos([face_id], conn)
+            _clear_old_name_mentions(conn, project_id, [face_id], None)
             cursor = conn.cursor()
             cursor.execute("UPDATE face SET name = NULL WHERE id = ?", (face_id,))
             cursor.execute("""
@@ -1049,6 +1049,7 @@ def label_face(face_id: int, payload: LabelFaceRequest):
                 WHERE face_id = ? AND status = 'confirmed'
             """, (face_id,))
             conn.commit()
+        nomes_sync.apos_nomear(project_id, antes, None)
         return {"status": "success", "message": "Rotulo removido com sucesso."}
     
     # Verificar conflito entre clusters
@@ -1088,6 +1089,7 @@ def label_face(face_id: int, payload: LabelFaceRequest):
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM face WHERE project_id = ? AND cluster_id = ?", (project_id, current_cluster_id))
             face_ids = [r["id"] for r in cursor.fetchall()]
+            antes = nomes_sync.rostos(face_ids, conn)
             
             # Limpar menções antigas das faces do grupo que mudarão de nome
             _clear_old_name_mentions(conn, project_id, face_ids, new_name)
@@ -1103,11 +1105,12 @@ def label_face(face_id: int, payload: LabelFaceRequest):
             conn.commit()
 
         _register_person_entity_mentions(project_id, new_name, face_ids)
-        # enrich_in_background(enrich_after_face_labeling, project_id, cluster_id=current_cluster_id)
+        nomes_sync.apos_nomear(project_id, antes, new_name)
 
         return {"status": "success", "message": f"Todas as faces do Grupo {current_cluster_id + 1} foram rotuladas como '{new_name}'."}
     else:
         with get_db() as conn:
+            antes = nomes_sync.rostos([face_id], conn)
             # Limpar menção antiga da face individual
             _clear_old_name_mentions(conn, project_id, [face_id], new_name)
             conn.commit()
@@ -1119,7 +1122,7 @@ def label_face(face_id: int, payload: LabelFaceRequest):
             conn.commit()
 
         _register_person_entity_mentions(project_id, new_name, [face_id])
-        # enrich_in_background(enrich_after_face_labeling, project_id, face_ids=[face_id])
+        nomes_sync.apos_nomear(project_id, antes, new_name)
 
         return {"status": "success", "message": f"Rosto ID {face_id} rotulado individualmente como '{new_name}'."}
 
@@ -1358,6 +1361,7 @@ def reject_face(face_id: int, payload: Optional[RejectFaceRequest] = None):
         
         project_id = face_row_init["project_id"]
         
+        antes = nomes_sync.rostos([face_id], conn)
         # Limpar menções antigas da face
         _clear_old_name_mentions(conn, project_id, [face_id], target_name)
         
@@ -1387,10 +1391,10 @@ def reject_face(face_id: int, payload: Optional[RejectFaceRequest] = None):
                     timestamp=face_row["timestamp"], source="human_audit", status="confirmed"
                 )
                 conn.commit()
-            # enrich_in_background(enrich_after_face_labeling, face_row["project_id"], face_ids=[face_id])
         except Exception as e:
             print(f"[Entities] Falha ao registrar objeto rejeitado: {e}")
 
+    nomes_sync.apos_nomear(project_id, antes, None)
     return {"status": "success", "message": f"Face rejeitada com sucesso (rotulada como '{target_name}')."}
 
 
@@ -1410,7 +1414,20 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
 
     with get_db() as conn:
         cursor = conn.cursor()
-        
+
+        # 0. Textos já gravados e vocabulário da pessoa (os dois nomes ainda estão no cadastro)
+        outros = nomes_do_projeto(conn, project_id)
+        textos = nomes_sync.renomear(conn, project_id, old_name, new_name)
+        apelidos: List[Any] = []
+        for linha in cursor.execute("SELECT aliases FROM person WHERE project_id = ? AND name IN (?, ?)",
+                                    (project_id, new_name, old_name)).fetchall():
+            try:
+                lidos = json.loads(linha["aliases"] or "[]")
+            except ValueError:
+                lidos = []
+            apelidos += lidos if isinstance(lidos, list) else []
+        apelidos = apelidos_depois_de_renomear(apelidos, old_name, new_name, outros)
+
         # 1. Atualizar na tabela face
         cursor.execute("""
             UPDATE face 
@@ -1441,7 +1458,10 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
                 cursor.execute("DELETE FROM person WHERE id = ?", (old_pid,))
             else:
                 cursor.execute("UPDATE person SET name = ? WHERE id = ?", (new_name, old_pid))
-        
+        if apelidos:
+            cursor.execute("UPDATE person SET aliases = ? WHERE project_id = ? AND name = ?",
+                           (json.dumps(apelidos, ensure_ascii=False), project_id, new_name))
+
         # 4. Atualizar na tabela entity
         cursor.execute("SELECT id FROM entity WHERE project_id = ? AND name = ?", (project_id, new_name))
         new_entity_row = cursor.fetchone()
@@ -1480,7 +1500,8 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
     except Exception as e:
         print(f"[Names] Erro ao reindexar transcrições no Qdrant: {e}")
 
-    return {"status": "success", "message": f"Nome renomeado de '{old_name}' para '{new_name}' com sucesso."}
+    return {"status": "success", "message": f"Nome renomeado de '{old_name}' para '{new_name}' com sucesso.",
+            "textos_atualizados": textos}
 
 
 @router.post("/project/{project_id}/names/delete")

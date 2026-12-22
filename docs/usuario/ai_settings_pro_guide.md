@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 192 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 195 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -633,9 +633,11 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `api.deepgram_key` | Chave Deepgram | (segredo) |  | simple | global |  | Chave do Deepgram (transcrição Nova-3 em nuvem). Armazenada localmente; se vazia, usa DEEPGRAM_API_KEY do .env. |
 | `api.auphonic_key` | Chave Auphonic | (segredo) |  | simple | global |  | Chave de API do serviço de nuvem Auphonic, que faz o que falta aqui dentro: tira reverb, equilibra o timbre e melhora voz de arquivo (plano gratuito de 2 h por mês). Fica guardada só neste computador; se ficar vazia, os recursos de nuvem ficam desligados. |
 | `api.gemini_key` | Chave Google Gemini | (segredo) |  | simple | global |  | Chave do Google AI Studio. Com ela, as análises com modelos Gemini gastam o seu crédito do Google, e o lote de fotos (metade do preço) fica disponível. |
+| `api.deepseek_key` | Chave DeepSeek | (segredo) |  | simple | global |  | Chave da própria DeepSeek (platform.deepseek.com/api_keys). Só é usada se 'Modelos DeepSeek: por onde chamar' estiver em 'Direto na DeepSeek'. |
 | `api.typesafe_key` | Chave TypeSafe AI | (segredo) |  | simple | global |  | Chave para o Jev (Sistema 1 comercial de baixa latência e safety gatekeeper). |
 | `llm.text_model` | Modelo de texto | `CONFIG.TEXT_MODEL` |  | simple | both |  | Modelo de IA usado para resumos, temas, sugestões de timeline e a conversa do Welcome Hub, via OpenRouter. Padrão: DeepSeek V4.1 Flash (rápido e barato); DeepSeek V4 Pro entrega mais qualidade a um custo maior. |
 | `llm.gemini_route` | Modelos Gemini: por onde chamar | `auto` | `auto`, `openrouter` | simple | global |  | Com a chave do Google cadastrada, visão, resumos, reescritas e detecção de objetos com modelos Gemini usam o seu crédito do AI Studio. Se o Google falhar, a chamada vai pela OpenRouter. |
+| `llm.deepseek_route` | Modelos DeepSeek: por onde chamar | `openrouter` | `openrouter`, `direta` | simple | global |  | Vale para resumos, reescritas e nomes. Direto na DeepSeek custa quase o mesmo, mas dobra de preço em dias úteis das 22h à 1h e das 3h às 7h (Brasília). Se ela falhar, a chamada vai pela OpenRouter. |
 | `llm.text_reasoning` | Modelo de texto: raciocínio em resumos e reescritas | `none` | `none`, `low`, `medium`, `high`, `padrao` | pro | both |  | Quanto o modelo 'pensa' antes de escrever um resumo ou pôr os nomes numa descrição. Pensar é cobrado e gasta o limite da resposta: no padrão do DeepSeek, parte das descrições voltava vazia. Não afeta a conversa nem o agente de edição. |
 | `llm.vision_model` | Modelo de visão | `CONFIG.VISION_MODEL` |  | simple | both |  | Modelo de IA que descreve imagens (frames de B-roll e fotos de set). As opções ':free' não custam nada, mas têm limite de pedidos por dia da OpenRouter (1000/dia só se a conta já tiver US$10+ em compras acumuladas, senão 50/dia) e podem falhar com timeout sob carga — por isso o 'Modelo de reserva' abaixo existe. |
 | `llm.vision_model_fallback` | Modelo de visão: reserva | `CONFIG.VISION_MODEL_FALLBACK` |  | simple | both |  | Entra em ação só depois que o modelo principal falhar 'Tentativas antes da reserva' vezes seguidas. Pensado para um modelo grátis como principal e um pago e confiável como rede de segurança. |
@@ -837,6 +839,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 
 | Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `enrichment.auto_names` | Levar o nome às descrições sozinho | ligado |  | simple | both |  | Ao dar nome a um rosto ou grupo, a IA reescreve em segundo plano as descrições em que a pessoa aparece, e também título e resumo do vídeo. Desligado, só o nome antigo ou provisório é trocado (sem custo), e o resto espera o botão 'Sincronizar Nomes nas Descrições'. |
 | `faces.detector_score` | Confiança mínima de detecção | `0.6` | 0.1 a 0.95 | pro | both | sim | Quão confiante o detector precisa estar para registrar um rosto. Menor = detecta mais rostos (e mais falsos positivos). Afeta apenas novas detecções. |
 | `faces.nms_threshold` | Supressão de detecções sobrepostas (NMS) | `0.3` | 0.1 a 0.9 | pro | both | sim | Controle técnico de como detecções sobrepostas do mesmo rosto são fundidas. Afeta apenas novas detecções. |
 | `faces.blur_threshold` | Limite de desfoque | `15.0` | 1.0 a 100.0 | pro | both | sim | Rostos mais borrados que este limite podem ser descartados em cenas com multidão. Afeta apenas novas detecções. |

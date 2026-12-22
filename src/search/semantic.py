@@ -606,6 +606,38 @@ class SemanticSearch:
             return f"Documento '{payload.get('filename', '')}' | Parágrafo: {text}"
         return text
 
+    def trocar_nos_textos(self, project_id: int, trocas: list, tolerancia: float = 0.6) -> int:
+        """Aplica trocas de nome (nlp/nomes_nos_textos.py) aos textos de imagem do índice, numa varredura
+        só, e refaz apenas os vetores que mudaram. Fala transcrita (interview/video) fica de fora.
+
+        trocas: [(função, onde)], com onde = {} (projeto todo), {"photo_id"} ou {"video_id", "tempos"?}.
+        """
+        if not trocas:
+            return 0
+
+        def vale(onde: dict, pay: dict) -> bool:
+            if any(onde[k] != pay.get(k) for k in ("photo_id", "video_id") if k in onde):
+                return False
+            return "tempos" not in onde or any(abs((pay.get("start_time") or 0.0) - t) <= tolerancia for t in onde["tempos"])
+
+        filtro = Filter(must=[FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+                              FieldCondition(key="media_type", match=MatchAny(any=["broll", "photo"]))])
+        mudou, pagina = 0, None
+        while True:
+            pontos, pagina = self.client.scroll(collection_name=self.collection_name, scroll_filter=filtro,
+                                                limit=10000, offset=pagina, with_payload=True)
+            for p in pontos:
+                pay = dict(p.payload or {})
+                novo = {k: pay[k] for k in ("text", "raw_text", "entity_names", "tags") if pay.get(k)}
+                for f, onde in trocas:
+                    if vale(onde, pay):
+                        novo = {k: f(v) for k, v in novo.items()}
+                if any(novo[k] != pay[k] for k in novo):
+                    self.update_point_text(p.id, {**pay, **novo}, novo.get("text", ""))
+                    mudou += 1
+            if pagina is None:
+                return mudou
+
     def update_point_text(self, point_id, payload: dict, enriched_text: str):
         """Reescreve o texto de um ponto existente (mantendo o ID) e re-embeda o vetor.
 

@@ -204,9 +204,10 @@ def get_triage_prompt(filename: str = "", folder_hint: str = "", transcript_snip
         context_lines.append(f"- Pasta de origem: {folder_hint}")
     if transcript_snippet:
         context_lines.append(f"- Trecho da transcrição do áudio: \"{transcript_snippet[:800]}\"")
-    if known_entities:
-        names = ", ".join([e["name"] for e in known_entities[:30]])
-        context_lines.append(f"- Pessoas/objetos/locais já catalogados no projeto: {names}")
+    # Só pessoas: objeto citado aqui vira objeto "visto" (ver get_vision_prompt)
+    pessoas = [e["name"] for e in (known_entities or []) if e.get("entity_type", "person") == "person"]
+    if pessoas:
+        context_lines.append(f"- Pessoas já catalogadas no projeto: {', '.join(pessoas[:30])}")
 
     context_block = ""
     if context_lines:
@@ -233,13 +234,14 @@ def get_vision_prompt(known_entities: list = None, detected_people: list = None,
     desse contexto") a descrição confirmava a triagem, inclusive quando ela errava. A
     descrição fica independente e o resumo final confere a categoria com ela
     (docs/planos/REVISAO_CATEGORIAS.md, seção 11).
+
+    `known_entities` também não entra no texto desde 22/12/2026: com os objetos do
+    projeto na lista, o modelo os "via" onde não existiam. No Making of Monstro,
+    "Lente 33mm" foi marcada em 1.346 e "celular" em 1.859 de 6.575 quadros; em 24
+    quadros conferidos, tirar a lista zerou os falsos sem perder o celular real.
+    O vínculo com as entidades é feito depois, comparando a resposta com o cadastro.
     """
     context_block = ""
-    if known_entities:
-        objects = [e["name"] for e in known_entities if e.get("entity_type") in ("object", "location", "other")]
-        if objects:
-            context_block += f"\nOBJETOS/EQUIPAMENTOS/LOCAIS CONHECIDOS: {', '.join(objects[:40])}."
-    
     if detected_people:
         lines = []
         for p in detected_people:
@@ -255,7 +257,7 @@ def get_vision_prompt(known_entities: list = None, detected_people: list = None,
 
     if context_block:
         context_block = (
-            "\nCONTEXTO DO PROJETO (use os nomes exatos abaixo quando reconhecer as pessoas/objetos na imagem; "
+            "\nCONTEXTO DO PROJETO (use os nomes exatos abaixo quando reconhecer as pessoas na imagem; "
             "NÃO invente nomes que não estejam na lista para pessoas que você não tem certeza):" + context_block + "\n"
         )
 
@@ -303,6 +305,12 @@ def get_enrichment_rewrite_prompt(original_description: str, entities: list, rep
         entities_block=entities_block,
         replacements_block=replacements_block
     )
+
+
+def get_video_names_prompt(textos_json: str, nomes: list, quadros: str, project_id: Optional[int] = None) -> str:
+    """Pede os textos do vídeo de volta só com os nomes confirmados no lugar dos termos genéricos."""
+    return get_prompt("video_names", project_id=project_id, textos_json=textos_json,
+                      nomes_block="\n".join(f"- {n}" for n in nomes), quadros_block=quadros)
 
 
 def get_timeline_suggestion_prompt(persona: str, timeline_context: str, candidates_context: str, user_brief: str = "", project_id: Optional[int] = None) -> str:

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Depends
 from src.api.security import require_local_auth
 from src.db.connection import get_db
 from src.db.repositories.entities import EntityRepository, is_identifying_name
+from src.services import nomes_sync
 from src.nlp.enrichment_engine import (
     enrich_project,
     enrich_photo,
@@ -86,11 +87,12 @@ def update_entity(entity_id: int, payload: EntityUpdate):
 
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, project_id FROM entity WHERE id = ?", (entity_id,))
+        cursor.execute("SELECT id, project_id, name FROM entity WHERE id = ?", (entity_id,))
         row = cursor.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Entidade não encontrada.")
         project_id = row["project_id"]
+        nome_novo = (updates.get("name") or "").strip()
 
         if updates.get("linked_entity_id") is not None:
             cursor.execute(
@@ -100,6 +102,8 @@ def update_entity(entity_id: int, payload: EntityUpdate):
             if not cursor.fetchone():
                 raise HTTPException(status_code=400, detail="linked_entity_id não pertence a este projeto.")
 
+        if nome_novo and nome_novo != row["name"]:
+            nomes_sync.renomear(conn, project_id, row["name"], nome_novo)
         EntityRepository.update_entity_fields(conn, entity_id, **updates)
         # Nome/tipo influenciam o texto das descrições geradas; os demais campos novos
         # (role/realm/linked_entity_id/aliases) não aparecem em nenhuma descrição, então

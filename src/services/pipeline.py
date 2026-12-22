@@ -37,9 +37,9 @@ GENERIC_TAG_BLOCKLIST = {
     "imagem", "audiovisual", "b-roll", "broll", "producao", "produção",
     "entrevista", "depoimento", "gravacao", "gravação",
 }
-from src.db.repositories.entities import EntityRepository
+from src.db.repositories.entities import EntityRepository, is_identifying_name
 from src.nlp.json_parser import extract_json_from_markdown
-from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
+from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
@@ -1284,14 +1284,17 @@ class PipelineService:
         detector_obj = S.get("object.detector_engine")
         detector_obj = None if detector_obj in (None, "", "none") else detector_obj
         avisos_detector: set = set()
-        if detector_obj:
-            with get_db() as conn:
+        with get_db() as conn:
+            if detector_obj:
                 conn.execute("DELETE FROM detected_object WHERE video_id = ? AND status = 'auto'", (video_id,))
-                conn.commit()
+            # Os quadros mudam de lugar a cada reanálise: menção automática antiga ficaria órfã
+            conn.execute("DELETE FROM entity_mention WHERE video_id = ? AND source = 'vision_auto' AND status = 'auto'", (video_id,))
+            conn.commit()
 
         try:
             total_stamps = len(frame_jobs)
             frames_ok = 0
+            quadros_pretos = 0
             for idx, job in enumerate(frame_jobs):
                 if TASK_MANAGER.is_cancelled(str(video_id)):
                     print(f"[Vision] Análise do vídeo {video_id} foi cancelada pelo usuário. Encerrando thread.")
@@ -1303,6 +1306,9 @@ class PipelineService:
                 TASK_MANAGER.update_progress(str(video_id), percent, "running", task_type="vision")
                 frame_path = video_cache_dir / f"frame_{idx}_{int(timestamp)}s.jpg"
                 if not extract_frame(frame_source, timestamp, frame_path, proxy_fallback_path=proxy_path):
+                    if quadro_preto(frame_source, timestamp):
+                        print(f"[Vision] Quadro preto a {timestamp:.1f}s do vídeo {video_id}: pulado, não conta como falha.")
+                        quadros_pretos += 1
                     continue
                 frames_ok += 1
 
@@ -1321,19 +1327,8 @@ class PipelineService:
                 detected_people = []
                 try:
                     with get_db() as conn:
-                        cursor = conn.cursor()
-                        cursor.execute("""
-                            SELECT name, bounding_box FROM face
-                            WHERE video_id = ? AND ABS(timestamp - ?) <= 0.5
-                              AND name IS NOT NULL AND name != ''
-                              AND name NOT IN ('Não Relevante', 'Não é Rosto')
-                        """, (video_id, timestamp))
-                        for r in cursor.fetchall():
-                            try:
-                                bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
-                            except Exception:
-                                bbox = None
-                            detected_people.append({"name": r["name"], "bbox": bbox})
+                        detected_people = PipelineService._rostos_com_nome(
+                            conn, "video_id = ? AND ABS(timestamp - ?) <= 0.5", (video_id, timestamp))
                 except Exception as e:
                     print(f"[Vision] Falha ao recuperar faces para o vídeo: {e}")
 
@@ -1408,7 +1403,7 @@ class PipelineService:
                 except Exception:
                     pass
 
-            total_jobs = len(frame_jobs)
+            total_jobs = len(frame_jobs) - quadros_pretos
             successful_frames = len(descriptions_indexed)
             failed_frames = total_jobs - successful_frames
             failure_ratio = (failed_frames / total_jobs) if total_jobs > 0 else 1.0
@@ -1487,6 +1482,24 @@ class PipelineService:
                 pass
 
     @staticmethod
+    def _rostos_com_nome(conn, onde: str, params: tuple) -> List[Dict[str, Any]]:
+        """Rostos identificados que podem entrar no pedido à visão.
+
+        Nome provisório de grupo ("Pessoa Desconhecida (Grupo 31)") fica fora: o modelo o
+        copiava para a descrição como se fosse o nome da pessoa.
+        """
+        pessoas = []
+        for r in conn.execute(f"SELECT name, bounding_box FROM face WHERE {onde}", params).fetchall():
+            if not is_identifying_name(r["name"]):
+                continue
+            try:
+                bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
+            except Exception:
+                bbox = None
+            pessoas.append({"name": r["name"], "bbox": bbox})
+        return pessoas
+
+    @staticmethod
     def preparar_foto(photo_id: int, filepath: Path) -> Dict[str, Any]:
         """Imagem e prompt de uma foto, iguais na análise na hora e no lote (lote_fotos)."""
         with get_db() as conn:
@@ -1501,17 +1514,7 @@ class PipelineService:
                 known_entities = EntityRepository.get_known_names(conn, project_id)
             except Exception:
                 pass
-            detected_people = []
-            for r in conn.execute("""
-                SELECT name, bounding_box FROM face
-                WHERE photo_id = ? AND name IS NOT NULL AND name != ''
-                  AND name NOT IN ('Não Relevante', 'Não é Rosto')
-            """, (photo_id,)).fetchall():
-                try:
-                    bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
-                except Exception:
-                    bbox = None
-                detected_people.append({"name": r["name"], "bbox": bbox})
+            detected_people = PipelineService._rostos_com_nome(conn, "photo_id = ?", (photo_id,))
         from src.nlp.prompt_templates import get_photo_vision_prompt
         return {"target_path": target_path, "ext": target_path.suffix.lower().replace('.', ''),
                 "known_entities": known_entities,
@@ -1788,10 +1791,14 @@ class PipelineService:
         for block in dialogues or []:
             fala += f"[{block['speaker_id']} | {block['start_time']:.1f}s - {block['end_time']:.1f}s]: \"{block['text']}\"\n\n"
         quadros = ""
-        for frame in visual_descriptions or []:
-            if not frame.get("description"):
-                continue
-            quadros += f"[Tempo: {frame['timestamp']:.1f}s]: {frame['description']} (Tags visuais: {', '.join(frame.get('tags') or [])})\n"
+        with get_db() as conn:
+            for frame in visual_descriptions or []:
+                if not frame.get("description"):
+                    continue
+                nomes = [e["name"] for e in EntityRepository.get_entities_for_media(conn, video_id=video_id, timestamp=frame["timestamp"])["entities"]
+                         if e["entity_type"] == "person" and e["name"] not in frame["description"]]
+                quem = f" (Pessoas confirmadas: {', '.join(nomes)})" if nomes else ""
+                quadros += f"[Tempo: {frame['timestamp']:.1f}s]: {frame['description']}{quem} (Tags visuais: {', '.join(frame.get('tags') or [])})\n"
 
         if fala and quadros:
             prompt = get_video_summary_prompt(fala[:max_chars], quadros[:max_chars], project_id=project_id, category=category)

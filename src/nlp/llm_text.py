@@ -42,6 +42,7 @@ def call_text_llm(
     temperature: float = 0.1,
     timeout: int = 120,
     retries: int = 2,
+    nivel_raciocinio: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], Dict[str, int]]:
     """Chama o modelo de texto e devolve (json_parseado | None, usage acumulado).
 
@@ -71,7 +72,7 @@ def call_text_llm(
 
     def _attempt(model: str) -> Optional[Dict[str, Any]]:
         try:
-            response = post_chat(S, {**base_payload, "model": model}, timeout, log_prefix)
+            response = post_chat(S, {**base_payload, "model": model, **raciocinio(model, nivel_raciocinio)}, timeout, log_prefix)
             if response.status_code != 200:
                 print(f"[{log_prefix}] Falha LLM (modelo {model}, status {response.status_code}): {response.text[:200]}")
                 return None
