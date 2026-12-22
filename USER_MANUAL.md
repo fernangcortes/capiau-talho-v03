@@ -44,6 +44,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Modelos de IA atualizados** | O Gemini 2.5 Flash saiu do ar e foi trocado automaticamente pelo Gemini 3.1 Flash Lite na visão. Resumos e reescritas com o DeepSeek ficaram mais rápidos e baratos, com o raciocínio desligado por padrão. | [12.1](#121-modelos-de-visão-e-de-texto) |
 | **Gemini direto e fotos em lote** | Com a chave do Google AI Studio, as análises com modelos Gemini gastam o seu crédito do Google. As fotos podem ir em lote, pela metade do preço, com resposta em até 24 h. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [12.1](#121-modelos-de-visão-e-de-texto) |
 | **Entrevistas e conversa de set nos temas** | O recálculo dos temas reserva espaço para as falas de entrevista e para a conversa gravada nos B-rolls. Antes, os quadros e fotos ficavam com quase todo o espaço. | [2.4](#24-agrupamento-em-temas) |
+| **Temas protegidos quando a IA falha** | Se a IA não der nome a todos os grupos (por exemplo, com a chave no limite de gasto), o recálculo para, os temas atuais ficam como estavam e o motivo aparece na aba Tarefas. | [2.4](#24-agrupamento-em-temas) |
 | **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
 | **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
 
@@ -167,6 +168,8 @@ Para a IA classificar seus clipes logo na ingestão:
 Cada tipo de material tem seu próprio limite de grupos, e ficam os maiores: 40 para quadros e fotos, 20 para falas de entrevista e 10 para a conversa gravada nos B-rolls. Assim, um acervo com muitas imagens não deixa as entrevistas sem tema. Os limites ficam em **Configurações**, categoria **Temas & Busca** (Modo Profissional); com 0, aquele tipo de fala não cria temas.
 
 **Atenção:** cada recálculo refaz os trechos de todos os temas do projeto e apaga os temas que ficarem vazios. Transcrições, resumos e o índice de busca não mudam.
+
+**Se a IA falhar:** o Talho pede de novo, em até 3 rodadas, só os nomes que faltaram. Se algum grupo continuar sem nome, ou se não houver chave da OpenRouter, o recálculo para e os temas atuais ficam como estavam. A aba **Tarefas** mostra um cartão "Temas não recalculados" com o motivo, como o limite de gasto da chave. Resolva a causa e clique de novo em **Organizar com IA**.
 
 ### 2.5 Busca semântica híbrida e controles de playlist
 
