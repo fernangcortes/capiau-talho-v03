@@ -216,6 +216,19 @@ grupos formados).
       Reduz o número total de temas do projeto, ideal para rough cuts
       rápidos de longas-metragens.
 
+  - Vale para quadros, fotos e fala de B-roll. As entrevistas usam
+    `themes.cluster_distance_interview` (padrão 0.50).
+
+- **themes.max_clusters, themes.max_clusters_interview e
+  themes.max_clusters_broll_speech (Vagas por Origem)**
+
+  - *Padrão:* 40 (quadros e fotos), 20 (entrevistas) e 10 (fala de B-roll).
+
+  - *Impacto:* Imagem, entrevista e fala de B-roll são agrupadas em
+    separado, e cada uma mantém só os seus maiores grupos. Com 0, a fala
+    daquela origem não cria temas. Mais vagas significam mais temas na
+    lista e mais chamadas à IA para dar nomes.
+
 - **themes.match_threshold (Similaridade para Atribuição Incremental)**
 
   - *Padrão:* 0.60 (Similaridade cosseno).

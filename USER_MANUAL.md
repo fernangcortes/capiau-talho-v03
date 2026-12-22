@@ -43,6 +43,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Movimento de câmera calibrado** | O detector foi recalibrado com marcações reais do *Making of Monstro*: agora separa planos estáveis, na mão, andando e gravações caóticas (provável REC sem querer), e acertou 79% em trechos novos, contra 24% antes. Fica desligado por padrão; o filtro de movimento está na busca visual da API e no agente. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **Modelos de IA atualizados** | O Gemini 2.5 Flash saiu do ar e foi trocado automaticamente pelo Gemini 3.1 Flash Lite na visão. Resumos e reescritas com o DeepSeek ficaram mais rápidos e baratos, com o raciocínio desligado por padrão. | [12.1](#121-modelos-de-visão-e-de-texto) |
 | **Gemini direto e fotos em lote** | Com a chave do Google AI Studio, as análises com modelos Gemini gastam o seu crédito do Google. As fotos podem ir em lote, pela metade do preço, com resposta em até 24 h. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [12.1](#121-modelos-de-visão-e-de-texto) |
+| **Entrevistas e conversa de set nos temas** | O recálculo dos temas reserva espaço para as falas de entrevista e para a conversa gravada nos B-rolls. Antes, os quadros e fotos ficavam com quase todo o espaço. | [2.4](#24-agrupamento-em-temas) |
 | **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
 | **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
 
@@ -159,9 +160,13 @@ Para a IA classificar seus clipes logo na ingestão:
 
 ### 2.4 Agrupamento em temas
 
-1. Depois de transcrever as entrevistas principais, clique em **Organizar com IA** no cabeçalho.
-2. A IA lê as transcrições e propõe de 5 a 10 temas sobre o making of (ex.: *Lentes Anamórficas*, *Fotografia*, *Roteiro*), usando o modelo de texto configurado (veja a [seção 12](#12-seleção-de-modelos-de-ia-e-gestão-de-tarefas)).
+1. Depois de transcrever as entrevistas e analisar os B-rolls e as fotos, clique em **Organizar com IA** no cabeçalho.
+2. O Talho junta os trechos parecidos no seu próprio computador. A IA só dá nome a cada grupo (ex.: *Lentes Anamórficas*, *Fotografia*, *Roteiro*), com o modelo de texto configurado (veja a [seção 12](#12-seleção-de-modelos-de-ia-e-gestão-de-tarefas)).
 3. Os temas aparecem na aba **Temas** da barra lateral esquerda.
+
+Cada tipo de material tem seu próprio limite de grupos, e ficam os maiores: 40 para quadros e fotos, 20 para falas de entrevista e 10 para a conversa gravada nos B-rolls. Assim, um acervo com muitas imagens não deixa as entrevistas sem tema. Os limites ficam em **Configurações**, categoria **Temas & Busca** (Modo Profissional); com 0, aquele tipo de fala não cria temas.
+
+**Atenção:** cada recálculo refaz os trechos de todos os temas do projeto e apaga os temas que ficarem vazios. Transcrições, resumos e o índice de busca não mudam.
 
 ### 2.5 Busca semântica híbrida e controles de playlist
 
