@@ -23,6 +23,7 @@ from src.api.security import (
     validate_upload_filename,
 )
 from src.config import CONFIG
+from src.core.exceptions import ThemeNamingError
 from src.api.schemas import (
     TimelineCreate,
     TimelineUpdate,
@@ -153,11 +154,20 @@ def get_video_vision(video_id: int, project_id: int = Query(1), conn: sqlite3.Co
 def trigger_clustering(background_tasks: BackgroundTasks, project_id: int = Query(1)):
     """Dispara processamento de clustering de temas em background."""
     from src.core.tasks import TASK_MANAGER
+    # O motivo vai no título do cartão. Precisa de chave própria: nas chaves "cluster-" a tela
+    # usa um título fixo, e um cartão já desenhado não troca de título.
+    chave_falha = f"temas-falha-{project_id}"
+    TASK_MANAGER.remove_progress(chave_falha)
     TASK_MANAGER.register_clustering(project_id)
     
     def run_clustering():
         try:
             PipelineService.run_project_theme_clustering(project_id)
+        except ThemeNamingError as e:
+            TASK_MANAGER.update_progress(
+                chave_falha, 0.0, "failed", task_type="clustering",
+                label=f"Temas não recalculados: {e}",
+                log_message=f"[ERROR] {e} Os temas atuais foram mantidos.")
         finally:
             TASK_MANAGER.unregister_clustering(project_id)
             

@@ -16,7 +16,7 @@ from src.config import CONFIG
 from src.db.connection import get_db
 from src.db.repositories.media import MediaRepository
 from src.db.repositories.narrative import NarrativeRepository
-from src.core.exceptions import PipelineError
+from src.core.exceptions import PipelineError, ThemeNamingError
 from src.nlp.prompt_templates import (
     VISION_PROMPT,
     get_vision_prompt,
@@ -1651,10 +1651,13 @@ class PipelineService:
         """Agrupamento temático híbrido: embeddings locais + nomeação por LLM (v2).
 
         Cai para o clustering legado (LLM único com texto truncado) apenas se o v2 falhar.
+        Falta de nome (ThemeNamingError) não cai: o legado chamaria a mesma IA e mexeria nos temas.
         """
         try:
             from src.nlp.theme_engine import run_theme_clustering_v2
             return run_theme_clustering_v2(project_id)
+        except ThemeNamingError:
+            raise
         except Exception as e:
             print(f"[Clustering] Falha no clustering v2 ({e}), usando fallback legado...")
             return PipelineService._run_legacy_theme_clustering(project_id)

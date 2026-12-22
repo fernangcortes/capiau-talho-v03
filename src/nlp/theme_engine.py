@@ -10,11 +10,13 @@ Diferenças em relação ao clustering legado (uma única chamada de LLM com tex
 5. Guarda o centroide de cada tema para atribuição incremental de mídias novas sem re-clusterizar.
 """
 import json
+import time
 import requests
 import numpy as np
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 
 from src.config import CONFIG
+from src.core.exceptions import ThemeNamingError
 from src.db.connection import get_db
 from src.nlp.prompt_templates import get_theme_naming_prompt
 from src.nlp.json_parser import extract_json_from_markdown
@@ -29,6 +31,8 @@ CLUSTER_DISTANCE_THRESHOLD = 0.45
 MIN_ITEM_CHARS = 40   # ignora textos muito curtos (ruído)
 MAX_CLUSTERS = 40     # vagas por rodada para grupos de imagem (mantém os maiores)
 NAMING_BATCH_SIZE = 18  # clusters por chamada de LLM na nomeação (projetos grandes)
+NAMING_ATTEMPTS = 3     # rodadas de nomeação; da segunda em diante, só os grupos sem nome
+NAMING_RETRY_WAIT_S = 3  # pausa antes de cada nova rodada (limite por minuto, queda curta)
 # Merge de temas: similaridade mínima entre TÍTULOS (embeddings) para fundir
 TITLE_MERGE_THRESHOLD = 0.82
 # Merge de temas: similaridade mínima entre CENTROIDES de conteúdo para fundir
@@ -254,8 +258,49 @@ def _group_by_source(items: List[Dict[str, Any]], vectors: np.ndarray, project_i
 
 # ── Nomeação por LLM ─────────────────────────────────────────────────────────
 
+def _openrouter_error(status: int, body: Any) -> str:
+    """Motivo da recusa da OpenRouter, em linguagem de usuário."""
+    erro = body.get("error") if isinstance(body, dict) else None
+    detalhe = str((erro.get("message") if isinstance(erro, dict) else erro) or "").strip()[:200]
+    if status == 200 and isinstance(erro, dict) and isinstance(erro.get("code"), int):
+        status = erro["code"]
+    if "limit exceeded" in detalhe.lower() and status in (402, 403):
+        return f"a chave da OpenRouter atingiu o limite de gasto ({detalhe})"
+    motivo = {
+        401: "a OpenRouter recusou a chave",
+        402: "a conta da OpenRouter está sem crédito",
+        429: "a OpenRouter recusou por excesso de pedidos",
+    }.get(status, "a OpenRouter respondeu com erro")
+    return f"{motivo} (HTTP {status}{': ' + detalhe if detalhe else ''})"
+
+
 def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Dict[int, Dict[str, str]]:
-    """Envia amostras representativas de cada cluster para o LLM nomear.
+    """Nomeia TODOS os clusters ou lança ThemeNamingError com o motivo.
+
+    Os que ficarem sem nome são pedidos de novo, sozinhos, até NAMING_ATTEMPTS rodadas.
+    """
+    names: Dict[int, Dict[str, str]] = {}
+    motivo = ""
+    for tentativa in range(NAMING_ATTEMPTS):
+        faltam = {cid: itens for cid, itens in clusters.items() if cid not in names}
+        if not faltam:
+            break
+        if tentativa:
+            print(f"[THEME] {len(faltam)} grupos sem nome. Nova tentativa ({tentativa + 1}/{NAMING_ATTEMPTS})...")
+            time.sleep(NAMING_RETRY_WAIT_S)
+        titulos = list(existing_titles) + [n["title"] for n in names.values()]
+        novos, motivo = _request_cluster_names(faltam, titulos, project_id)
+        names.update(novos)
+
+    faltam_n = len(clusters) - len(names)
+    if faltam_n:
+        raise ThemeNamingError(f"{motivo or 'a IA não devolveu nome para todos os grupos'}. "
+                               f"{faltam_n} de {len(clusters)} grupos ficaram sem nome.")
+    return names
+
+
+def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Tuple[Dict[int, Dict[str, str]], str]:
+    """Uma rodada de nomeação: (nomes obtidos, motivo da última falha ou "").
 
     Em lotes de NAMING_BATCH_SIZE para escalar a projetos com muitos clusters
     sem estourar o contexto do modelo.
@@ -263,11 +308,12 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
     S = SettingsService.get_settings(project_id)
     api_key = S.api_key("openrouter")
     if not api_key or api_key == "your_openrouter_api_key_here":
-        return {}
+        raise ThemeNamingError("a chave da OpenRouter não está configurada.")
 
     NAMING_BATCH_SIZE = S.get("themes.naming_batch_size")
     cluster_ids = list(clusters.keys())
     result: Dict[int, Dict[str, str]] = {}
+    motivo = ""
 
     for batch_start in range(0, len(cluster_ids), NAMING_BATCH_SIZE):
         batch_ids = cluster_ids[batch_start:batch_start + NAMING_BATCH_SIZE]
@@ -291,30 +337,45 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
                 },
                 timeout=S.get("themes.naming_timeout")
             )
-            if response.status_code != 200:
-                print(f"[THEME] Falha LLM na nomeação (status {response.status_code}) no lote {batch_start}")
-            res_json = response.json()
+            try:
+                res_json = response.json()
+            except ValueError:
+                res_json = {}
+            # A OpenRouter também devolve erro do provedor com status 200 e "error" no corpo
+            if response.status_code != 200 or (isinstance(res_json, dict) and res_json.get("error")):
+                motivo = _openrouter_error(response.status_code, res_json)
+                print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
+                continue
             msg = res_json.get("choices", [{}])[0].get("message", {})
             raw_content = msg.get("content")
             if not isinstance(raw_content, str) or not raw_content.strip():
+                motivo = "a IA devolveu uma resposta vazia"
+                print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
                 continue
             content = raw_content.strip()
             data = extract_json_from_markdown(content)
             for c in data.get("clusters", []):
                 try:
-                    result[int(c["cluster_id"])] = {
-                        "title": str(c.get("title", "")).strip(),
-                        "description": str(c.get("description", "")).strip()
-                    }
+                    cid = int(c["cluster_id"])
+                    title = str(c.get("title") or "").strip()
+                    # Sem título, ou com número de grupo de outro lote: continua sem nome
+                    if title and cid in batch_ids:
+                        result[cid] = {"title": title, "description": str(c.get("description") or "").strip()}
                 except Exception:
                     continue
             # Títulos recém-criados também valem como "existentes" para os próximos lotes
             existing_titles = list(existing_titles) + [v["title"] for v in result.values() if v.get("title")]
+        except requests.Timeout:
+            motivo = "a OpenRouter demorou demais para responder"
+            print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
+        except requests.RequestException as e:
+            motivo = "não foi possível conectar à OpenRouter"
+            print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo} ({e})")
         except Exception as e:
+            motivo = "a IA devolveu uma resposta que não pôde ser lida"
             print(f"[THEME] Erro crítico na nomeação por LLM (lote {batch_start}): {e}")
-            continue
 
-    return result
+    return result, motivo
 
 
 # ── Persistência ─────────────────────────────────────────────────────────────
@@ -379,6 +440,7 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     existing_titles = [t["title"] for t in existing if t["project_id"] == project_id]
 
     cluster_samples = {cid: [items[i] for i in idxs] for cid, idxs in clusters.items()}
+    # Lança ThemeNamingError se faltar nome: nada abaixo (que apaga e regrava) chega a rodar
     names = _name_clusters_llm(cluster_samples, existing_titles, project_id=project_id)
 
     created_themes = []
@@ -397,9 +459,8 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
             norm = np.linalg.norm(centroid) or 1.0
             centroid = centroid / norm
 
-            meta = names.get(cid, {})
-            title = meta.get("title") or f"Tema {cid + 1}"
-            description = meta.get("description", "")
+            title = names[cid]["title"]
+            description = names[cid].get("description", "")
 
             theme_id = _match_existing_theme(centroid, title, existing, project_id)
             if theme_id is None:
