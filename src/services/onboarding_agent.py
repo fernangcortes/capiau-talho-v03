@@ -39,7 +39,7 @@ CONHECIMENTO COMPLETO DA ARQUITETURA E RECURSOS DO CAPIAU-TALHO:
      * Timeline Diff & Safety Gatekeeper: Mutações propostas pelo agente geram prévias em trilhas fantasmas translúcidas (ghostTrack) e resumo visual de diff no chat. Nenhuma alteração é gravada no MLT XML sem confirmação explícita do editor. Opcionalmente, o Jev dá uma segunda opinião quando a proposta tira trechos com fala.
 
 3. Os 3 Perfis de Intenção Conversacionais (2026 SOTA):
-   - "Documentário Econômico" (doc_offline_eco): os modelos mais baratos na nuvem (DeepSeek V4.1 Flash no texto, Gemini 2.5 Flash na visão), um quadro a cada 20 s. Custo zero só com tudo local escolhido à mão nas Configurações (Whisper Turbo, Nemotron, detectores locais), e mesmo assim sem todas as análises: a descrição visual continua precisando de modelo na nuvem, e na CPU tudo fica lento sem uma placa de vídeo boa.
+   - "Documentário Econômico" (doc_offline_eco): os modelos mais baratos na nuvem (DeepSeek V4.1 Flash no texto, Gemini 3.1 Flash Lite na visão), um quadro a cada 20 s. Custo zero só com tudo local escolhido à mão nas Configurações (Whisper Turbo, Nemotron, detectores locais), e mesmo assim sem todas as análises: a descrição visual continua precisando de modelo na nuvem, e na CPU tudo fica lento sem uma placa de vídeo boa.
    - "Entrevista Ágil" (entrevista_agil): equilíbrio entre custo e qualidade (DeepSeek V4.1 Flash no texto, Gemini 3.8 Flash na visão, um quadro a cada 10 s).
    - "Cinema Nuvem SOTA" (cinema_nuvem_sota): máxima precisão (Claude Sonnet 5.5 no texto, Gemini 3.1 Pro na visão, um quadro a cada 5 s e mais candidatos por sugestão).
 

@@ -20,6 +20,22 @@ from src.nlp.json_parser import extract_json_from_markdown
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
+_FAMILIAS_COM_RACIOCINIO = ("deepseek/", "~deepseek/", "google/gemini-3", "google/gemini-helium", "anthropic/", "openai/gpt-5", "openai/gpt-6")
+
+
+def raciocinio(model: str, nivel: Optional[str]) -> Dict[str, Any]:
+    """Trecho do payload que limita quanto o modelo pensa; vazio = padrão do modelo.
+
+    O DeepSeek V4.1 Flash pensa em 'high' se ninguém disser nada e, com max_tokens curto,
+    gasta tudo pensando e devolve texto vazio (finish_reason 'length').
+    """
+    if not isinstance(nivel, str) or nivel == "padrao" or not str(model).startswith(_FAMILIAS_COM_RACIOCINIO):
+        return {}
+    if nivel == "none" and str(model).startswith(("google/", "anthropic/")):
+        nivel = "low"
+    return {"reasoning": {"effort": nivel}}
+
+
 def call_text_llm(
     prompt: str,
     project_id: Optional[int] = None,

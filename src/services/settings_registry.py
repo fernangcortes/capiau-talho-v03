@@ -117,6 +117,20 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "models_keys", "level": "simple", "scope": "both", "requires_reprocess": False,
     },
     {
+        "key": "llm.text_reasoning", "type": "enum", "default": "none",
+        "enum": ["none", "low", "medium", "high", "padrao"],
+        "enum_labels": {"none": "Desligado (rápido e barato)", "low": "Baixo", "medium": "Médio",
+                        "high": "Alto", "padrao": "Padrão de cada modelo"},
+        "label": "Modelo de texto: raciocínio em resumos e reescritas",
+        "help": "Quanto o modelo 'pensa' antes de escrever um resumo ou pôr os nomes numa descrição. "
+                "Pensar é cobrado e gasta o limite da resposta: no padrão do DeepSeek, parte das "
+                "descrições voltava vazia. Não afeta a conversa nem o agente de edição.",
+        "help_tech": "reasoning.effort da OpenRouter em rewrite_description_llm e no resumo de vídeo "
+                     "(ver raciocinio() em nlp/llm_text.py). Modelos Google e Anthropic usam 'low' "
+                     "no lugar de 'none', que vários deles recusam.",
+        "category": "models_keys", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
         "key": "llm.vision_model", "type": "enum", "default": CONFIG.VISION_MODEL,
         "enum": list(CONFIG.VISION_MODELS), "enum_labels": CONFIG.MODEL_LABELS,
         "label": "Modelo de visão",
@@ -459,7 +473,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "label": "Visão: teto de tokens da resposta",
         "help": "Limite de tamanho da descrição gerada pela IA. Uma descrição curta cabe em poucas centenas de tokens.",
         "help_tech": "max_tokens do payload da chamada de visão. Sem isso, a OpenRouter reserva "
-                      "crédito contra o teto de saída do MODELO inteiro (65k+ no Gemini 2.5 Flash) "
+                      "crédito contra o teto de saída do MODELO inteiro (65k+ nos modelos Gemini Flash) "
                       "para cada chamada, e recusa com 402 mesmo havendo saldo real de sobra para o "
                       "uso de fato (achado em 17/07 — 66 triagens recusadas por falta de crédito "
                       "com a conta ainda com saldo).",
@@ -1083,7 +1097,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
-        "key": "llm.text_model_fallback", "type": "string", "default": "google/gemini-2.5-flash",
+        "key": "llm.text_model_fallback", "type": "string", "default": CONFIG.TEXT_MODEL_FALLBACK,
         "label": "Modelo de texto: reserva",
         "help": "Entra em ação para reescritas de enriquecimento (nomes reais nas descrições) "
                 "quando o modelo de texto principal falha 'Tentativas antes da reserva' vezes seguidas.",

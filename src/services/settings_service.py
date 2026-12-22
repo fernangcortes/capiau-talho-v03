@@ -25,6 +25,18 @@ from src.services.settings_registry import (
 )
 
 
+# Chaves que guardam ID de modelo: um modelo aposentado salvo antes vira o substituto na leitura.
+_CHAVES_DE_MODELO = ("llm.text_model", "llm.text_model_fallback", "agent.model", "llm.vision_model", "llm.vision_model_fallback")
+
+
+def _sem_aposentado(key: str, val: Any) -> Any:
+    if key not in _CHAVES_DE_MODELO or not isinstance(val, str):
+        return val
+    if key == "llm.text_model_fallback" and val in CONFIG.MODELOS_APOSENTADOS:
+        return CONFIG.TEXT_MODEL_FALLBACK
+    return CONFIG.MODELOS_APOSENTADOS.get(val, val)
+
+
 class ResolvedSettings:
     """Snapshot imutável das configurações resolvidas para um projeto (ou só globais)."""
 
@@ -37,7 +49,7 @@ class ResolvedSettings:
         val = self._values[key]
         if key in ("llm.text_model", "agent.model") and isinstance(val, str):
             return CONFIG.resolve_model_for_openrouter(val)
-        return val
+        return _sem_aposentado(key, val)
 
     def api_key(self, provider: str) -> str:
         """Chave de API resolvida: valor do banco se não-vazio, senão fallback de CONFIG/.env."""
@@ -153,8 +165,7 @@ class SettingsService:
             else:
                 value, origin = entry["default"], "default"
 
-            if is_secret:
-                value = mask_secret(value)
+            value = mask_secret(value) if is_secret else _sem_aposentado(key, value)
 
             result[key] = {
                 "value": value,

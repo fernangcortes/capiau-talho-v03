@@ -1799,10 +1799,12 @@ class PipelineService:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json"
         }
+        from src.nlp.llm_text import raciocinio
         payload = {
             "model": S.get("llm.text_model"),
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": S.get("summary.temperature")
+            "temperature": S.get("summary.temperature"),
+            **raciocinio(S.get("llm.text_model"), S.get("llm.text_reasoning"))
         }
 
         try:

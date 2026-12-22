@@ -14,7 +14,16 @@ class Config:
     # ── Modelos OpenRouter (Customizáveis via .env) ─────────────
     # IDs conferidos na lista ao vivo da OpenRouter (/api/v1/models) em 30/09/2026.
     # Um ID que não existe lá faz toda chamada falhar e cair no assistente local.
+    # Modelos que saíram da OpenRouter -> substituto. Vale para o .env e para o que já está
+    # salvo no painel: sem isto, quem escolheu um deles fica com toda chamada em erro 404.
+    MODELOS_APOSENTADOS = {
+        "google/gemini-2.5-flash": "google/gemini-3.1-flash-lite",
+        "nvidia/nemotron-nano-12b-v2-vl:free": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    }
     TEXT_MODEL = os.getenv("TEXT_MODEL", "deepseek/deepseek-v4.1-flash")
+    # Reserva do texto. O 3.1 Flash Lite não serve aqui: inventou nomes de pessoas ao
+    # reescrever descrições (teste de 21/12/2026).
+    TEXT_MODEL_FALLBACK = "google/gemini-3.5-flash-lite"
     TEXT_MODELS = [
         "deepseek/deepseek-v4.1-flash",
         "deepseek-flash",
@@ -34,8 +43,8 @@ class Config:
         "deepseek/deepseek-flash": "DeepSeek Flash (OpenRouter)",
         "deepseek/deepseek-v4-pro": "DeepSeek V4 Pro (mais qualidade, mais caro)",
         "deepseek/deepseek-v4-flash": "DeepSeek V4 Flash (geração anterior)",
-        "google/gemini-2.5-flash": "Gemini 2.5 Flash",
         "google/gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite",
+        "google/gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
         "google/gemini-3.5-flash": "Gemini 3.5 Flash",
         "google/gemini-3.8-flash": "Gemini 3.8 Flash",
         "google/gemini-3.1-pro-preview": "Gemini 3.1 Pro (prévia)",
@@ -53,8 +62,10 @@ class Config:
     # upstream do modelo ':free') -- isso sozinho projetava ~5,7 dias só p/ as fotos
     # restantes, contra poucas horas com o Gemini. Decisão do usuário: Gemini de volta
     # como padrão; o Nemotron continua selecionável (dropdown) e como reserva.
-    VISION_MODEL = os.getenv("VISION_MODEL", "google/gemini-2.5-flash")
+    VISION_MODEL = os.getenv("VISION_MODEL", "google/gemini-3.1-flash-lite")
+    VISION_MODEL = MODELOS_APOSENTADOS.get(VISION_MODEL, VISION_MODEL)
     VISION_MODEL_FALLBACK = os.getenv("VISION_MODEL_FALLBACK", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")
+    VISION_MODEL_FALLBACK = MODELOS_APOSENTADOS.get(VISION_MODEL_FALLBACK, VISION_MODEL_FALLBACK)
     VISION_MAX_RETRIES = int(os.getenv("VISION_MAX_RETRIES", "2"))
     # Opções gratuitas ficam por último de propósito: rate limit da OpenRouter é
     # 20 req/min sempre, e 1000/dia só com >= US$10 em compras acumuladas na conta
@@ -62,10 +73,10 @@ class Config:
     # grande. DeepSeek NÃO aparece aqui: nenhum modelo da linha aceita imagem hoje
     # na OpenRouter (conferido ao vivo em 17/07/2026).
     VISION_MODELS = [
-        "google/gemini-2.5-flash",
+        "google/gemini-3.1-flash-lite",
+        "google/gemini-3.5-flash-lite",
         "google/gemini-3.8-flash",
         "google/gemini-3.1-pro-preview",
-        "google/gemini-3.1-flash-lite",
         "perceptron/perceptron-mk1",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     ]
@@ -97,6 +108,7 @@ class Config:
         if not model_name:
             return "deepseek/deepseek-v4.1-flash"
         m = str(model_name).strip()
+        m = cls.MODELOS_APOSENTADOS.get(m, m)
         if m in ("deepseek-flash", "deepseek/deepseek-flash"):
             return "~deepseek/deepseek-flash-latest"
         if m.startswith("deepseek-v"):

@@ -26,10 +26,10 @@ export const WELCOME_HUB_PROFILES = Object.freeze({
         badge: "Econômico",
         icon: "fa-leaf",
         themeColor: "var(--color-emerald)",
-        desc: "Modelos baratos: DeepSeek V4.1 Flash no texto e Gemini 2.5 Flash na visão, um quadro a cada 20 s. Ainda usa nuvem; para transcrever na máquina, escolha Whisper Turbo nas Configurações.",
+        desc: "Modelos baratos: DeepSeek V4.1 Flash no texto e Gemini 3.1 Flash Lite na visão, um quadro a cada 20 s. Ainda usa nuvem; para transcrever na máquina, escolha Whisper Turbo nas Configurações.",
         settings: {
             "llm.text_model": "deepseek/deepseek-v4.1-flash",
-            "llm.vision_model": "google/gemini-2.5-flash",
+            "llm.vision_model": "google/gemini-3.1-flash-lite",
             "vision.frame_interval": 20,
             "timeline.max_suggestions": 3,
             "timeline.max_candidate_videos": 15,

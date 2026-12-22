@@ -17,6 +17,7 @@ from src.db.connection import get_db
 from src.db.repositories.entities import EntityRepository
 from src.nlp.prompt_templates import get_enrichment_rewrite_prompt
 from src.nlp.json_parser import extract_json_from_markdown
+from src.nlp.llm_text import raciocinio
 
 
 def _enrich_key(raw_text: str, entities: List[Dict[str, str]], replacements: Dict[str, str]) -> str:
@@ -61,7 +62,7 @@ def rewrite_description_llm(
     cascade = [
         primary,
         fallback,
-        "google/gemini-2.5-flash",
+        CONFIG.TEXT_MODEL_FALLBACK,
         "openrouter/free",
         "meta-llama/llama-3.3-70b-instruct"
     ]
@@ -77,6 +78,7 @@ def rewrite_description_llm(
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     timeout = S.get("enrichment.timeout")
+    nivel = S.get("llm.text_reasoning")
 
     def _attempt(model: str) -> Optional[str]:
         try:
@@ -85,7 +87,7 @@ def rewrite_description_llm(
             response = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions",
                 headers=headers,
-                json={**base_payload, "model": model},
+                json={**base_payload, "model": model, **raciocinio(model, nivel)},
                 timeout=timeout
             )
             if response.status_code != 200:

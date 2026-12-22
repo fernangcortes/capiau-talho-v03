@@ -49,7 +49,7 @@ def encode_image_base64(image_path: Path) -> str:
         return base64.b64encode(image_file.read()).decode('utf-8')
 
 def call_openrouter_vision(base64_image: str, extension: str = "jpeg") -> dict:
-    """Envia uma imagem base64 para a API do OpenRouter usando o modelo mais custo-benefício (Gemini 2.5 Flash)."""
+    """Envia uma imagem base64 para a API do OpenRouter usando CONFIG.VISION_MODEL."""
     api_key = CONFIG.OPENROUTER_API_KEY
     if not api_key or api_key == "your_openrouter_api_key_here":
         print("[VISION] [ERROR] Chave do OpenRouter não configurada no .env")
@@ -167,7 +167,7 @@ def analyze_broll_video(video_id: int, filepath: Path, duration: float):
             # 2. Codificar para base64
             base64_img = encode_image_base64(frame_path)
             
-            # 3. Chamar API de Visão do OpenRouter (Gemini 2.5 Flash)
+            # 3. Chamar API de Visão do OpenRouter
             analysis = call_openrouter_vision(base64_img, "jpg")
             print(f"  Frame {timestamp}s: \"{analysis.get('descricao')}\" | Tags: {analysis.get('tags')}")
             

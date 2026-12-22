@@ -42,7 +42,7 @@ MODELO_YOLO_WORLD = "yolov8s-worldv2.pt"
 MODELO_OWLV2 = "google/owlv2-base-patch16-ensemble"
 MODELO_GROUNDING_DINO = "IDEA-Research/grounding-dino-tiny"
 MODELO_FLORENCE_2 = "florence-community/Florence-2-base"
-MODELO_GEMINI_PADRAO = "google/gemini-2.5-flash"
+MODELO_GEMINI_PADRAO = "google/gemini-3.1-flash-lite"
 
 EXECUCAO = {MOTOR_YOLO_WORLD: "local_cpu", MOTOR_OWLV2: "local_cpu", MOTOR_GROUNDING_DINO: "local_cpu",
             MOTOR_FLORENCE_2: "local_cpu", MOTOR_GEMINI: "cloud_api", MOTOR_DINO_X: "cloud_api"}

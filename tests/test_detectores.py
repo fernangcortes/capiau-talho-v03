@@ -63,7 +63,7 @@ def imagem(tmp_path):
 
 @pytest.fixture
 def config(monkeypatch):
-    def com(modelo="google/gemini-2.5-flash"):
+    def com(modelo="google/gemini-3.1-flash-lite"):
         monkeypatch.setattr(SettingsService, "get_settings", lambda project_id=None: ResolvedSettings(
             {"api.openrouter_key": "or_chave_teste", "llm.vision_model": modelo}))
     return com
@@ -81,7 +81,7 @@ def test_gemini_filtra_caixa_invalida_classe_fora_e_confianca_baixa(config, imag
     dets, modelo, avisos = D._gemini(imagem, ["tripé", "figurino", "câmera"], 0.3, None, http=http)
     assert [(d.label, d.box, d.confidence) for d in dets] == [("tripé", [100, 200, 800, 400], 0.9)]
     corpo = http.pedidos[0][1]["json"]
-    assert corpo["model"] == "google/gemini-2.5-flash"
+    assert corpo["model"] == "google/gemini-3.1-flash-lite"
     assert corpo["response_format"] == {"type": "json_object"}
     assert any("declarada pelo próprio modelo" in a for a in avisos)
 
