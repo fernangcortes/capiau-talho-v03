@@ -592,7 +592,8 @@ class SemanticSearch:
             filtro = Filter(must=[FieldCondition(key="project_id", match=MatchValue(value=project_id)),
                                   FieldCondition(key="media_type", match=MatchValue(value="broll")),
                                   FieldCondition(key="video_id", match=MatchAny(any=list(video_ids)))])
-            return self.client.scroll(collection_name=self.collection_name, scroll_filter=filtro, limit=100000, with_payload=True)[0]
+            pontos = self.client.scroll(collection_name=self.collection_name, scroll_filter=filtro, limit=100000, with_payload=True)[0]
+            return [p for p in pontos if not p.payload.get("speaker_id")]  # a fala de B-roll também é "broll"
         except Exception as e:
             print(f"[QDRANT] Erro ao ler os quadros de {len(video_ids)} vídeos: {e}")
             return []
