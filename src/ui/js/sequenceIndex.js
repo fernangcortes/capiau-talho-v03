@@ -384,6 +384,8 @@ export function findThroughEdits(cuts = [], transitions = [], fps = 24) {
 
 /**
  * Detector puro de micro-gaps (0 < gap <= MICRO_GAP_MAX_FRAMES) por pista.
+ * Vizinho de legenda não conta: o respiro entre legendas é proposital (`gap_quadros`)
+ * e fechá-lo em ripple tiraria o texto do sincronismo com a fala.
  * Retorna [{ trackId, startFrame, endFrame, durationFrames, prevClipId, nextClipId }].
  */
 export function findMicroGaps(cuts = [], fps = 24, maxFrames = MICRO_GAP_MAX_FRAMES) {
@@ -399,9 +401,11 @@ export function findMicroGaps(cuts = [], fps = 24, maxFrames = MICRO_GAP_MAX_FRA
         const sorted = [...list].sort((x, y) => cutFrames(x, fps).start - cutFrames(y, fps).start);
         let cursor = null;
         let prevId = null;
+        let prevLegenda = false;
         for (const c of sorted) {
             const f = cutFrames(c, fps);
-            if (cursor !== null) {
+            const ehLegenda = c.type === "text" && Boolean(c.legenda);
+            if (cursor !== null && !prevLegenda && !ehLegenda) {
                 const gap = f.start - cursor;
                 if (gap > 0 && gap <= maxFrames) {
                     gaps.push({
@@ -417,6 +421,7 @@ export function findMicroGaps(cuts = [], fps = 24, maxFrames = MICRO_GAP_MAX_FRA
             if (cursor === null || f.end >= cursor) {
                 cursor = f.end;
                 prevId = String(c.id);
+                prevLegenda = ehLegenda;
             }
         }
     }
