@@ -113,7 +113,11 @@ export function frasesDoConteudo(contagem = {}) {
     const vem = ["Cortes e pistas"];
     const fora = [];
     if (contagem.transicoes) vem.push(plural(contagem.transicoes, "transição", "transições"));
+    if (contagem.efeitos_convertidos) vem.push(plural(contagem.efeitos_convertidos, "fade ou volume", "fades e volumes"));
+    if (contagem.sequencias_abertas) vem.push(plural(contagem.sequencias_abertas, "sequência aninhada aberta em clipes", "sequências aninhadas abertas em clipes"));
+    if (contagem.sequencias_vazias) fora.push(plural(contagem.sequencias_vazias, "sequência aninhada veio vazia e fica como espaço", "sequências aninhadas vieram vazias e ficam como espaço"));
     if (contagem.transicoes_convertidas) fora.push(`${plural(contagem.transicoes_convertidas, "transição vira", "transições viram")} dissolução`);
+    if (contagem.volume_limitado) fora.push(plural(contagem.volume_limitado, "volume acima de 0 dB fica em 0 dB", "volumes acima de 0 dB ficam em 0 dB"));
     if (contagem.efeitos_ignorados) fora.push(plural(contagem.efeitos_ignorados, "efeito fica de fora", "efeitos ficam de fora"));
     if (contagem.titulos_ignorados) fora.push(plural(contagem.titulos_ignorados, "título fica de fora", "títulos ficam de fora"));
     return { vem, fora };

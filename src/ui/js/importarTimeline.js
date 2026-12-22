@@ -26,7 +26,7 @@ export function criarJanela(doc, { id, titulo, icone, largura }) {
     fundo.className = "modal-overlay active";
     fundo.id = id;
     fundo.innerHTML = `
-        <div class="modal-content glassmorphism tl-janela" role="dialog" aria-modal="true" aria-label="${escapar(titulo)}" style="max-width:${Number(largura)}px">
+        <div class="modal-content glassmorphism tl-janela" role="dialog" aria-modal="true" tabindex="-1" aria-label="${escapar(titulo)}" style="max-width:${Number(largura)}px">
             <div class="tl-topo"><i class="fa-solid ${icone}"></i><h2>${escapar(titulo)}</h2><span class="tl-sub"></span><span class="tl-acoes"></span>
                 <button type="button" class="tl-btn icone tl-max" aria-label="Maximizar"><i class="fa-solid fa-expand"></i></button>
                 <button type="button" class="tl-btn icone tl-fechar" aria-label="Fechar"><i class="fa-solid fa-xmark"></i></button></div>
@@ -36,8 +36,10 @@ export function criarJanela(doc, { id, titulo, icone, largura }) {
     const caixa = fundo.firstElementChild;
     const parte = c => caixa.querySelector(c);
     let aoSoltar = null;
+    // Na window: a janela aberta decide o Esc antes dos módulos que escutam no document
+    const alvoTeclas = doc.defaultView || doc;
     const fechar = () => {
-        doc.removeEventListener("keydown", tecla, true);
+        alvoTeclas.removeEventListener("keydown", tecla, true);
         fundo.remove();
         doc.getElementById("global-tooltip")?.classList.remove("visible");
         focoAnterior?.focus?.();
@@ -51,7 +53,7 @@ export function criarJanela(doc, { id, titulo, icone, largura }) {
             fechar();
         }
     };
-    doc.addEventListener("keydown", tecla, true);
+    alvoTeclas.addEventListener("keydown", tecla, true);
     // Atalhos do editor (Delete, espaço, setas...) não podem agir na timeline por trás
     caixa.addEventListener("keydown", e => e.stopPropagation());
     fundo.addEventListener("mousedown", e => { if (e.target === fundo) fechar(); });
@@ -77,15 +79,37 @@ export function criarJanela(doc, { id, titulo, icone, largura }) {
         e.preventDefault();
         e.stopPropagation();
         caixa.classList.remove("soltando");
-        const arquivo = e.dataTransfer?.files?.[0];
-        if (arquivo && aoSoltar) aoSoltar(arquivo);
+        if (aoSoltar) arquivoSolto(e.dataTransfer).then(arquivo => arquivo && aoSoltar?.(arquivo));
     });
     doc.body.appendChild(fundo);
     return {
         fundo, caixa, fechar, corpo: parte(".tl-corpo"), rodape: parte(".tl-rodape"), acoes: parte(".tl-acoes"), sub: parte(".tl-sub"),
         aoSoltar(fn) { aoSoltar = fn; },
+        /** Trocar o conteúdo apaga o botão focado; sem isto o Esc e o Tab saem da janela. */
+        manterFoco() { if (!caixa.contains(doc.activeElement)) caixa.focus({ preventScroll: true }); },
         get aberta() { return fundo.isConnected; },
     };
+}
+
+/** O arquivo solto na janela. O Final Cut salva `.fcpxmld`, uma pasta com o Info.fcpxml dentro. */
+export function arquivoSolto(transferencia) {
+    const arquivo = transferencia?.files?.[0] || null;
+    const entrada = transferencia?.items?.[0]?.webkitGetAsEntry?.();
+    if (!entrada?.isDirectory || !/\.fcpxmld$/i.test(entrada.name)) return Promise.resolve(arquivo);
+    return new Promise(pronto => entrada.getFile("Info.fcpxml", {},
+        info => info.file(f => pronto(new File([f], entrada.name.replace(/d$/i, ""))), () => pronto(arquivo)),
+        () => pronto(arquivo)));
+}
+
+/** Por que o arquivo não serve e, se for o projeto de um editor, como exportar a timeline dele. */
+export function motivoDaRecusa(nome) {
+    const dica = {
+        kdenlive: "É o projeto do Kdenlive. Exporte a timeline como OpenTimelineIO (.otio) e importe esse arquivo.",
+        prproj: "É o projeto do Premiere. Exporte a sequência como Final Cut Pro XML (.xml) e importe esse arquivo.",
+        drp: "É o projeto do Resolve. Exporte a timeline como .otio, .fcpxml ou .xml e importe esse arquivo.",
+        fcpxmld: "Abra a pasta .fcpxmld e escolha o Info.fcpxml que está dentro dela.",
+    }[String(nome).toLowerCase().split(".").pop()];
+    return dica || `"${nome}" não é um arquivo de timeline. Use .otio, .xml, .edl ou .fcpxml.`;
 }
 
 export function mensagemDoErro(e) {
@@ -110,7 +134,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
     const projeto = STATE.currentProjectId;
     const janela = criarJanela(doc, { id: "importar-timeline-dialog", titulo: "Importar timeline", icone: "fa-file-import", largura: 720 });
     if (!janela) return;
-    const est = { arquivo: null, dados: null, escolhas: {}, filtro: "todas", localizando: null, fps: "24", pedido: 0, nome: null };
+    const est = { arquivo: null, dados: null, escolhas: {}, filtro: "todas", localizando: null, fps: null, pedido: 0, nome: null };
     const seletor = doc.createElement("input");
     seletor.type = "file";
     seletor.accept = ".otio,.xml,.edl,.fcpxml";
@@ -135,10 +159,11 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
     }
 
     async function receber(arquivo) {
-        if (!ehArquivoDeTimeline(arquivo)) return telaEscolher(`"${arquivo.name}" não é um arquivo de timeline. Use .otio, .xml, .edl ou .fcpxml.`);
-        Object.assign(est, { arquivo, escolhas: {}, filtro: "todas", localizando: null, nome: null });
+        if (!ehArquivoDeTimeline(arquivo)) return telaEscolher(motivoDaRecusa(arquivo.name));
+        Object.assign(est, { arquivo, dados: null, fps: null, escolhas: {}, filtro: "todas", localizando: null, nome: null });
         janela.corpo.innerHTML = `<p class="tl-vazio"><i class="fa-solid fa-circle-notch fa-spin"></i> Lendo ${escapar(arquivo.name)}…</p>`;
         janela.rodape.innerHTML = `<span class="tl-dica"></span><button type="button" class="tl-btn" data-acao="cancelar">Cancelar</button>`;
+        janela.manterFoco();
         await analisar();
     }
 
@@ -150,8 +175,11 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
             const dados = await CapIAuAPI.analisarImportacao(projeto, est.arquivo, { escolhas: est.escolhas, edlFps: fpsDoEdl() });
             if (pedido !== est.pedido || !janela.aberta) return;
             est.dados = dados;
+            // Sem escolha ainda: mostra o frame rate que o servidor deduziu do EDL
+            if (!est.fps) est.fps = FPS_EDL.map(([v]) => v).sort((a, b) => Math.abs(a - dados.fps) - Math.abs(b - dados.fps))[0];
             if (est.nome === null) est.nome = dados.nome;
             telaConferir();
+            janela.manterFoco();
         } catch (e) {
             if (pedido !== est.pedido || !janela.aberta) return;
             if (primeira) telaEscolher(mensagemDoErro(e));
@@ -169,7 +197,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
         janela.sub.textContent = est.arquivo.name;
         janela.sub.title = est.arquivo.name;
         janela.acoes.innerHTML = `<button type="button" class="tl-btn" data-acao="escolher">Trocar arquivo</button>`;
-        const fps = fpsDoEdl()
+        const fps = /\.edl$/i.test(est.arquivo.name)
             ? `<label class="tl-fps" data-tooltip="O EDL não informa o frame rate; escolha o do projeto original"><select class="nle-select" data-el="fps" aria-label="Frame rate do EDL">${FPS_EDL.map(([v, n]) => `<option value="${v}"${v === est.fps ? " selected" : ""}>${n} fps</option>`).join("")}</select></label>`
             : `${String(Math.round(d.fps * 1000) / 1000).replace(".", ",")} fps`;
         janela.corpo.innerHTML = `

@@ -44,6 +44,7 @@ except ImportError:
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Formatos aceitos no endpoint de importação
+_MAX_ANINHAMENTO = 8
 SUPPORTED_EXTENSIONS = [".otio", ".xml", ".edl", ".fcpxml"]
 
 # Rótulos de pista gravados pelo nosso export ("{track_id} {name}") e usados
@@ -190,6 +191,15 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
             if tid not in used_ids:
                 return tid
 
+    extras: List[Tuple[int, str, str, List[List[Dict[str, Any]]]]] = []
+    # Pilha com o áudio primeiro (Kdenlive): o A1 é o último áudio, colado no vídeo.
+    tipos = ["audio" if str(t.get("kind") or "").lower() == "audio" else "video" for t in raw_tracks]
+    audio_sem_rotulo = sum(1 for t, k in zip(raw_tracks, tipos)
+                           if k == "audio" and not _TRACK_LABEL_RE.match(str(t.get("name") or "").strip()))
+    numeros_audio = list(range(1, audio_sem_rotulo + 1))
+    if "video" in tipos and tipos[0] == "audio":
+        numeros_audio.reverse()
+
     for idx, child in enumerate(raw_tracks):
         child_schema = str(child.get("OTIO_SCHEMA", ""))
 
@@ -223,7 +233,7 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
             tid = match.group(1)
             tname = (match.group(2) or "").strip() or tid
         else:
-            tid = _next_track_id(kind)
+            tid = f"A{numeros_audio.pop(0)}" if kind == "audio" and numeros_audio else _next_track_id(kind)
             tname = track_label
         while tid in used_ids:
             tid = f"{tid}x"
@@ -235,41 +245,23 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
         order = n_tracks - idx
         ir_tracks.append({"id": tid, "name": tname, "kind": kind, "order": order})
 
-        playhead_s = 0.0
-        entradas: Dict[int, Dict[str, Any]] = {}  # índice do item -> clipe da IR
-        transicoes: List[int] = []
-        for pos, item in enumerate(items):
-            item_schema = str(item.get("OTIO_SCHEMA", ""))
-
-            if item_schema.startswith("Gap"):
-                dur = _range_duration(item.get("source_range")) or 0.0
-                rate = _range_start_rate(item.get("source_range"))
-                if rate:
-                    rates_counter[rate] += 1
-                playhead_s += dur
-                continue
-
-            if item_schema.startswith("Transition"):
-                transicoes.append(pos)
-                continue
-
-            if not item_schema.startswith("Clip"):
-                continue
-
-            clip_entry = _clip_from_otio(item, tid, playhead_s, rates_counter, warnings, contagem)
-            if clip_entry is None:
-                continue
-            # A duração conta sempre: um item sem mídia não pode puxar os seguintes.
-            playhead_s += clip_entry.pop("_duracao_s")
-            if clip_entry.pop("_fora", False):
-                continue
-            entradas[pos] = clip_entry
-            ir_clips.append(clip_entry)
-
-        for pos in transicoes:
-            _aplicar_transicao(items[pos], entradas.get(pos - 1), entradas.get(pos + 1), kind, contagem)
-        if kind == "video" and entradas and all(c.get("type") == "text" for c in entradas.values()):
+        # Camada 0 é a própria pista; as demais só existem se houver sequência aninhada.
+        camadas: List[List[Dict[str, Any]]] = [[]]
+        _ler_itens(items, kind, tid, 0.0, (0.0, float("inf")), 0, camadas, rates_counter, warnings, contagem)
+        if kind == "video" and camadas[0] and all(c.get("type") == "text" for c in camadas[0]):
             ir_tracks[-1]["kind"] = "text"
+        ir_clips.extend(camadas[0])
+        extras.append((len(ir_tracks) - 1, kind, tname, camadas[1:]))
+
+    # Pistas extras nascem depois de todas, para não tomar o número das que o arquivo nomeia.
+    for posicao, kind, tname, camadas in reversed(extras):
+        for camada in reversed([c for c in camadas if c]):
+            tid = _next_track_id(kind)
+            used_ids.add(tid)
+            for clipe in camada:
+                clipe["track"] = tid
+            ir_clips.extend(camada)
+            ir_tracks.insert(posicao + 1, {"id": tid, "name": f"{tname} (aninhada)", "kind": kind, "order": 0})
 
     _ordenar_pistas(ir_tracks)
 
@@ -292,6 +284,86 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
         "warnings": warnings,
         "contagem": dict(contagem),
     }
+
+
+def _ler_itens(
+    items: List[Dict[str, Any]], kind: str, track_id: str, inicio: float, janela: Tuple[float, float],
+    camada: int, camadas: List[List[Dict[str, Any]]],
+    rates_counter: Counter, warnings: List[str], contagem: Counter, nivel: int = 0,
+) -> float:
+    """Lê os itens de uma pista em sequência e devolve onde ela termina.
+
+    Sequência aninhada (Premiere) e clipe composto (Resolve) são abertos nos clipes que
+    os formam, cortados pela `janela` visível. A 1ª pista interna fica na mesma camada;
+    as de cima vão para `camadas` extras. O espaço conta sempre: um item que não vira
+    clipe não pode puxar os seguintes.
+    """
+    playhead_s = inicio
+    entradas: Dict[int, Dict[str, Any]] = {}  # índice do item -> clipe da IR
+    transicoes: List[int] = []
+    for pos, item in enumerate(items):
+        item_schema = str(item.get("OTIO_SCHEMA", ""))
+        faixa = item.get("source_range")
+
+        if item_schema.startswith("Gap"):
+            rate = _range_start_rate(faixa)
+            if rate:
+                rates_counter[rate] += 1
+            playhead_s += _range_duration(faixa) or 0.0
+        elif item_schema.startswith("Transition"):
+            transicoes.append(pos)
+        elif item_schema.startswith(("Stack", "Track", "Sequence")):
+            if item_schema.startswith("Stack"):
+                internas = [t for t in item.get("children") or []
+                            if ("audio" if str(t.get("kind") or "").lower() == "audio" else "video") == kind]
+            else:
+                internas = [item]
+            dur = _range_duration(faixa)
+            comeco = _rt_seconds((faixa or {}).get("start_time")) or 0.0
+            fim = playhead_s + dur if dur is not None else float("inf")
+            visivel = (max(janela[0], playhead_s), min(janela[1], fim))
+            antes, termino = sum(map(len, camadas)), playhead_s
+            if nivel < _MAX_ANINHAMENTO:
+                for n, interna in enumerate(internas):
+                    while len(camadas) <= camada + n:
+                        camadas.append([])
+                    termino = max(termino, _ler_itens(
+                        interna.get("children") or [], kind, track_id, playhead_s - comeco, visivel,
+                        camada + n, camadas, rates_counter, warnings, contagem, nivel + 1))
+            contagem["sequencias_abertas" if sum(map(len, camadas)) > antes else "sequencias_vazias"] += 1
+            if _velocidade(item, Counter())[0] != 1.0:
+                warnings.append(f"'{item.get('name') or 'Sequência aninhada'}' tinha velocidade alterada; entrou em 1x.")
+            playhead_s = fim if dur is not None else termino
+        elif item_schema.startswith("Clip"):
+            clip_entry = _clip_from_otio(item, track_id, playhead_s, rates_counter, warnings, contagem, kind)
+            if clip_entry is None:
+                continue
+            playhead_s += clip_entry.pop("_duracao_s")
+            if clip_entry.pop("_fora", False) or not _aparar(clip_entry, janela):
+                continue
+            entradas[pos] = clip_entry
+            camadas[camada].append(clip_entry)
+
+    for pos in transicoes:
+        _aplicar_transicao(items[pos], entradas.get(pos - 1), entradas.get(pos + 1), kind, contagem)
+    return playhead_s
+
+
+def _aparar(clipe: Dict[str, Any], janela: Tuple[float, float]) -> bool:
+    """Corta o clipe pela janela da sequência que o contém; False se não sobra nada."""
+    velocidade = clipe.get("speed") or 1.0
+    ini = clipe["timeline_start"]
+    fim = ini + (clipe["out"] - clipe["in"]) / velocidade
+    a, b = max(ini, janela[0]), min(fim, janela[1])
+    if b - a <= 1e-4:
+        return False
+    if a > ini + 1e-6 or b < fim - 1e-6:
+        cabeca, cauda = (a - ini) * velocidade, (fim - b) * velocidade
+        if clipe.get("reverse"):
+            cabeca, cauda = cauda, cabeca
+        clipe["in"], clipe["out"] = round(clipe["in"] + cabeca, 6), round(clipe["out"] - cauda, 6)
+        clipe["timeline_start"] = round(a, 6)
+    return True
 
 
 def _ordenar_pistas(pistas: List[Dict[str, Any]]) -> None:
@@ -373,15 +445,57 @@ def _aplicar_transicao(
     contagem["transicoes"] += 1
 
 
-def _velocidade(clip: Dict[str, Any], contagem: Counter) -> Tuple[float, bool]:
-    """Lê LinearTimeWarp (velocidade/reverso); o resto dos efeitos só é contado."""
+def efeito_de_volume(db: float) -> Dict[str, Any]:
+    """Ganho em dB no efeito `volume` do editor (nível linear; o editor não passa de 0 dB)."""
+    return {"type": "volume", "level": round(min(1.0, 10 ** (db / 20.0)), 4), "disabled": False}
+
+
+def _efeito_do_editor(efeito: Dict[str, Any], kind: str) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """(efeito equivalente no Talho ou None, se conta como perda).
+
+    Kdenlive: fades com duração. Resolve: volume. O Resolve grava todos os efeitos de
+    fábrica em cada clipe; só conta como perda o que está ligado e foi alterado.
+    """
+    meta = efeito.get("metadata") or {}
+    nome = str(efeito.get("effect_name") or "")
+    lado = {"fadein": "in", "fade_from_black": "in", "fadeout": "out", "fade_to_black": "out"}.get(nome)
+    duracao = _rt_seconds(meta.get("duration")) if isinstance(meta.get("duration"), dict) else None
+    if lado and duracao and duracao > 0:
+        # fadein/fadeout são do som; no Kdenlive a imagem usa fade_from/to_black
+        if (kind == "audio") != (nome in ("fadein", "fadeout")):
+            return None, False
+        tipo = {"transitionType": "audio_crossfade", "curve": "equal_power", "tension": 0} if kind == "audio" \
+            else {"transitionType": "video_dip_black"}
+        return {"type": "crossfade", "side": lado, "duration_s": round(duracao, 6), "disabled": False, **tipo}, False
+    resolve = meta.get("Resolve_OTIO")
+    if isinstance(resolve, dict):
+        mexidos = [p for p in resolve.get("Parameters") or [] if isinstance(p, dict)
+                   and (p.get("Key Frames") or p.get("Parameter Value") != p.get("Default Parameter Value"))]
+        if not mexidos or resolve.get("Enabled") is False:
+            return None, False
+        volume = next((p for p in mexidos if p.get("Parameter ID") == "volume"), None)
+        if volume and len(mexidos) == 1 and not volume.get("Key Frames") and isinstance(volume.get("Parameter Value"), (int, float)):
+            return efeito_de_volume(volume["Parameter Value"]), False
+    return None, True
+
+
+def _velocidade(clip: Dict[str, Any], contagem: Counter, kind: str = "video",
+                convertidos: Optional[List[Dict[str, Any]]] = None) -> Tuple[float, bool]:
+    """Lê velocidade/reverso, junta em `convertidos` o que o editor sabe fazer e conta o resto."""
     velocidade, reverso = 1.0, False
     for efeito in clip.get("effects") or []:
         schema = str((efeito or {}).get("OTIO_SCHEMA", ""))
         escala = (efeito or {}).get("time_scalar")
         if schema.startswith("LinearTimeWarp") and isinstance(escala, (int, float)) and escala:
             velocidade, reverso = min(100.0, max(0.01, abs(float(escala)))), escala < 0
-        else:
+            continue
+        equivalente, perdido = _efeito_do_editor(efeito or {}, kind)
+        if equivalente and equivalente["type"] == "volume" and equivalente["level"] >= 1.0:
+            contagem["volume_limitado"] += 1  # reforço acima de 0 dB: o editor não tem
+        elif equivalente is not None and convertidos is not None:
+            convertidos.append(equivalente)
+            contagem["efeitos_convertidos"] += 1
+        elif perdido:
             contagem["efeitos_ignorados"] += 1
     return velocidade, reverso
 
@@ -393,6 +507,7 @@ def _clip_from_otio(
     rates_counter: Counter,
     warnings: List[str],
     contagem: Counter,
+    kind: str = "video",
 ) -> Optional[Dict[str, Any]]:
     """Extrai um clipe da IR a partir de um item Clip do JSON OTIO.
 
@@ -421,6 +536,10 @@ def _clip_from_otio(
         not ref_schema and media_reference.get("target_url")
     ):
         media_path = _target_url_to_path(media_reference.get("target_url"))
+    elif ref_schema.startswith("MissingReference"):
+        # Mídia que já estava offline no Resolve: o caminho antigo ajuda a achar no projeto.
+        media_path = _target_url_to_path(
+            ((media_reference.get("metadata") or {}).get("Resolve_OTIO") or {}).get("Media Url") or "")
     elif ref_schema.startswith("ImageSequenceReference"):
         # Melhor esforço: base + primeiro arquivo da sequência.
         base = str(media_reference.get("target_url_base") or "")
@@ -467,11 +586,16 @@ def _clip_from_otio(
             "timeline_start": round(playhead_s, 6), "still": False, "effects": [],
             "source_name": str(clip.get("name") or ""), "_duracao_s": duration_s,
         }
-    if ref_schema.startswith("GeneratorReference"):
+    # Text+, sólido e camada de ajuste do Resolve: sem mídia e sem o caminho que ela teria.
+    gerador_resolve = (ref_schema.startswith("MissingReference") and not media_path
+                       and "Resolve_OTIO" in (clip.get("metadata") or {})
+                       and not Path(str(clip.get("name") or "")).suffix)
+    if ref_schema.startswith("GeneratorReference") or gerador_resolve:
         contagem["titulos_ignorados"] += 1
         return {"_duracao_s": duration_s, "_fora": True}
 
-    velocidade, reverso = _velocidade(clip, contagem)
+    efeitos = [dict(e) for e in capiau_clip_meta.get("effects") or [] if isinstance(e, dict)]
+    velocidade, reverso = _velocidade(clip, contagem, kind, efeitos)
     # Para religar, o nome do ARQUIVO importa mais que o rótulo do clipe.
     media_name = str((Path(media_path).name if media_path else "") or clip.get("name") or "").strip()
     entrada = {
@@ -482,7 +606,7 @@ def _clip_from_otio(
         "track": track_id,
         "timeline_start": round(playhead_s, 6),
         "still": is_still,
-        "effects": [dict(e) for e in capiau_clip_meta.get("effects") or [] if isinstance(e, dict)],
+        "effects": efeitos,
         "source_name": str(clip.get("name") or ""),
         "_duracao_s": duration_s,
     }
@@ -524,6 +648,9 @@ def read_timeline_file_to_ir(path: Path, edl_fps: Optional[float] = None) -> Dic
         from src.export.fcpxml_import import parse_fcpxml_text
         return parse_fcpxml_text(path.read_text(encoding="utf-8-sig", errors="replace"))
 
+    if suffix == ".edl" and not edl_fps:
+        edl_fps = _fps_provavel_do_edl(path.read_text(encoding="utf-8", errors="replace"))
+
     if OTIO_AVAILABLE:
         extras = {"rate": float(edl_fps)} if suffix == ".edl" and edl_fps else {}
         timeline = otio.adapters.read_from_file(str(path), **extras)
@@ -531,6 +658,15 @@ def read_timeline_file_to_ir(path: Path, edl_fps: Optional[float] = None) -> Dic
         return parse_otio_text(raw_json)
 
     return _read_via_worker(path, edl_fps)
+
+
+def _fps_provavel_do_edl(texto: str) -> float:
+    """Menor frame rate usual que comporta os quadros do EDL (o formato não traz o fps)."""
+    if re.search(r"^FCM:\s*DROP", texto, re.M | re.I):
+        return 29.97
+    quadros = [int(q) for q in re.findall(r"\b\d\d:\d\d:\d\d[:;](\d\d)\b", texto)]
+    maior = max(quadros, default=0)
+    return next((f for f in (24.0, 25.0, 30.0, 50.0) if maior < f), 60.0)
 
 
 def _read_via_worker(path: Path, edl_fps: Optional[float] = None) -> Dict[str, Any]:
@@ -559,6 +695,8 @@ def _read_via_worker(path: Path, edl_fps: Optional[float] = None) -> Dict[str, A
         saida = (proc.stderr or proc.stdout or "").strip()
         print(f"[IMPORT-WORKER] {saida[-2000:]}", file=sys.stderr)
         motivo = saida.splitlines()[-1][:300] if saida else "sem detalhes"
+        if "Frame rate mismatch" in motivo:
+            raise RuntimeError(f"Este EDL não é de {edl_fps:g} fps: há quadros acima disso. Escolha outro frame rate.")
         raise RuntimeError(f"Não foi possível ler este {path.suffix.lower()}: {motivo}")
 
     # Contrato de saída: última linha stdout começa com '{' (espelha o export).

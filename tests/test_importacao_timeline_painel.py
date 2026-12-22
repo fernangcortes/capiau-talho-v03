@@ -235,6 +235,113 @@ class FinalCutTest(unittest.TestCase):
                 parse_fcpxml_text(texto)
 
 
+def _rt_real(v):
+    return {"OTIO_SCHEMA": "RationalTime.1", "rate": 10.0, "value": v * 10.0}
+
+
+def _faixa_real(ini, dur):
+    return {"OTIO_SCHEMA": "TimeRange.1", "start_time": _rt_real(ini), "duration": _rt_real(dur)}
+
+
+def _clipe_real(nome, ini, dur, **mais):
+    return {"OTIO_SCHEMA": "Clip.1", "name": nome, "source_range": _faixa_real(ini, dur), "effects": [],
+            "media_reference": {"OTIO_SCHEMA": "ExternalReference.1", "target_url": f"/m/{nome}"}, **mais}
+
+
+def _pista_real(kind, *itens, nome=""):
+    return {"OTIO_SCHEMA": "Track.1", "kind": kind, "name": nome, "children": list(itens)}
+
+
+def _otio_real(*pistas):
+    return otio_import.parse_otio_dict_to_ir({"OTIO_SCHEMA": "Timeline.1", "tracks": {"children": list(pistas)}})
+
+
+class ArquivosReaisTest(unittest.TestCase):
+    """Erros achados com exportações de verdade do Premiere, do Resolve e do Kdenlive (22/12/2026)."""
+
+    @staticmethod
+    def _tempos(ir):
+        return [(c["track"], c["media_name"], c["timeline_start"], c["in"], c["out"]) for c in ir["clips"]]
+
+    def test_composto_e_aberto_cortado_e_nao_puxa_os_seguintes(self):
+        composto = {"OTIO_SCHEMA": "Stack.1", "name": "C", "source_range": _faixa_real(3, 6), "children": [
+            _pista_real("Video", _clipe_real("a", 100, 5), _clipe_real("b", 50, 5)), _pista_real("Video", _clipe_real("logo", 0, 4)),
+            _pista_real("Audio", _clipe_real("som", 0, 10))]}
+        ir = _otio_real(_pista_real("Video", _clipe_real("x", 0, 2), composto, _clipe_real("y", 0, 1), nome="Video 1"),
+                   _pista_real("Video", _clipe_real("z", 0, 1), nome="Video 2"), _pista_real("Audio", composto))
+        v1, v2, extra = "V1", "V2", "V3"
+        self.assertCountEqual(self._tempos(ir), [
+            (v1, "x", 0, 0, 2), (v1, "a", 2, 103, 105), (v1, "b", 4, 50, 54), (v1, "y", 8, 0, 1),
+            (extra, "logo", 2, 3, 4), (v2, "z", 0, 0, 1), ("A1", "som", 0, 3, 9)])
+        self.assertEqual([t["id"] for t in ir["tracks"]], ["V2", "V3", "V1", "A1"])
+        self.assertEqual(ir["contagem"], {"sequencias_abertas": 2})
+
+    def test_sequencia_vazia_do_premiere_guarda_o_espaco(self):
+        ir = _otio_real(_pista_real("Video", {"OTIO_SCHEMA": "Stack.1", "source_range": _faixa_real(42, 4), "children": []}, _clipe_real("y", 0, 1)))
+        self.assertEqual((ir["clips"][0]["timeline_start"], ir["contagem"]), (4, {"sequencias_vazias": 1}))
+
+    def test_aparar_reverso_e_velocidade(self):
+        c = {"timeline_start": 0, "in": 10, "out": 30, "speed": 2.0, "reverse": True}
+        self.assertTrue(otio_import._aparar(c, (2, 9)))
+        self.assertEqual((c["timeline_start"], c["in"], c["out"]), (2, 12, 26))
+        self.assertFalse(otio_import._aparar(c, (50, 60)))
+
+    def test_kdenlive_numera_o_audio_a_partir_do_video(self):
+        ir = _otio_real(_pista_real("Audio", _clipe_real("longe", 0, 1)), _pista_real("Audio", _clipe_real("perto", 0, 1)), _pista_real("Video", _clipe_real("v", 0, 1)))
+        self.assertEqual([t["id"] for t in ir["tracks"]], ["V1", "A1", "A2"])
+        self.assertEqual({c["media_name"]: c["track"] for c in ir["clips"]}, {"longe": "A2", "perto": "A1", "v": "V1"})
+
+    def test_midia_ja_offline_no_resolve_traz_o_caminho(self):
+        ir = _otio_real(_pista_real("Video", _clipe_real("rotulo", 0, 1, media_reference={
+            "OTIO_SCHEMA": "MissingReference.1", "metadata": {"Resolve_OTIO": {"Media Url": "/HD/A001.mov"}}})))
+        self.assertEqual((ir["clips"][0]["media_path"], ir["clips"][0]["media_name"]), ("/HD/A001.mov", "A001.mov"))
+
+    def test_titulo_do_resolve_nao_vira_midia_faltando(self):
+        ir = _otio_real(_pista_real("Video", _clipe_real("Text+", 0, 5, media_reference={"OTIO_SCHEMA": "MissingReference.1"},
+                                                         metadata={"Resolve_OTIO": {}}), _clipe_real("v", 0, 1)))
+        self.assertEqual(([c["timeline_start"] for c in ir["clips"]], ir["contagem"]), ([5], {"titulos_ignorados": 1}))
+
+    def test_fades_do_kdenlive_viram_fades_do_talho(self):
+        def fade(nome):
+            return {"OTIO_SCHEMA": "Effect.1", "effect_name": nome, "metadata": {"duration": _rt_real(0.5)}}
+        ir = _otio_real(_pista_real("Audio", _clipe_real("a", 0, 5, effects=[fade("fadein"), fade("fadeout")])),
+                        _pista_real("Video", _clipe_real("v", 0, 5, effects=[fade("fade_from_black"), fade("fadein")])))
+        efeitos = {c["media_name"]: [(e["side"], e["duration_s"], e["transitionType"]) for e in c["effects"]] for c in ir["clips"]}
+        self.assertEqual(efeitos, {"a": [("in", 0.5, "audio_crossfade"), ("out", 0.5, "audio_crossfade")],
+                                   "v": [("in", 0.5, "video_dip_black")]})
+        self.assertEqual(ir["contagem"], {"efeitos_convertidos": 3})
+
+    def test_resolve_so_conta_efeito_alterado_e_traz_o_volume(self):
+        def ef(ligado, valor, pid="volume"):
+            return {"OTIO_SCHEMA": "Effect.1", "effect_name": "Resolve Effect", "metadata": {"Resolve_OTIO": {
+                "Enabled": ligado, "Parameters": [{"Parameter ID": pid, "Parameter Value": valor, "Default Parameter Value": 0.0, "Key Frames": {}}]}}}
+        ir = _otio_real(_pista_real("Audio", _clipe_real("a", 0, 5, effects=[ef(True, -6.0), ef(True, 0.0), ef(False, 3.0), ef(True, 9.0, "zoom")]),
+                                    _clipe_real("b", 0, 1, effects=[ef(True, 13.0)])))
+        self.assertEqual(ir["clips"][0]["effects"], [{"type": "volume", "level": 0.5012, "disabled": False}])
+        self.assertEqual(ir["contagem"], {"efeitos_convertidos": 1, "efeitos_ignorados": 1, "volume_limitado": 1})
+
+    def test_fcpxml_traz_volume_e_conectado_direto_na_sequencia(self):
+        ir = parse_fcpxml_text(_fcpxml('<asset-clip ref="b" offset="0s" duration="5s"/><asset-clip ref="m" lane="1" offset="2s" duration="3s">'
+                                       '<adjust-volume amount="-6dB"/></asset-clip>'))
+        self.assertEqual([(c["track"], c["timeline_start"], [e["level"] for e in c["effects"]]) for c in ir["clips"]],
+                         [("V1", 0, []), ("A1", 2, [0.5012])])
+
+    def test_edl_deduz_o_frame_rate(self):
+        for tc, fps in (("01:00:00:23", 24), ("01:00:00:24", 25), ("01:00:00:29", 30), ("01:00:00:49", 50), ("01:00:00:59", 60)):
+            self.assertEqual(otio_import._fps_provavel_do_edl(f"001 AX V C {tc} 01:00:02:00"), fps)
+        self.assertEqual(otio_import._fps_provavel_do_edl("TITLE: x\nFCM: DROP FRAME\n"), 29.97)
+        self.assertEqual(otio_import._fps_provavel_do_edl("TITLE: x\nFCM: NON-DROP FRAME\n"), 24)
+
+    def test_fcpxml_com_lane_zero_e_composto_sem_projeto(self):
+        ir = parse_fcpxml_text(_fcpxml('<asset-clip ref="b" lane="0" offset="0s" duration="5s"/>'))
+        self.assertEqual([(c["track"], c["out"]) for c in ir["clips"]], [("V1", 5)])
+        texto = _fcpxml("", recursos='<media id="k" name="Cena 3"><sequence format="r1"><spine>'
+                        '<asset-clip ref="b" offset="0s" duration="4s"/></spine></sequence></media>')
+        texto = texto[:texto.index("<project")] + texto[texto.index("</project>") + len("</project>"):]
+        ir = parse_fcpxml_text(texto)
+        self.assertEqual((ir["name"], len(ir["clips"]), len(ir["warnings"])), ("Cena 3", 1, 1))
+
+
 class ResumoTest(unittest.TestCase):
     def test_duracao_miniatura_e_offline(self):
         r = resumir_sequencia({"tracks": [{"id": "V1", "kind": "video", "order": 2}, {"id": "V2", "kind": "video", "order": 1}],

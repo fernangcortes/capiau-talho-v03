@@ -28,6 +28,14 @@ def _seg(valor: Optional[str], padrao: float = 0.0) -> float:
         return padrao
 
 
+def _lane(el: ET.Element) -> int:
+    """Camada do clipe conectado; 0 (ausente ou "0") é a própria sequência."""
+    try:
+        return int(el.get("lane") or 0)
+    except ValueError:
+        return 0
+
+
 def _inicio_da_sequencia(sequencia: ET.Element) -> float:
     """Tempo local do 1º quadro: o `tcStart`, quando os offsets já o incluem (Resolve grava 3600s)."""
     tc = _seg(sequencia.get("tcStart"))
@@ -58,6 +66,22 @@ class _Leitor:
         pontos = [(_seg(p.get("time")), _seg(p.get("value"))) for p in el.findall("timeMap/timept")]
         return pontos if len(pontos) >= 2 and pontos[-1][0] > pontos[0][0] else None
 
+    def _volume(self, el: ET.Element, kind: str) -> List[dict]:
+        ajuste = el.find("adjust-volume") if kind == "audio" else None
+        try:
+            db = float((ajuste.get("amount") or "0").replace("dB", "")) if ajuste is not None else 0.0
+        except ValueError:
+            db = 0.0
+        if ajuste is not None and ajuste.find(".//keyframe") is not None:
+            self.contagem["efeitos_ignorados"] += 1
+        elif db > 0:
+            self.contagem["volume_limitado"] += 1  # reforço acima de 0 dB: o editor não tem
+        elif db:
+            from src.export.otio_import import efeito_de_volume
+            self.contagem["efeitos_convertidos"] += 1
+            return [efeito_de_volume(db)]
+        return []
+
     def _emitir(self, el, asset, kind, lane, inicio, dur, conteudo, janela, desligado) -> Optional[dict]:
         """Grava um trecho, cortado pela janela do clipe que o contém."""
         velocidade, reverso = 1.0, False
@@ -83,7 +107,7 @@ class _Leitor:
             "url": caminho, "nome": asset.get("name") or el.get("name") or "",
             "kind": kind, "lane": lane, "timeline_start": ini, "dur": fim - ini,
             "in": entrada, "out": entrada + (fim - ini) * velocidade,
-            "speed": velocidade, "reverse": reverso, "disabled": desligado, "effects": [],
+            "speed": velocidade, "reverse": reverso, "disabled": desligado, "effects": self._volume(el, kind),
         }
         self.clipes.append(clipe)
         return clipe
@@ -102,9 +126,13 @@ class _Leitor:
             if el.tag == "transition":
                 itens.append(("transicao", el, None))
                 continue
-            if el.tag not in _CLIPES or el.get("lane"):
+            if el.tag not in _CLIPES:
                 continue
             offset = _seg(el.get("offset"), cursor)
+            if _lane(el):
+                if pai.tag == "spine":  # conectado direto à sequência (scripts que geram .fcpxml)
+                    self.clipe(el, zero + offset, janela, lane + _lane(el), desligado=desligado, nivel=nivel)
+                continue
             feitos = self.clipe(el, zero + offset, janela, lane, so=so, desligado=desligado, nivel=nivel)
             itens.append(("clipe", el, feitos))
             cursor = offset + _seg(el.get("duration"))
@@ -162,10 +190,10 @@ class _Leitor:
             self.contagem["efeitos_ignorados"] += len(el.findall("filter-video")) + len(el.findall("filter-audio"))
         elif el.tag == "clip":
             for f in el:  # <clip><video ref/><audio ref/></clip>: conteúdo no tempo local do clipe
-                if f.tag in ("video", "audio") and not f.get("lane"):
+                if f.tag in ("video", "audio") and not _lane(f):
                     self.clipe(f, inicio + _seg(f.get("offset")) - local, dentro, lane,
                                so=so, desligado=desligado, nivel=nivel + 1)
-                    for som in (x for x in f.findall("audio") if not x.get("lane")):  # com lane: _conectados
+                    for som in (x for x in f.findall("audio") if not _lane(x)):  # com lane: _conectados
                         self.clipe(som, inicio + _seg(f.get("offset")) - local + _seg(som.get("offset")) - _seg(f.get("start")),
                                    dentro, lane, so=so, desligado=desligado, nivel=nivel + 1)
         elif el.tag == "sync-clip":
@@ -203,12 +231,9 @@ class _Leitor:
     def _conectados(self, el, inicio, local, janela, lane, desligado, nivel) -> None:
         """Clipes e histórias secundárias presos a este clipe (atributo `lane`)."""
         for f in el:
-            if not f.get("lane") or nivel > _MAX_NIVEIS:
+            if not _lane(f) or nivel > _MAX_NIVEIS:
                 continue
-            try:
-                destino = lane + int(f.get("lane"))
-            except ValueError:
-                continue
+            destino = lane + _lane(f)
             instante = inicio + _seg(f.get("offset"), local) - local
             if f.tag == "spine":
                 self.andar(f, instante, janela, destino, desligado=desligado, nivel=nivel + 1)
@@ -252,10 +277,14 @@ def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
 
     projetos = [p for p in raiz.iter("project") if p.find("sequence") is not None]
     leitor = _Leitor(raiz)
+    if not projetos:  # clipe composto exportado sozinho: a sequência mora em <media>
+        projetos = [m for m in raiz.iter("media") if m.find("sequence/spine") is not None]
+        if projetos:
+            leitor.avisos.append(f"O arquivo não tem projeto; entrou o clipe composto '{projetos[0].get('name') or 'sem nome'}'.")
     if not projetos:
         raise ValueError("O .fcpxml não tem nenhum projeto. No Final Cut, selecione o projeto (não o evento) e exporte de novo.")
     if len(projetos) > 1:
-        leitor.avisos.append(f"O arquivo tem {len(projetos)} projetos; só o primeiro entrou.")
+        leitor.avisos.append(f"O arquivo tem {len(projetos)} sequências; só a primeira entrou.")
     sequencia = projetos[0].find("sequence")
     formato = leitor.recursos.get(sequencia.get("format") or "")
     atributos = formato.attrib if formato is not None else {}
