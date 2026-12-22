@@ -9,7 +9,7 @@ import scipy.signal
 import assemblyai as aai
 from src.config import CONFIG
 from src.media.ffmpeg import FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
-from src.db.operations import save_transcript_words, get_video_transcript, update_video_status
+from src.db.operations import save_transcript_words, get_video_transcript_words, update_video_status
 from src.search.semantic import SemanticSearch
 
 def detect_voice_activity_offline(video_path: Path, video_id: int) -> bool:
@@ -242,8 +242,8 @@ def transcribe_video_api(video_id: int, video_path: Path) -> bool:
         # Salva no SQLite
         save_transcript_words(video_id, words)
         
-        # Gera os blocos agregados de diálogo
-        dialogues = get_video_transcript(video_id)
+        # Palavras com tempo, na ordem do banco
+        palavras = get_video_transcript_words(video_id)
         
         # Buscar project_id do vídeo no SQLite
         from src.db.operations import get_connection
@@ -259,7 +259,7 @@ def transcribe_video_api(video_id: int, video_path: Path) -> bool:
         # Indexa os trechos semanticamente no Qdrant CPU local para buscas instantâneas
         print(f"  [ASSEMBLY] Indexando diálogos no Qdrant local para projeto ID {project_id}...")
         search_engine = SemanticSearch.get_instance()
-        search_engine.index_transcript_chunks(project_id, video_id, dialogues)
+        search_engine.index_transcript_chunks(project_id, video_id, palavras)
         
         # Gerar resumo editorial automático por IA
         try:

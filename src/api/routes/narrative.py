@@ -862,14 +862,14 @@ def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlit
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        if palavras:
             video = MediaRepository.get_video(conn, video_id)
             proj_id = video['project_id'] if video else 1
             v_type = video['video_type'] if video else 'interview'
             
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+            search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": f"Transcrição dividida em {actual_time}s. Novo falante: {payload.new_speaker_id}"}
     except Exception as e:
@@ -891,14 +891,14 @@ def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.C
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        if palavras:
             video = MediaRepository.get_video(conn, video_id)
             proj_id = video['project_id'] if video else 1
             v_type = video['video_type'] if video else 'interview'
             
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+            search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": "Falante renomeado com sucesso."}
     except Exception as e:
@@ -923,13 +923,13 @@ def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Con
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
-            proj_id = video['project_id'] if video else 1
-            v_type = video['video_type'] if video else 'interview'
-            
-            search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+        # (também com a lista vazia: texto apagado tem de sair da busca)
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        proj_id = video['project_id'] if video else 1
+        v_type = video['video_type'] if video else 'interview'
+
+        search_engine = SemanticSearch.get_instance()
+        search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": "Diálogo editado com sucesso.", "alignment_mode": modo}
     except Exception as e:

@@ -115,10 +115,10 @@ def main() -> int:
 
         try:
             with get_db() as conn:
-                dialogues = NarrativeRepository.get_transcript_dialogues(conn, vid)
+                palavras = NarrativeRepository.get_transcript_words(conn, vid)
 
             SemanticSearch.get_instance().index_transcript_chunks(
-                r["project_id"], vid, dialogues, r["video_type"]
+                r["project_id"], vid, palavras, r["video_type"]
             )
             print("        indexado no Qdrant", flush=True)
 
