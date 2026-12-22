@@ -334,6 +334,33 @@ def _resolve_worker_python() -> "Path | None":
     return None
 
 
+def _comando_worker(worker_py: Path, env: dict) -> list:
+    """Início da linha de comando do worker; completa `env` quando preciso.
+
+    O python.exe de um venv do uv é só um lançador, e no Windows ele não consegue
+    abrir o Python real quando o caminho tem acento (C:/Users/Programação/...):
+    sai com "Unable to create process". Nesse caso chama o Python base direto,
+    apontando para os pacotes do venv.
+    """
+    worker_py = Path(worker_py)
+    raiz_venv = worker_py.parent.parent
+    cfg = raiz_venv / "pyvenv.cfg"
+    if os.name != "nt" or not cfg.exists():
+        return [str(worker_py)]
+    home = ""
+    for linha in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+        chave, _, valor = linha.partition("=")
+        if chave.strip().lower() == "home":
+            home = valor.strip()
+    base = Path(home) / "python.exe" if home else None
+    if base is None or str(base).isascii() or not base.exists():
+        return [str(worker_py)]
+    pacotes = str(raiz_venv / "Lib" / "site-packages")
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (pacotes, env.get("PYTHONPATH")) if p)
+    env["PYTHONUTF8"] = "1"
+    return [str(base)]
+
+
 def _export_via_worker(timeline_id: int, output_format: str, use_proxies: bool = False) -> Path:
     """Roda a exportação num subprocesso do venv 3.12 (que tem o opentimelineio)."""
     worker_py = _resolve_worker_python()
@@ -351,7 +378,7 @@ def _export_via_worker(timeline_id: int, output_format: str, use_proxies: bool =
     env["CAPIAU_DB_PATH"] = str(CONFIG.DB_PATH)
     env["CAPIAU_EXPORTS_DIR"] = str(CONFIG.EXPORTS_DIR)
 
-    cmd = [str(worker_py), "-m", "src.export.otio_export", str(timeline_id), output_format]
+    cmd = [*_comando_worker(worker_py, env), "-m", "src.export.otio_export", str(timeline_id), output_format]
     if use_proxies:
         cmd.append("--use-proxies")
 

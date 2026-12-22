@@ -1752,6 +1752,26 @@ export class CapiauTimelineRenderer {
             ctx.fillStyle = style.clipBg;
             ctx.fillRect(startX, clipY, width, clipHeight);
 
+            // Clipe offline: mídia que ainda não chegou ao projeto (importação de timeline)
+            if (cut.offline) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(startX, clipY, width, clipHeight);
+                ctx.clip();
+                ctx.fillStyle = "rgba(40, 14, 26, 0.92)";
+                ctx.fillRect(startX, clipY, width, clipHeight);
+                ctx.strokeStyle = "rgba(244, 114, 182, 0.28)";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                const x0 = Math.max(startX, 0) - ((Math.max(startX, 0) - startX) % 12);
+                for (let x = x0 - clipHeight; x < Math.min(startX + width, this.width); x += 12) {
+                    ctx.moveTo(x, clipY + clipHeight);
+                    ctx.lineTo(x + clipHeight, clipY);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+
             // Estilização interna de clipe de texto
             if (isText) {
                 ctx.save();
@@ -1952,7 +1972,7 @@ export class CapiauTimelineRenderer {
 
             // Waveform apenas nos clipes das pistas de áudio (fotos/textos não têm áudio)
             if (laneKind === "audio") {
-                this.drawWaveform(cut, startX, clipY, width, clipHeight, style.wave, lane.track);
+                if (!cut.offline) this.drawWaveform(cut, startX, clipY, width, clipHeight, style.wave, lane.track);
                 // Faixa de diagnóstico de áudio: só desenha algo depois que o
                 // usuário analisou este clipe (entrada publicada em STATE.audioDiag).
                 this.drawAudioDiagStrip(ctx, cut, startX, clipY, width, clipHeight);
@@ -2012,7 +2032,9 @@ export class CapiauTimelineRenderer {
                 const forceHours = maxFrame >= 3600 * fps;
                 const inTc = formatRulerTimecode(cut.inFrame || 0, fps, true, forceHours);
                 const outTc = formatRulerTimecode(cut.outFrame || 0, fps, true, forceHours);
-                label = `${prefix} ${effSubPrefix}${name} [${inTc} → ${outTc}]`;
+                label = cut.offline
+                    ? `Offline: ${name} [${inTc} → ${outTc}]`
+                    : `${prefix} ${effSubPrefix}${name} [${inTc} → ${outTc}]`;
             }
 
             // Badge de velocidade e sentido reverso (Task 13)

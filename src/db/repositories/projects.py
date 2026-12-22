@@ -205,7 +205,8 @@ class ProjectRepository:
         """Retorna timelines cadastradas em um projeto (todas ou apenas abas abertas).
 
         Inclui `clip_count` para o diálogo de exportação poder mostrar o que sai em
-        cada arquivo. Quando `open_only=True`, ordena por `tab_order ASC, id ASC`.
+        cada arquivo e, na lista completa, duração, clipes offline e miniatura das
+        pistas (painel Abrir timeline). Quando `open_only=True`, ordena por `tab_order ASC, id ASC`.
         Quando `include_sequence=True`, inclui o dict `sequence` normalizado v2.
         """
         cursor = conn.cursor()
@@ -233,6 +234,8 @@ class ProjectRepository:
             item = dict(row)
             raw = item.pop("sequence_json", None)
             item["clip_count"] = ProjectRepository._count_clips(raw)
+            if not open_only:
+                item.update(ProjectRepository._resumo_listagem(raw))
             if include_sequence:
                 try:
                     item["sequence"] = ProjectRepository.parse_sequence(raw) if raw else {
@@ -250,6 +253,15 @@ class ProjectRepository:
                     }
             timelines.append(item)
         return timelines
+
+    @staticmethod
+    def _resumo_listagem(sequence_json: Optional[str]) -> Dict[str, Any]:
+        """Duração, clipes offline e miniatura para o painel Abrir timeline (nunca levanta)."""
+        from src.services.timeline_resumo import resumir_sequencia
+        try:
+            return resumir_sequencia(ProjectRepository.parse_sequence(sequence_json))
+        except Exception:
+            return {"duracao_s": 0.0, "offline_count": 0, "miniatura": []}
 
     @staticmethod
     def _count_clips(sequence_json: Optional[str]) -> int:

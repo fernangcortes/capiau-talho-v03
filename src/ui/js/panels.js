@@ -7,9 +7,11 @@ import { CapiauTimelineRenderer } from "./timelineRenderer.js";
 import { CapiauTimelineInteraction } from "./timelineInteraction.js";
 import { TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames } from "./timelineState.js";
 import { showConfirmPopover, showConfirmModal, showPromptDialog, confirmNLE, promptNLE } from "./dialogs.js";
-import { cortesParaSalvar, cortesDoBanco } from "./timelinePersistencia.js";
+import { cortesParaSalvar } from "./timelinePersistencia.js";
 import { getActiveElement, getActiveQuerySelector } from "./workspaceManager.js";
 import { WaveformManager } from "./waveformManager.js";
+import { abrirPainelTimelines } from "./abrirTimeline.js";
+import { abrirImportacao } from "./importarTimeline.js";
 import { KEYMAP_SERVICE, COMMANDS_CATALOG, COMMAND_CATEGORIES, PRESET_NAMES } from "./keymapService.js";
 
 export class PanelsManager {
@@ -60,15 +62,8 @@ export class PanelsManager {
         this.btnConfirmExport = document.getElementById("btn-confirm-export");
         this.exportTimelines = [];
 
-        // Diálogo de importação (caminho inverso do export)
+        // Importação (caminho inverso do export; o painel vive em importarTimeline.js)
         this.btnImportTimeline = document.getElementById("btn-import-timeline");
-        this.importModal = document.getElementById("import-timeline-modal");
-        this.importFileInput = document.getElementById("import-timeline-file");
-        this.importFileLabel = document.getElementById("import-timeline-file-label");
-        this.importNameInput = document.getElementById("import-timeline-name");
-        this.importLoadAfter = document.getElementById("chk-import-load-after");
-        this.importResultEl = document.getElementById("import-result");
-        this.btnConfirmImport = document.getElementById("btn-confirm-import");
 
         // Scissors Mode
         this.btnScissors = document.getElementById("btn-scissors");
@@ -255,7 +250,7 @@ export class PanelsManager {
             this.btnExportTimeline.addEventListener("click", () => this.exportTimeline());
         }
         if (this.btnImportTimeline) {
-            this.btnImportTimeline.addEventListener("click", () => this.openImportModal());
+            this.btnImportTimeline.addEventListener("click", (e) => abrirImportacao(e.currentTarget));
         }
 
         // Diálogo de exportação: fechar, trocar formato e confirmar
@@ -272,25 +267,6 @@ export class PanelsManager {
             });
         }
 
-        // Diálogo de importação: fechar, escolher arquivo e confirmar
-        const btnFecharImport = document.getElementById("btn-close-import-modal");
-        const btnCancelarImport = document.getElementById("btn-cancel-import");
-        if (btnFecharImport) btnFecharImport.addEventListener("click", () => this.closeImportModal());
-        if (btnCancelarImport) btnCancelarImport.addEventListener("click", () => this.closeImportModal());
-        if (this.importModal) {
-            this.importModal.addEventListener("click", (ev) => {
-                if (ev.target === this.importModal) this.closeImportModal();
-            });
-        }
-        if (this.importFileInput) {
-            this.importFileInput.addEventListener("change", () => this.onImportFileChosen());
-        }
-        if (this.importNameInput) {
-            this.importNameInput.addEventListener("input", () => this.updateImportConfirmState());
-        }
-        if (this.btnConfirmImport) {
-            this.btnConfirmImport.addEventListener("click", () => this.confirmImport());
-        }
         if (this.btnScissors) {
             this.btnScissors.addEventListener("click", () => {
                 STATE.activeScissorsMode = !STATE.activeScissorsMode;
@@ -315,7 +291,7 @@ export class PanelsManager {
         // Botão de carregar timeline salva
         const btnLoadTimeline = document.getElementById("btn-load-timeline");
         if (btnLoadTimeline) {
-            btnLoadTimeline.addEventListener("click", (e) => this.loadTimelinePrompt(e.currentTarget || btnLoadTimeline));
+            btnLoadTimeline.addEventListener("click", (e) => abrirPainelTimelines(e.currentTarget || btnLoadTimeline));
         }
 
         // ── Cabeçalhos dinâmicos das pistas ──
@@ -4158,242 +4134,6 @@ export class PanelsManager {
         const inner = container.querySelector("#timeline-track-headers-inner");
         if (inner) {
             inner.style.transform = `translateY(${-TIMELINE_STATE.scrollTop}px)`;
-        }
-    }
-
-    /** Lista as timelines salvas e carrega a escolhida (com pistas e posições). */
-    async loadTimelinePrompt(anchorEl = null) {
-        const target = anchorEl || getActiveElement("btn-load-timeline") || null;
-        try {
-            const timelines = await CapIAuAPI.fetchTimelines(STATE.currentProjectId);
-            if (!timelines || timelines.length === 0) {
-                if (typeof window.showToast === "function") {
-                    window.showToast("Nenhuma timeline salva neste projeto ainda.", "info", target);
-                } else {
-                    alert("Nenhuma timeline salva neste projeto ainda.");
-                }
-                return;
-            }
-
-            const options = timelines.slice(0, 10).map(t => `${t.id}: ${t.name}`).join("\n");
-            const answer = await (window.showPromptDialog || showPromptDialog)({
-                targetEl: target,
-                title: "Carregar Versão da Timeline",
-                message: `Timelines disponíveis:\n${options}\n\nDigite o ID da timeline para carregar:`,
-                defaultValue: String(timelines[0].id),
-                confirmText: "Carregar Timeline"
-            });
-            if (!answer || !answer.trim()) return;
-
-            const timelineId = parseInt(answer.trim(), 10);
-            if (isNaN(timelineId)) return;
-
-            if (window.sequenceTabsManager && typeof window.sequenceTabsManager.openSavedTimeline === "function") {
-                await window.sequenceTabsManager.openSavedTimeline(timelineId);
-            } else {
-                const detail = await CapIAuAPI.fetchTimelineDetail(timelineId);
-                this.applyTimelineDetailToScreen(detail);
-            }
-
-            if (typeof window.showToast === "function") {
-                window.showToast(`Timeline ${timelineId} aberta em aba com sucesso!`, "success", target);
-            }
-        } catch (e) {
-            console.error("Erro ao carregar timeline:", e);
-            if (typeof window.showToast === "function") {
-                window.showToast("Erro ao carregar timeline: " + e.message, "warning", target);
-            }
-        }
-    }
-
-    /** Aplica uma timeline (detalhe da API) à tela: pistas, propriedades e cortes.
-     *  Caminho único usado pelo carregamento manual E pela importação de arquivos
-     *  (.otio/.xml/.edl) — garante comportamento idêntico nos dois fluxos. */
-    applyTimelineDetailToScreen(detail) {
-        const sequence = detail.sequence || {};
-
-        // O carregamento é 1 passo de undo: Ctrl+Z restaura o estado anterior da tela
-        TIMELINE_HISTORY.record(() => {
-            // Restaura as pistas e as propriedades de tela
-            TIMELINE_STATE.setTracks(sequence.tracks || []);
-            const loadWidth = sequence.width || 1920;
-            const loadHeight = sequence.height || 1080;
-            const loadFps = sequence.fps || 24;
-            TIMELINE_STATE.setTimelineProperties({ width: loadWidth, height: loadHeight, fps: loadFps });
-
-            const fps = TIMELINE_STATE.fps || 24;
-            const cuts = cortesDoBanco(sequence.clips, fps);
-
-            // Timelines antigas (sem pistas de áudio): cria pares A/V vinculados
-            STATE.activeTimelineCuts = TIMELINE_STATE.migrateCutsToAV(cuts);
-        });
-
-        const newName = detail.name || `Timeline ${detail.id || ""}`;
-        const activeSeq = window.SEQUENCE_MANAGER?.getActiveSequence?.();
-        if (activeSeq) {
-            activeSeq.name = newName;
-            if (detail.id !== undefined && detail.id !== null) {
-                activeSeq.markSaved(detail.id, { silent: true });
-            }
-            if (window.sequenceTabsManager) {
-                window.sequenceTabsManager.renderTabs();
-            }
-        }
-
-        const nameInput = getActiveElement("timeline-name-input");
-        if (nameInput) {
-            nameInput.value = newName;
-            const nameDisplay = getActiveElement("timeline-name-display");
-            if (nameDisplay) {
-                nameDisplay.textContent = newName;
-            }
-            const btnRename = getActiveElement("btn-rename-timeline");
-            if (btnRename) {
-                btnRename.setAttribute("data-tooltip", `Renomear Timeline (Atual: ${newName})`);
-            }
-        }
-
-        console.log(`[Timeline] Timeline aplicada à tela: ${(sequence.clips || []).length} clipes, ${(sequence.tracks || []).length} pistas.`);
-    }
-
-    // ── Importação de Timeline (.otio / .xml / .edl) ─────────────────────────
-
-    /** Abre o diálogo de importação zerado. */
-    openImportModal() {
-        if (!this.importModal) return;
-        if (this.importFileInput) this.importFileInput.value = "";
-        if (this.importFileLabel) this.importFileLabel.textContent = "Escolher arquivo \u00B7 .otio, .xml ou .edl";
-        if (this.importNameInput) this.importNameInput.value = "";
-        if (this.importResultEl) this.importResultEl.style.display = "none";
-        this.updateImportConfirmState();
-        this.importModal.classList.add("active");
-    }
-
-    closeImportModal() {
-        if (this.importModal) this.importModal.classList.remove("active");
-    }
-
-    /** Arquivo escolhido: mostra o nome, sugere título e habilita o botão. */
-    onImportFileChosen() {
-        const file = this.importFileInput && this.importFileInput.files ? this.importFileInput.files[0] : null;
-        if (this.importFileLabel) {
-            this.importFileLabel.textContent = file ? file.name : "Escolher arquivo \u00B7 .otio, .xml ou .edl";
-        }
-        if (file && this.importNameInput && !this.importNameInput.value.trim()) {
-            const base = file.name.replace(/\.[^.]+$/, "").trim();
-            if (base) this.importNameInput.value = base;
-        }
-        this.updateImportConfirmState();
-    }
-
-    updateImportConfirmState() {
-        const temArquivo = !!(this.importFileInput && this.importFileInput.files && this.importFileInput.files.length > 0);
-        if (this.btnConfirmImport) {
-            this.btnConfirmImport.disabled = !temArquivo;
-            this.btnConfirmImport.style.opacity = temArquivo ? "1" : "0.5";
-            this.btnConfirmImport.style.cursor = temArquivo ? "pointer" : "not-allowed";
-        }
-    }
-
-    /** Extrai a mensagem legível de erros da API (FastAPI devolve {"detail": "..."}). */
-    extractApiError(err) {
-        try {
-            const parsed = JSON.parse(err.message);
-            if (parsed && parsed.detail) {
-                return typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
-            }
-        } catch (_) { /* mensagem não é JSON */ }
-        return (err && err.message) || "Falha desconhecida na importação.";
-    }
-
-    /** Mostra dentro do diálogo o resultado da importação (contagens + mídia ausente). */
-    renderImportResult(summary) {
-        if (!this.importResultEl) return;
-        const faltantes = Array.isArray(summary.missing_media) ? summary.missing_media : [];
-
-        let html =
-            `<strong style="color:#34d399;">Timeline "${this.escapeHtml(summary.name)}" importada.</strong><br>` +
-            `${summary.clips_imported} clipe(s) em ${summary.tracks} pista(s)` +
-            `${summary.matched_basename > 0 ? ` &middot; ${summary.matched_basename} religado(s) por nome de arquivo` : ""}.`;
-
-        if (faltantes.length > 0) {
-            html += `<br><span style="color:#eab308;">${faltantes.length} clipe(s) sem mídia no acervo (viraram lacuna):</span>`;
-            const visiveis = faltantes.slice(0, 6);
-            html += visiveis.map(m =>
-                `<br>&nbsp;&nbsp;<i class="fa-solid fa-triangle-exclamation" style="color:#eab308;"></i> ${this.escapeHtml(m.name)}`
-            ).join("");
-            if (faltantes.length > visiveis.length) {
-                html += `<br>&nbsp;&nbsp;… e mais ${faltantes.length - visiveis.length} arquivo(s).`;
-            }
-        }
-
-        this.importResultEl.style.cssText =
-            "display:block; font-size:var(--fs-11); line-height:1.55; margin:0; padding:8px 10px; border-radius:6px;" +
-            (faltantes.length > 0
-                ? "background:rgba(234,179,8,0.12); border:1px solid rgba(234,179,8,0.35); color:#d9d9e3;"
-                : "background:rgba(52,211,153,0.10); border:1px solid rgba(52,211,153,0.35); color:#d9d9e3;");
-        this.importResultEl.innerHTML = html;
-    }
-
-    /** Envia o arquivo ao backend e aplica o resultado (spinner/check conforme design system). */
-    async confirmImport() {
-        const file = this.importFileInput && this.importFileInput.files ? this.importFileInput.files[0] : null;
-        if (!file || !this.btnConfirmImport) return;
-
-        const origHtml = this.btnConfirmImport.innerHTML;
-        this.btnConfirmImport.classList.remove("btn-thumb-click-pulse");
-        void this.btnConfirmImport.offsetWidth;
-        this.btnConfirmImport.classList.add("btn-thumb-click-pulse");
-        this.btnConfirmImport.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
-        this.btnConfirmImport.disabled = true;
-
-        try {
-            const summary = await CapIAuAPI.importTimelineFile(
-                STATE.currentProjectId,
-                file,
-                this.importNameInput ? this.importNameInput.value : null
-            );
-            this.btnConfirmImport.innerHTML = '<i class="fa-solid fa-check" style="color: var(--accent);"></i>';
-            if (window.showToast) {
-                window.showToast(`Timeline "${summary.name}" importada (${summary.clips_imported} clipes).`, "success");
-            }
-            if (window.logManager) {
-                window.logManager.log("Timeline", `Importação de ${file.name}: ${summary.clips_imported} clipe(s), ${summary.tracks} pista(s).`, "ACTION");
-            }
-
-            // Mídia ausente: mantém o diálogo aberto exibindo a lista religável.
-            const temFaltantes = Array.isArray(summary.missing_media) && summary.missing_media.length > 0;
-            if (temFaltantes) {
-                this.renderImportResult(summary);
-            }
-
-            if (this.importLoadAfter && this.importLoadAfter.checked && summary.timeline_id) {
-                if (window.sequenceTabsManager && typeof window.sequenceTabsManager.openSavedTimeline === "function") {
-                    await window.sequenceTabsManager.openSavedTimeline(summary.timeline_id);
-                } else {
-                    const detail = await CapIAuAPI.fetchTimelineDetail(summary.timeline_id);
-                    this.applyTimelineDetailToScreen(detail);
-                }
-            }
-
-            if (!temFaltantes) this.closeImportModal();
-        } catch (err) {
-            console.error("[Timeline] Erro ao importar timeline:", err);
-            const msg = this.extractApiError(err);
-            if (this.importResultEl) {
-                this.importResultEl.style.cssText =
-                    "display:block; font-size:var(--fs-11); line-height:1.55; margin:0; padding:8px 10px; border-radius:6px;" +
-                    "background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.4); color:#fca5a5;";
-                this.importResultEl.textContent = msg;
-            }
-            if (window.showToast) window.showToast(msg, "error");
-        } finally {
-            setTimeout(() => {
-                if (!this.btnConfirmImport) return;
-                this.btnConfirmImport.innerHTML = origHtml;
-                this.btnConfirmImport.classList.remove("btn-thumb-click-pulse");
-                this.updateImportConfirmState();
-            }, 1200);
         }
     }
 

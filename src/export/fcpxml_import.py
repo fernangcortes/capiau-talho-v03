@@ -1,0 +1,302 @@
+"""Leitor do .fcpxml (Final Cut Pro 10+) para a IR do importador de timeline.
+
+O formato não é o XML do Final Cut 7: em vez de pistas há uma sequência principal
+(`spine`) com clipes conectados em `lane`s. Aqui cada lane vira uma pista, e o clipe
+com som vira o par vídeo + áudio que o editor usa. Clipe composto, sincronizado e
+multicam são abertos nas mídias que os formam. Só stdlib, sem o venv do OTIO.
+
+Tempo: `offset` é a posição no tempo do PAI, `start` é o início do conteúdo do próprio
+clipe (já no timecode da mídia) e o início do arquivo é o `start` do asset.
+"""
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+_CLIPES = {"asset-clip", "clip", "video", "audio", "ref-clip", "sync-clip", "mc-clip", "title", "gap", "audition"}
+_MAX_NIVEIS = 12
+
+
+def _seg(valor: Optional[str], padrao: float = 0.0) -> float:
+    """Tempo racional do FCPXML ("1001/24000s", "5s") em segundos."""
+    if not valor:
+        return padrao
+    num, _, den = valor.strip().rstrip("s").partition("/")
+    try:
+        return float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return padrao
+
+
+def _inicio_da_sequencia(sequencia: ET.Element) -> float:
+    """Tempo local do 1º quadro: o `tcStart`, quando os offsets já o incluem (Resolve grava 3600s)."""
+    tc = _seg(sequencia.get("tcStart"))
+    primeiro = next((f for f in sequencia.find("spine") if f.tag in _CLIPES), None)
+    return tc if primeiro is not None and _seg(primeiro.get("offset")) >= tc - 1e-6 else 0.0
+
+
+class _Leitor:
+    def __init__(self, raiz: ET.Element):
+        self.recursos: Dict[str, ET.Element] = {
+            r.get("id", ""): r for bloco in raiz.iter("resources") for r in bloco}
+        self.clipes: List[Dict[str, Any]] = []
+        self.contagem: Counter = Counter()
+        self.avisos: List[str] = []
+
+    # ── mídia ────────────────────────────────────────────────────────────────
+    def _asset(self, ref: Optional[str]) -> Optional[ET.Element]:
+        r = self.recursos.get(ref or "")
+        return r if r is not None and r.tag == "asset" else None
+
+    @staticmethod
+    def _caminho(asset: ET.Element) -> str:
+        rep = asset.find("media-rep")
+        return asset.get("src") or (rep.get("src") if rep is not None else "") or ""
+
+    @staticmethod
+    def _mapa_tempo(el: ET.Element) -> Optional[List[Tuple[float, float]]]:
+        pontos = [(_seg(p.get("time")), _seg(p.get("value"))) for p in el.findall("timeMap/timept")]
+        return pontos if len(pontos) >= 2 and pontos[-1][0] > pontos[0][0] else None
+
+    def _emitir(self, el, asset, kind, lane, inicio, dur, conteudo, janela, desligado) -> Optional[dict]:
+        """Grava um trecho, cortado pela janela do clipe que o contém."""
+        velocidade, reverso = 1.0, False
+        base = _seg(asset.get("start"))
+        na_fonte = conteudo - base if conteudo is not None else 0.0
+        mapa = self._mapa_tempo(el)
+        if mapa:
+            (t0, v0), (t1, v1) = mapa[0], mapa[-1]
+            taxa = (v1 - v0) / (t1 - t0)
+            if len(mapa) > 2:
+                self.contagem["velocidade_variavel"] += 1
+            if taxa:
+                velocidade, reverso = min(100.0, max(0.01, abs(taxa))), taxa < 0
+                a = v0 + ((conteudo if conteudo is not None else t0) - t0) * taxa - base
+                na_fonte = a - dur * velocidade if reverso else a
+        ini, fim = max(inicio, janela[0]), min(inicio + dur, janela[1])
+        if fim - ini <= 1e-4:
+            return None
+        corte = (inicio + dur - fim) if reverso else (ini - inicio)
+        entrada = max(0.0, na_fonte + corte * velocidade)
+        caminho = self._caminho(asset)
+        clipe = {
+            "url": caminho, "nome": asset.get("name") or el.get("name") or "",
+            "kind": kind, "lane": lane, "timeline_start": ini, "dur": fim - ini,
+            "in": entrada, "out": entrada + (fim - ini) * velocidade,
+            "speed": velocidade, "reverse": reverso, "disabled": desligado, "effects": [],
+        }
+        self.clipes.append(clipe)
+        return clipe
+
+    # ── estrutura ────────────────────────────────────────────────────────────
+    def andar(self, pai: ET.Element, zero: float, janela, lane: int, *, so=None, desligado=False, nivel=0):
+        """Percorre os filhos de um contêiner em sequência (spine, mc-angle...).
+
+        `zero` é o instante absoluto em que o tempo local do contêiner vale 0.
+        """
+        if nivel > _MAX_NIVEIS:
+            return
+        cursor = 0.0
+        itens: List[Tuple[str, Any, Any]] = []
+        for el in pai:
+            if el.tag == "transition":
+                itens.append(("transicao", el, None))
+                continue
+            if el.tag not in _CLIPES or el.get("lane"):
+                continue
+            offset = _seg(el.get("offset"), cursor)
+            feitos = self.clipe(el, zero + offset, janela, lane, so=so, desligado=desligado, nivel=nivel)
+            itens.append(("clipe", el, feitos))
+            cursor = offset + _seg(el.get("duration"))
+        self._transicoes(itens)
+
+    def _transicoes(self, itens) -> None:
+        from src.export.otio_import import _aplicar_transicao
+
+        def vizinho(i: int, kind: str, ponta: int):
+            if not 0 <= i < len(itens) or itens[i][0] != "clipe":
+                return None
+            do_tipo = [c for c in itens[i][2] if c["kind"] == kind]
+            return do_tipo[ponta] if do_tipo else None
+
+        for i, (tipo, el, _) in enumerate(itens):
+            if tipo != "transicao":
+                continue
+            meia = {"rate": 1000.0, "value": _seg(el.get("duration")) * 500.0}
+            item = {"name": el.get("name") or "", "in_offset": meia, "out_offset": meia}
+            # A mesma transição vale para imagem e som, mas conta uma vez só.
+            so_som: Counter = Counter()
+            for kind, conta in (("video", self.contagem), ("audio", so_som)):
+                _aplicar_transicao(item, vizinho(i - 1, kind, -1), vizinho(i + 1, kind, 0), kind, conta)
+
+    def clipe(self, el, inicio, janela, lane, *, so=None, desligado=False, nivel=0) -> List[dict]:
+        """Emite um clipe e os conectados a ele; devolve só os da própria lane."""
+        if el.tag == "audition":  # só a primeira opção está em uso
+            escolhido = next((f for f in el if f.tag in _CLIPES), None)
+            if escolhido is None:
+                return []
+            return self.clipe(escolhido, inicio, janela, lane, so=so, desligado=desligado, nivel=nivel)
+
+        desligado = desligado or el.get("enabled") == "0"
+        dur = _seg(el.get("duration"))
+        conteudo = _seg(el.get("start")) if el.get("start") else None
+        dentro = (max(janela[0], inicio), min(janela[1], inicio + dur))
+        origem = {"video": "video", "audio": "audio"}.get(el.get("srcEnable") or "")
+        so = so or origem
+        antes = len(self.clipes)
+        asset = self._asset(el.get("ref"))
+        local = conteudo or 0.0
+
+        if el.tag == "gap":
+            pass
+        elif el.tag == "title" or (el.tag == "video" and asset is None):
+            self.contagem["titulos_ignorados"] += 1
+        elif el.tag in ("asset-clip", "video", "audio") and asset is not None:
+            if conteudo is None:
+                local = _seg(asset.get("start"))
+            tem_video = asset.get("hasVideo") == "1" and el.tag != "audio" and so != "audio"
+            tem_audio = asset.get("hasAudio") == "1" and el.tag != "video" and so != "video"
+            for kind, tem in (("video", tem_video), ("audio", tem_audio)):
+                if tem:
+                    self._emitir(el, asset, kind, lane, inicio, dur, conteudo, janela, desligado)
+            self.contagem["efeitos_ignorados"] += len(el.findall("filter-video")) + len(el.findall("filter-audio"))
+        elif el.tag == "clip":
+            for f in el:  # <clip><video ref/><audio ref/></clip>: conteúdo no tempo local do clipe
+                if f.tag in ("video", "audio") and not f.get("lane"):
+                    self.clipe(f, inicio + _seg(f.get("offset")) - local, dentro, lane,
+                               so=so, desligado=desligado, nivel=nivel + 1)
+                    for som in (x for x in f.findall("audio") if not x.get("lane")):  # com lane: _conectados
+                        self.clipe(som, inicio + _seg(f.get("offset")) - local + _seg(som.get("offset")) - _seg(f.get("start")),
+                                   dentro, lane, so=so, desligado=desligado, nivel=nivel + 1)
+        elif el.tag == "sync-clip":
+            interno = el.find("spine")
+            self.andar(interno if interno is not None else el, inicio - local, dentro, lane,
+                       so=so, desligado=desligado, nivel=nivel + 1)
+        elif el.tag == "ref-clip":
+            midia = self.recursos.get(el.get("ref") or "")
+            interna = midia.find("sequence") if midia is not None else None
+            if interna is not None and interna.find("spine") is not None:
+                if conteudo is None:
+                    local = _inicio_da_sequencia(interna)
+                self.andar(interna.find("spine"), inicio - local, dentro, lane, so=so, desligado=desligado, nivel=nivel + 1)
+        elif el.tag == "mc-clip":
+            self._multicam(el, inicio - local, dentro, lane, so, desligado, nivel)
+
+        proprios = self.clipes[antes:]
+        # Sem spine própria, o que está preso ao clipe sincronizado é conteúdo dele: acaba junto
+        conteudo_solto = el.tag == "sync-clip" and el.find("spine") is None
+        self._conectados(el, inicio, local, dentro if conteudo_solto else janela, lane, desligado, nivel)
+        return [c for c in proprios if c["lane"] == lane]
+
+    def _multicam(self, el, zero, dentro, lane, so, desligado, nivel) -> None:
+        midia = self.recursos.get(el.get("ref") or "")
+        angulos = {a.get("angleID"): a for a in midia.iter("mc-angle")} if midia is not None else {}
+        fontes = [(f.get("angleID"), f.get("srcEnable") or "all") for f in el.findall("mc-source")]
+        if not fontes and angulos:
+            fontes = [(next(iter(angulos)), "all")]
+        for angulo, uso in fontes:
+            if angulo not in angulos or uso == "none":
+                continue
+            self.andar(angulos[angulo], zero, dentro, lane,
+                       so=so or (None if uso == "all" else uso), desligado=desligado, nivel=nivel + 1)
+
+    def _conectados(self, el, inicio, local, janela, lane, desligado, nivel) -> None:
+        """Clipes e histórias secundárias presos a este clipe (atributo `lane`)."""
+        for f in el:
+            if not f.get("lane") or nivel > _MAX_NIVEIS:
+                continue
+            try:
+                destino = lane + int(f.get("lane"))
+            except ValueError:
+                continue
+            instante = inicio + _seg(f.get("offset"), local) - local
+            if f.tag == "spine":
+                self.andar(f, instante, janela, destino, desligado=desligado, nivel=nivel + 1)
+            elif f.tag in _CLIPES:
+                self.clipe(f, instante, janela, destino, desligado=desligado, nivel=nivel + 1)
+
+
+def _distribuir_em_pistas(clipes: List[dict]) -> List[Dict[str, Any]]:
+    """Dá uma pista a cada lane; trecho que colidir vai para uma pista extra."""
+    pistas: List[Dict[str, Any]] = []
+    for kind, letra, nome in (("video", "V", "Vídeo"), ("audio", "A", "Áudio")):
+        lanes = sorted({c["lane"] for c in clipes if c["kind"] == kind},
+                       key=(lambda n: n) if kind == "video" else (lambda n: (n != 0, abs(n), n)))
+        numero = 0
+        for lane in lanes:
+            ocupadas: List[Tuple[str, float]] = []
+            for c in sorted((c for c in clipes if c["kind"] == kind and c["lane"] == lane), key=lambda c: c["timeline_start"]):
+                vaga = next((i for i, (_, fim) in enumerate(ocupadas) if c["timeline_start"] >= fim - 1e-3), None)
+                if vaga is None:
+                    numero += 1
+                    ocupadas.append((f"{letra}{numero}", 0.0))
+                    pistas.append({"id": f"{letra}{numero}", "name": f"{nome} {numero}", "kind": kind})
+                    vaga = len(ocupadas) - 1
+                c["track"] = ocupadas[vaga][0]
+                ocupadas[vaga] = (c["track"], c["timeline_start"] + c["dur"])
+    return pistas
+
+
+def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
+    """Converte o texto de um .fcpxml na IR do importador (mesma forma do OTIO)."""
+    from src.export.otio_import import _target_url_to_path
+
+    if "<!ENTITY" in texto.upper():
+        raise ValueError("Este .fcpxml declara entidades externas e não será lido.")
+    try:
+        raiz = ET.fromstring(texto)
+    except ET.ParseError as e:
+        raise ValueError(f"O .fcpxml está incompleto ou corrompido ({e}).")
+    if raiz.tag != "fcpxml":
+        raise ValueError("Este arquivo não é um .fcpxml do Final Cut Pro.")
+
+    projetos = [p for p in raiz.iter("project") if p.find("sequence") is not None]
+    leitor = _Leitor(raiz)
+    if not projetos:
+        raise ValueError("O .fcpxml não tem nenhum projeto. No Final Cut, selecione o projeto (não o evento) e exporte de novo.")
+    if len(projetos) > 1:
+        leitor.avisos.append(f"O arquivo tem {len(projetos)} projetos; só o primeiro entrou.")
+    sequencia = projetos[0].find("sequence")
+    formato = leitor.recursos.get(sequencia.get("format") or "")
+    atributos = formato.attrib if formato is not None else {}
+    quadro = _seg(atributos.get("frameDuration"))
+    espinha = sequencia.find("spine")
+    if espinha is not None:
+        leitor.andar(espinha, -_inicio_da_sequencia(sequencia), (0.0, float("inf")), 0)
+    if leitor.contagem.pop("velocidade_variavel", 0):
+        leitor.avisos.append("Velocidade variável virou velocidade constante (a média do clipe).")
+
+    pistas = _distribuir_em_pistas(leitor.clipes)
+    videos = [p for p in pistas if p["kind"] == "video"]
+    for ordem, pista in enumerate([*reversed(videos), *(p for p in pistas if p["kind"] == "audio")], start=1):
+        pista["order"] = ordem
+
+    clipes = []
+    for c in leitor.clipes:
+        caminho = _target_url_to_path(c["url"])
+        clipe = {
+            "media_path": caminho, "media_name": (Path(caminho).name if caminho else c["nome"]) or "Clipe sem nome",
+            "in": round(c["in"], 6), "out": round(c["out"], 6), "track": c["track"],
+            "timeline_start": round(c["timeline_start"], 6), "still": False,
+            "effects": c["effects"], "source_name": c["nome"],
+        }
+        if abs(c["speed"] - 1.0) > 1e-6:
+            clipe["speed"] = c["speed"]
+        for chave in ("reverse", "disabled"):
+            if c[chave]:
+                clipe[chave] = True
+        clipes.append(clipe)
+
+    def _lado(chave: str, padrao: int) -> int:
+        try:
+            return int(atributos.get(chave) or 0) or padrao
+        except ValueError:
+            return padrao
+
+    return {
+        "name": projetos[0].get("name") or "Timeline Importada",
+        "fps": round(1.0 / quadro, 3) if quadro > 0 else 24.0,
+        "width": _lado("width", 1920), "height": _lado("height", 1080),
+        "tracks": pistas and sorted(pistas, key=lambda p: p["order"]), "clips": clipes,
+        "warnings": leitor.avisos, "contagem": {k: v for k, v in leitor.contagem.items() if v},
+    }
