@@ -13,6 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.export.ir_timeline import efeito_de_volume
+
 _CLIPES = {"asset-clip", "clip", "video", "audio", "ref-clip", "sync-clip", "mc-clip", "title", "gap", "audition"}
 _MAX_NIVEIS = 12
 
@@ -74,12 +76,13 @@ class _Leitor:
             db = 0.0
         if ajuste is not None and ajuste.find(".//keyframe") is not None:
             self.contagem["efeitos_ignorados"] += 1
-        elif db > 0:
-            self.contagem["volume_limitado"] += 1  # reforço acima de 0 dB: o editor não tem
         elif db:
-            from src.export.otio_import import efeito_de_volume
-            self.contagem["efeitos_convertidos"] += 1
-            return [efeito_de_volume(db)]
+            efeito, limitado = efeito_de_volume(db)
+            if limitado:
+                self.contagem["volume_limitado"] += 1
+            if efeito:
+                self.contagem["efeitos_convertidos"] += 1
+                return [efeito]
         return []
 
     def _emitir(self, el, asset, kind, lane, inicio, dur, conteudo, janela, desligado) -> Optional[dict]:

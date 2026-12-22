@@ -32,6 +32,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.export.ir_timeline import efeito_de_volume
+
 # Import opcional — mesma estratégia do export: sem o pacote, .otio continua
 # funcionando (parse nativo) e xml/edl passam a usar o worker do venv 3.12.
 try:
@@ -445,13 +447,8 @@ def _aplicar_transicao(
     contagem["transicoes"] += 1
 
 
-def efeito_de_volume(db: float) -> Dict[str, Any]:
-    """Ganho em dB no efeito `volume` do editor (nível linear; o editor não passa de 0 dB)."""
-    return {"type": "volume", "level": round(min(1.0, 10 ** (db / 20.0)), 4), "disabled": False}
-
-
-def _efeito_do_editor(efeito: Dict[str, Any], kind: str) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """(efeito equivalente no Talho ou None, se conta como perda).
+def _efeito_do_editor(efeito: Dict[str, Any], kind: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """(efeito equivalente no Talho ou None, chave da `contagem` com a perda ou "").
 
     Kdenlive: fades com duração. Resolve: volume. O Resolve grava todos os efeitos de
     fábrica em cada clipe; só conta como perda o que está ligado e foi alterado.
@@ -463,20 +460,21 @@ def _efeito_do_editor(efeito: Dict[str, Any], kind: str) -> Tuple[Optional[Dict[
     if lado and duracao and duracao > 0:
         # fadein/fadeout são do som; no Kdenlive a imagem usa fade_from/to_black
         if (kind == "audio") != (nome in ("fadein", "fadeout")):
-            return None, False
+            return None, ""
         tipo = {"transitionType": "audio_crossfade", "curve": "equal_power", "tension": 0} if kind == "audio" \
             else {"transitionType": "video_dip_black"}
-        return {"type": "crossfade", "side": lado, "duration_s": round(duracao, 6), "disabled": False, **tipo}, False
+        return {"type": "crossfade", "side": lado, "duration_s": round(duracao, 6), "disabled": False, **tipo}, ""
     resolve = meta.get("Resolve_OTIO")
     if isinstance(resolve, dict):
         mexidos = [p for p in resolve.get("Parameters") or [] if isinstance(p, dict)
                    and (p.get("Key Frames") or p.get("Parameter Value") != p.get("Default Parameter Value"))]
         if not mexidos or resolve.get("Enabled") is False:
-            return None, False
+            return None, ""
         volume = next((p for p in mexidos if p.get("Parameter ID") == "volume"), None)
         if volume and len(mexidos) == 1 and not volume.get("Key Frames") and isinstance(volume.get("Parameter Value"), (int, float)):
-            return efeito_de_volume(volume["Parameter Value"]), False
-    return None, True
+            equivalente, limitado = efeito_de_volume(volume["Parameter Value"])
+            return equivalente, "volume_limitado" if limitado else ""
+    return None, "efeitos_ignorados"
 
 
 def _velocidade(clip: Dict[str, Any], contagem: Counter, kind: str = "video",
@@ -490,13 +488,11 @@ def _velocidade(clip: Dict[str, Any], contagem: Counter, kind: str = "video",
             velocidade, reverso = min(100.0, max(0.01, abs(float(escala)))), escala < 0
             continue
         equivalente, perdido = _efeito_do_editor(efeito or {}, kind)
-        if equivalente and equivalente["type"] == "volume" and equivalente["level"] >= 1.0:
-            contagem["volume_limitado"] += 1  # reforço acima de 0 dB: o editor não tem
-        elif equivalente is not None and convertidos is not None:
+        if equivalente is not None and convertidos is not None:
             convertidos.append(equivalente)
             contagem["efeitos_convertidos"] += 1
-        elif perdido:
-            contagem["efeitos_ignorados"] += 1
+        if perdido:
+            contagem[perdido] += 1
     return velocidade, reverso
 
 
