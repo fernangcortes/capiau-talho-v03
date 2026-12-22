@@ -48,11 +48,18 @@ function highlightTerms(text, query) {
     return highlightedText;
 }
 
-function highlightAndScrollToDialogue(startTime) {
+/** Abre a transcrição do vídeo ativo na fala daquele tempo, esperando ela carregar. */
+function highlightAndScrollToDialogue(startTime, prazo = Date.now() + 10000) {
     const btnTabTranscript = document.getElementById("btn-tab-transcript");
     if (btnTabTranscript) btnTabTranscript.click();
-    
-    setTimeout(() => {
+
+    const videoId = STATE.activeVideo?.id;
+    const quandoCarregar = () => {
+        if (STATE.activeVideo?.id !== videoId || Date.now() > prazo) return; // trocou de vídeo ou não há fala
+        if (STATE.activeTranscriptVideoId !== videoId) {
+            setTimeout(quandoCarregar, 100);
+            return;
+        }
         const blocks = document.querySelectorAll(".transcript-bubble");
         let targetBlock = null;
         let minDiff = Infinity;
@@ -62,7 +69,8 @@ function highlightAndScrollToDialogue(startTime) {
             if (idx !== null) {
                 const d = STATE.activeTranscript[idx];
                 if (d) {
-                    const diff = Math.abs(d.start_time - startTime);
+                    // Dentro da fala vale 0: num bloco longo, o começo pode estar bem antes
+                    const diff = Math.max(d.start_time - startTime, startTime - d.end_time, 0);
                     if (diff < minDiff) {
                         minDiff = diff;
                         targetBlock = b;
@@ -78,7 +86,8 @@ function highlightAndScrollToDialogue(startTime) {
                 targetBlock.classList.remove("highlight-glow");
             }, 3000);
         }
-    }, 500);
+    };
+    setTimeout(quandoCarregar, 100);
 }
 
 const SEARCH_STATE = {
@@ -537,6 +546,11 @@ function destacarResultado(item) {
         : highlightTerms(item.text || "", SEARCH_STATE.query);
 }
 
+/** Instante da fala no resultado: a busca exata começa o trecho um pouco antes das palavras. */
+function tempoDaFala(item) {
+    return item.fala_em ?? item.start_time;
+}
+
 /** Primeira página da consulta atual, no modo em que ela está (semântico ou exato). */
 async function fetchSearchFirstPage() {
     const { query, activeMediaFilter, limit } = SEARCH_STATE;
@@ -816,7 +830,7 @@ function applyFiltersAndRenderCards() {
                     const targetVid = STATE.allVideos.find(v => v.id === vidId);
                     if (targetVid) {
                         STATE.activeVideo = targetVid;
-                        highlightAndScrollToDialogue(r.payload.start_time);
+                        highlightAndScrollToDialogue(tempoDaFala(r.payload));
                     }
                 });
             }
@@ -939,7 +953,7 @@ function applyFiltersAndRenderCards() {
                             const targetVid = STATE.allVideos.find(v => v.id === vidId);
                             if (targetVid) {
                                 STATE.activeVideo = targetVid;
-                                highlightAndScrollToDialogue(occ.start_time);
+                                highlightAndScrollToDialogue(tempoDaFala(occ));
                             }
                         });
                     }

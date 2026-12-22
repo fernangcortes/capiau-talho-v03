@@ -822,18 +822,20 @@ export class PanelsManager {
         // Reseta scissors mode
         STATE.activeScissorsMode = false;
 
-        // Se for depoimento, carrega transcrição
-        if (video.video_type === "interview" || video.status === "transcribed") {
-            scrollFeed.innerHTML = `<div class="loading-state-text">Carregando transcrição...</div>`;
-            try {
-                const data = await CapIAuAPI.fetchTranscript(video.id);
-                STATE.activeTranscript = data.dialogues || [];
-                STATE.activeTranscriptWords = data.words || [];
-            } catch (e) {
-                scrollFeed.innerHTML = `<div class="empty-state-text">Erro ao obter transcrição. Certifique-se de iniciar o ASR.</div>`;
+        // Carrega a transcrição; B-roll também pode ter fala (conversa de set)
+        const depoimento = video.video_type === "interview" || video.status === "transcribed";
+        scrollFeed.innerHTML = `<div class="loading-state-text">Carregando transcrição...</div>`;
+        try {
+            const data = await CapIAuAPI.fetchTranscript(video.id);
+            if (STATE.activeVideo?.id !== video.id) return; // já abriram outro vídeo
+            STATE.activeTranscriptWords = data.words || [];
+            STATE.activeTranscript = data.dialogues || [];
+            STATE.activeTranscriptVideoId = video.id;
+            if (!depoimento && !STATE.activeTranscript.length) {
+                scrollFeed.innerHTML = `<div class="empty-state-text">B-roll sem fala transcrita. Use a aba "Visão IA" ao lado.</div>`;
             }
-        } else {
-            scrollFeed.innerHTML = `<div class="empty-state-text">Mídia classificada como B-Roll. Use a aba "Visão IA" ao lado.</div>`;
+        } catch (e) {
+            scrollFeed.innerHTML = `<div class="empty-state-text">Erro ao obter transcrição. Certifique-se de iniciar o ASR.</div>`;
         }
 
         // Se for B-roll, carrega frames

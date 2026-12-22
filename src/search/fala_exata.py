@@ -86,6 +86,7 @@ def _montar_trecho(palavras: Sequence[Tuple], achados: Sequence[Tuple[int, int]]
     return {
         "start_time": round(max(0.0, palavras[primeira][2] - FOLGA_ANTES_S), 3),
         "end_time": round(palavras[ultima][3] + FOLGA_DEPOIS_S, 3),
+        "fala_em": palavras[primeira][2],
         "speaker_id": palavras[primeira][4],
         "text": texto + (" …" if fim < len(palavras) else ""),
         "destaques": destaques,
