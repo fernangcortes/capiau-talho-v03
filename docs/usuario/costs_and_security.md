@@ -38,7 +38,7 @@ O CapIAu-Talho foi desenhado para processar 20 horas de vídeo por **menos de R$
 
 ### 👁️ Análise Visual Econômica (Gemini via OpenRouter)
 - **Segmentação Real em vez de Relógio Fixo:** O CapIAu-Talho não extrai mais 1 frame a cada 10s de forma cega. O vídeo é primeiro segmentado localmente (PySceneDetect + deriva de conteúdo, sem custo de API) em shots e beats, e apenas **1 keyframe representativo por segmento** é enviado para o modelo de visão — respeitando um teto de `vision.frame_interval` (default 10s) apenas como limite máximo de cobertura.
-- **Modelo Multimodal Correto:** O `.env` suporta o modelo `google/gemini-2.5-flash` ou `google/gemini-3.1-flash-lite` que oferecem um custo-benefício insuperável para análise e tags de imagens. Evite usar modelos caros como o GPT-4o ou Claude 3.5 Sonnet para análises em massa de milhares de frames, reservando-os apenas para prompts pontuais de refino editorial no Chat.
+- **Modelo Multimodal Correto:** O `.env` suporta o modelo `google/gemini-3.1-flash-lite` ou `google/gemini-3.5-flash-lite` que oferecem um custo-benefício insuperável para análise e tags de imagens. Evite usar modelos caros como o GPT-4o ou Claude 3.5 Sonnet para análises em massa de milhares de frames, reservando-os apenas para prompts pontuais de refino editorial no Chat.
 
 ### ✍️ Processamento de Texto Ultravantajoso (DeepSeek via OpenRouter)
 - **Modelo para Textos e RAG:** O CapIAu-Talho vem pré-configurado com o modelo `deepseek/deepseek-v4.1-flash` (DeepSeek V4.1 Flash, padrão em `src/config.py`) para tarefas de chat e agrupamento de temas. Pelo preço atual do OpenRouter, é um dos modelos de texto mais baratos disponíveis (estimativa do autor).

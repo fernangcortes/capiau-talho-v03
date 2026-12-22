@@ -189,7 +189,7 @@ sobre o `.env`**.
 | `DEEPGRAM_API_KEY` | Transcrição alternativa Nova-3 (opcional) |
 | `AUPHONIC_API_KEY` | Tratamento de áudio avançado; aceita o `.env` **ou** o painel (opcional) |
 | `HF_TOKEN` | Para baixar modelos locais restritos do Hugging Face, como a diarização pyannote (opcional) |
-| `TEXT_MODEL`, `VISION_MODEL`, `AGENT_MODEL` | Modelos de texto, visão e agente (padrões: `deepseek/deepseek-v4.1-flash`, `google/gemini-2.5-flash`, `deepseek/deepseek-v4.1-flash`) |
+| `TEXT_MODEL`, `VISION_MODEL`, `AGENT_MODEL` | Modelos de texto, visão e agente (padrões: `deepseek/deepseek-v4.1-flash`, `google/gemini-3.1-flash-lite`, `deepseek/deepseek-v4.1-flash`) |
 | `CAPIAU_DB_PATH`, `CAPIAU_WATCH`, `CAPIAU_PROXIES`, `CAPIAU_CACHE`, `CAPIAU_EXPORTS_DIR`, `CAPIAU_QDRANT_DB` | Caminhos de banco, pasta observada, proxies, cache, exportações e índice vetorial |
 
 A lista completa (modelos reserva, desempenho, limites de upload, S3, Azure Face) está no
