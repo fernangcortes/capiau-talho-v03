@@ -47,6 +47,7 @@ class SemanticSearch:
         self.collection_name = "capiau_making_of"
         self.client = None
         self.encoder = None
+        self._tokenizer_contagem = None
         self.is_available = False
         self.error_message = None
         # Enquanto True, o servidor NAO tenta reabrir o Qdrant: a trava esta
@@ -183,8 +184,11 @@ class SemanticSearch:
     def _fatiar_falas(self, falas: list) -> list:
         """Corta as falas em pedaços que cabem no limite de tokens do modelo carregado."""
         # Cópia: contar sem truncar no tokenizer do encoder mudaria o estado que
-        # outra thread (uma busca) pode estar usando no mesmo instante.
-        tokenizer = copy.deepcopy(self.encoder.tokenizer)
+        # outra thread (uma busca) pode estar usando no mesmo instante. Fica guardada
+        # porque copiar custa mais de 1 s, e o encoder só é carregado uma vez.
+        if self._tokenizer_contagem is None:
+            self._tokenizer_contagem = copy.deepcopy(self.encoder.tokenizer)
+        tokenizer = self._tokenizer_contagem
         return fatiar_falas(
             falas,
             contar_tokens=lambda texto: len(tokenizer(texto, truncation=False)["input_ids"]),

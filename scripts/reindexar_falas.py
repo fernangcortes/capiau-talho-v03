@@ -85,4 +85,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    codigo = main()
+    # Fecha o Qdrant aqui: deixado para a saída do Python, ele imprime um erro inofensivo.
+    semantic = sys.modules.get("src.search.semantic")
+    if semantic and semantic.SemanticSearch._instance and semantic.SemanticSearch._instance.client:
+        semantic.SemanticSearch._instance.client.close()
+    sys.exit(codigo)
