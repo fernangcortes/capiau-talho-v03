@@ -4,7 +4,7 @@
    - Seletor de lente global (Completa · Montador · Programador)
    - Mapa interativo de dependências em 4 pistas estilo timeline NLE
    - Diário de obra (Planejado × Realizado × Mudanças pelo caminho em 0A–2A e 3A)
-   - Raio-X completo das 38 frentes (0A–7D) com esquemas SVG e código com tooltips
+   - Raio-X completo das 40 frentes (0A–7D) com esquemas SVG e código com tooltips
    - Tradutor de tecniquês filtrável
    ========================================================================== */
 (() => {
@@ -717,7 +717,7 @@
             meta: "Commits 470bc9e · merge ea752a2 · docs d178af0 · rev. T4 8f76089 · M5/M9 6df44f0",
             origin: "E_parakeet.md · MEDICAO_PARAKEET.md · NOVOS_PLANOS_IAS_2026-11.md (§10)",
             title: "Parakeet Local + Alinhamento Forçado PT-BR",
-            deps: ["2B", "4B"], unlocks: ["4F", "5A", "5C"],
+            deps: ["2B", "4B"], unlocks: ["4F", "4H", "5A", "5C"],
             whyOrder: "Precisa das regras de legenda (4B) e alimenta o auto-ducking fino (2B) além de preparar texto confiável para busca e capítulos (5A/5C).",
             whatBreaks: "Sem o gate PT-BR M1..M14, modelos novos podiam entrar piorando o português falado; e as tabelas dialogue_utterance/dialogue_word hoje são fantasmas.",
             metaphor: "Um estenógrafo ultrarrápido rodando na sua máquina que marca o milissegundo exato de cada sílaba.",
@@ -847,6 +847,59 @@
             },
             files: ["src/nlp/name_fixer.py", "src/transcription/motores.py", "src/db/schema.py", "src/ui/js/legendasUI.js"],
             journey: "Fase 0 concluída em 21/12/2026 com teste de vocabulário na AssemblyAI (5f6e43d). Com o merge do 4B (9785ae5), a camada 4G.3 está destravada para o Trem 3; a gravação de transcript_correcao passa pelo Gate H3.",
+        },
+        {
+            id: "4H", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Decisões UX ✅ · bancada 4H.0",
+            meta: "CPU-first (4H.1–4H.3) + Estação GPU/Foley (4H.4–4H.5)",
+            origin: "PLANO_4H_CIRURGIA_DIALOGO_ROOM_TONE.md · PLANO_SERIE_VIDEOS_AUDIO_TALHO.md",
+            title: "Cirurgia de Diálogo, Room Tone & Micro-Edição de Fala",
+            deps: ["2B", "4C"], unlocks: ["4I"],
+            whyOrder: "Usa o alinhamento forçado CTC PT-BR do 4C e a cadeia não-destrutiva audio_render/DPDFNet do 2B para preencher lacunas e remendar falas sem quebrar a paridade Player × Export.",
+            whatBreaks: "Sem Production Fill (gaps), cortes em cenas ruidosas caem para silêncio digital ou somam +3 dB (double noise floor); e TTS isolado falha em rabichos < 300 ms por falta de coarticulação e descasamento de sala.",
+            metaphor: "Um cirurgião de som: colhe o silêncio real da própria sala, conserta o ponto final e rouba um '-s' verdadeiro da entrevista — deixando a IA pesada só para quando o take realmente não tem salvação.",
+            practical: "Trilha CPU-first (ordem 4H.1 → 4H.2 → 4H.3): Auto Room Tone (Static PSD+SCM e Complex Markov+WSOLA) em modo Preencher Gaps, snap fonético 1–3 ms, botão Fechar Frase (H+L* L%), Phoneme Harvester sob demanda (clipe, IN–OUT ou timeline inteira) com botão direito forte, Acoustic Matching CPU e QA ONNX. Trilha Estação GPU (4H.4–4H.5): STS (ChatterboxVC/Seed-VC), Inpainting PT-BR (VoiceCraft-X/F5-TTS) em duas vias sem proibir uso GPL/NC onde permitido nem bloquear o editor, e futuro Modo Foley.",
+            importance: "Resolve cortes secos, rabichos perdidos e Frankenbites dentro do próprio Talho com transparência total ligada ao relatório 4I — e gera uma série didática de 11 episódios na estética do app.",
+            diagram: [
+                { t: "4H.1 Auto Room Tone", s: "CPU · Static/Complex · Gaps", c: "cyan" },
+                { t: "4H.2–4H.3 Cirurgia & QA", s: "TD-PSOLA · Harvester · ONNX", c: "emerald" },
+                { t: "4H.4–4H.5 GPU & Foley", s: "STS/Inpainting · 2 vias · 4I", c: "violet" },
+            ],
+            code: {
+                lang: "Python", label: "Contratos não-destrutivos sobre audio_render (4H.1–4H.4)",
+                lines: [
+                    "wav = {{gerar_room_tone(clipe, modo='auto', alvo='gaps')::Colhe ilhas limpas (Silero VAD + guard bands) ou residual do DPDFNet; evita double noise floor (+3 dB).}}",
+                    "cands = {{harvester.buscar(escopo='in_out', speaker_id=sid, fone='s')::Busca sob demanda por clipe, IN–OUT ou timeline inteira no mesmo falante (zero alucinação).}}",
+                    "audio_render.proveniencia = 'real_harvest'  # ou 'dsp_prosodia' | 'ia_sts' | 'ia_inpainting' | 'ia_foley' → alimenta o 4I",
+                ],
+            },
+            files: ["src/audio/room_tone.py", "src/audio/snap_fonetico.py", "src/audio/cadencia.py", "src/audio/phoneme_harvester.py", "src/audio/acoustic_match.py", "src/audio/qa_emenda.py"],
+            journey: "Pesquisa técnica e 7 decisões de UX fechadas em 22/12/2026 (PLANO_4H_CIRURGIA_DIALOGO_ROOM_TONE.md §5). Pendente bancada auditiva 4H.0 no Making of Monstro antes de abrir a worktree de código. Acompanhada pela série didática 'Cirurgia do Som' (PLANO_SERIE_VIDEOS_AUDIO_TALHO.md).",
+        },
+        {
+            id: "4I", stage: 4, track: "a1", status: "plan", statusLabel: "⏳ Fase 0: pesquisa + perguntas",
+            meta: "Novo em 22/12/2026 · Exportável na Central 4E",
+            origin: "Decisão do usuário no 4H (22/12/2026) · GRANDE_PLANO_UNIFICADO_2026-11.md",
+            title: "Relatório de Proveniência, Uso de IA & Memória de Trabalho",
+            deps: ["4D", "4E", "4H"], unlocks: [],
+            whyOrder: "Em vez de bloquear o editor/diretor/produtor sobre usar ou não IA, agrega automaticamente os registros de proveniência (4H, 4G, 3B, 4D, 5F, 7C) e sai como formato dentro da Central de Exportação (4E).",
+            whatBreaks: "Sem um relatório único consolidado, na hora de entregar a festivais, emissoras ou jurídico, ninguém lembra qual modelo/licença (permissiva × GPL × CC-BY-NC) foi aplicado em cada corte.",
+            metaphor: "O livro de bordo e certidão do filme: você decide livremente cada recurso na ilha, e no fim sai um relatório pronto pro jurídico e pra memória técnica do trabalho.",
+            practical: "Gera dossiê exportável (PDF, Markdown, JSON, CSV) listando cada intervenção de IA/DSP, áudios/vídeos afetados, revisões humanas, Video Receipts e licenças dos modelos usados — com zero bloqueio criativo.",
+            importance: "Garante segurança jurídica/clearance em entregas comerciais e transparência total em documentários sem engessar quem monta.",
+            diagram: [
+                { t: "Fontes do Projeto", s: "4H · 4G · 3B · 4D · 5F · 7C", c: "cyan" },
+                { t: "Agregador 4I", s: "proveniência + licenças", c: "amber" },
+                { t: "Central 4E", s: "PDF · MD · JSON · CSV", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Agregação de proveniência e licenças (esboço Fase 0)",
+                lines: [
+                    "dossie = {{compilar_relatorio_proveniencia(project_id, timeline_id)::Lê audio_render (4H), transcript_correcao (4G), receipts (4D), campos de direitos (5F) e jobs GPU (7C).}}",
+                    "# Sem bloqueio ao editor: só registra e destaca modelos GPL / CC-BY-NC para o jurídico e memória de trabalho",
+                ],
+            },
+            files: ["src/export/"],
+            journey: "Criado em 22/12/2026 a partir da decisão #5 do 4H: o Talho não bloqueia o uso de IA; registra tudo para o jurídico e para o relatório final de trabalho. Fase 0 obrigatória antes de codar.",
         },
         {
             id: "5A", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
@@ -1238,7 +1291,7 @@
             whyOrder: "Usa a nuvem R2 (7A) e o recorte GOP exato para processar trechos pesados em GPU alugada sem subir o filme inteiro.",
             whatBreaks: "Misturar modelos de licença comercial restritiva (NC) no mesmo catálogo que modelos livres geraria risco jurídico para produtoras.",
             metaphor: "Mandar só 4 segundos exatos do filme para uma placa de vídeo gigante na nuvem limpar e devolver com selo ético.",
-            practical: "Probe de 10 MB + microbenchmark 8–16 frames para estimar custo antes de rodar; container BYOK (RunPod/Modal/Vast) ou cluster UEG; catálogo em duas vias (Permissivo vs NC isolado); Blender MCP e trava ética Archival Producers Alliance.",
+            practical: "Probe de 10 MB + microbenchmark 8–16 frames para estimar custo antes de rodar; container BYOK (RunPod/Modal/Vast) ou cluster UEG; catálogo em duas vias (Permissivo vs NC isolado, sem proibir o uso onde permitido); Blender MCP; e abrigo da Trilha B de áudio (4H.4 reparo vocal neural e 4H.5 futuro Modo Foley), tudo registrado no relatório 4I sem bloquear o editor.",
             importance: "Traz restauração/geração pesada com transparência total de custo, integridade SHA-256 e ética documental.",
             diagram: [
                 { t: "Recorte GOP + SHA-256", s: "probe 10MB + 8-16 frames", c: "cyan" },
@@ -1253,7 +1306,7 @@
                 ],
             },
             files: ["src/cloud/hybrid_render.py", "src/cloud/blender_bridge.py"],
-            journey: "Catálogo obrigatório em duas vias (permissiva vs NC isolada com aviso) + trava ética Archival Producers Alliance.",
+            journey: "Catálogo em duas vias (permissiva vs NC isolada com aviso — isolar não impede usar onde permitido) + proveniência exportável no Relatório 4I; abriga também 4H.4 (STS/inpainting/RIR) e 4H.5 (futuro Modo Foley).",
         },
         {
             id: "7D", stage: 7, track: "a1", status: "plan", statusLabel: "⏳ Sob demanda",
@@ -1303,6 +1356,8 @@
         { term: "Worktrees Simultâneas & Hotspots (H1–H6)", aka: "Execução paralela · Trens 1 a 6 · status_worktrees.py", def: "Permite tocar até 4–5 frentes do plano ao mesmo tempo em pastas isoladas do Git. O script status_worktrees.py vigia os 6 arquivos-gargalo (como player.js e schema.py) para dois agentes nunca colidirem na mesma peça." },
         { term: "WebMCP (navigator.modelContext)", aka: "Sub-bloco 3A-web · Chrome Dev", def: "Ponte leve dentro da própria aba do navegador: enxerga agulha, VU meter, seleção e ImageBitmaps em VRAM sem gastar tokens lendo HTML/DOM, deixando a cena pronta na tela para conferência." },
         { term: "Vitrine de Render & Relatório Conciso (2A-evid)", aka: "Concluído (bc834ec) · Fast-track pré-commit · 0 tokens de DOM", def: "Entregue em 19_vitrine_ampla_integrada.json e scripts/gerar_evidencia_entrega.py: roda um teste integrado combinando a ferramenta nova com as que já existem e entrega link do vídeo .mp4 + prints PNG + waveform/LUFS + métricas sob medida." },
+        { term: "Room Tone / Production Fill & Phoneme Harvester (4H)", aka: "Estágio 4H · CPU-first + Estação GPU/Foley", def: "Production Fill colhe o silêncio real das pausas da própria cena (sem o 'efeito helicóptero' de loops curtos e sem somar +3 dB sobre a fala). Phoneme Harvester busca rabichos reais ('-s', '-r', '-t') do mesmo falante sob demanda (clipe, IN–OUT ou timeline inteira) — zero alucinação." },
+        { term: "Relatório de Proveniência e Uso de IA (4I)", aka: "Estágio 4I · Jurídico + Memória de Trabalho", def: "Sem bloquear o editor/diretor/produtor sobre usar IA, o Talho registra cada intervenção (áudio 4H, nomes 4G, cortes 3B, GPU 7C e licenças dos modelos) e exporta um dossiê completo em PDF/MD/JSON/CSV pela Central de Exportação (4E)." },
     ];
 
     /* ── Helpers ──────────────────────────────────────────────────────────── */

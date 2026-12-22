@@ -68,6 +68,8 @@ Todo gráfico, cartela, comparação A/B e animação em **HyperFrames** espelha
 
 ### 2.5 Gramática da Transição "O Talho" (Visual + Sonora)
 
+> **Laboratório interativo (ajuste ao vivo + WebAudio):** [`explicativos/serie-audio-talho-estetica.html`](./explicativos/serie-audio-talho-estetica.html) — permite riscar qualquer ângulo na tela 16:9, comparar os 5 sons em WebAudio e decidir os elementos visuais da abertura **Híbrida C+A** antes de montar o projeto no HyperFrames.
+
 Inspirada diretamente no nome **CapIAu-Talho**: o golpe rápido de um facão de roceiro cortando a tela — **mas apenas o corte** (minimalismo geométrico chapado; zero clipart de facão, faíscas, brilho anime ou 3D).
 
 #### Mecânica Visual (HyperFrames)
@@ -111,6 +113,7 @@ Inspirada diretamente no nome **CapIAu-Talho**: o golpe rápido de um facão de 
 ### Fichas de Episódio (Gancho, Blocos, Visuais & Cortes Verticais)
 
 #### Ep. 01 — *Por que seu corte de fala soa falso? A física escondida nos 30 milissegundos de uma emenda*
+- **Storyline escolhida (22/12/2026):** **Híbrida C+A** — abertura **"A Sala Cega"** (teste cego no escuro só com áudio *A × B* antes de revelar a onda) → **Talho Horizontal** → miolo **"O Microscópio do Corte"** (mergulho de `1 s` → `33 ms` → `1 ms`).
 - **Gancho (0–15 s):** tocar a mesma frase cortada duas vezes — uma soa "cortada com machado", a outra invisível; revelar que a diferença inteira mora em **menos de 1 frame de vídeo (`33 ms`)**.
 - **Blocos:** (1) Por que a grade do vídeo (24/30 fps) é grosseira demais para o ouvido; (2) Os 4 vilões da emenda (buraco de *room tone*, coarticulação quebrada, entonação suspensa, salto de sala); (3) Apresentação da **Escada de 4 Níveis** e da série que só acaba com tudo rodando no CapIAu-Talho.
 - **Visuais obrigatórios:** `talho-microscope` dando zoom de `1 s` → `33 ms` → `2 ms`; `talho-ab-audio` com o corte real.
@@ -191,6 +194,7 @@ Inspirada diretamente no nome **CapIAu-Talho**: o golpe rápido de um facão de 
 
 ## 5. Checklist Imediato para Disparar o Episódio 1 Agora
 
+- [ ] Ajustar visual/som da transição **"O Talho"** e os elementos da abertura Híbrida C+A no laboratório [`explicativos/serie-audio-talho-estetica.html`](./explicativos/serie-audio-talho-estetica.html) e colar o resumo exportado para gerar o `SPEC.md` + protótipo HyperFrames (`45 s`).
 - [ ] Separar **3 exemplos reais de áudio** (ou gravar 1 teste dedicado): (1) corte seco com salto de fundo; (2) palavra com rabicho cortado; (3) frase com entonação suspensa.
 - [ ] Definir o formato de apresentação (só locução em off + animações/capturas estilo *video essay* técnico **ou** apresentador em câmera + quadros HyperFrames).
 - [ ] Criar o projeto base HyperFrames `talho-video-kit` com as fontes de `src/ui/fonts/`, os tokens de `src/ui/theme.css` e os **6 componentes** da §2.4 (incluindo **`talho-cut`** com 3 variações sonoras secas).
