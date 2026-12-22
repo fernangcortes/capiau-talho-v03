@@ -584,6 +584,20 @@ class SemanticSearch:
             print(f"[QDRANT] Erro ao recuperar pontos do vídeo {video_id}: {e}")
             return []
 
+    def quadros_dos_videos(self, project_id: int, video_ids) -> list:
+        """Quadros descritos de vários vídeos numa leitura só (no índice local, cada leitura varre tudo)."""
+        if not video_ids or not self.client:
+            return []
+        try:
+            filtro = Filter(must=[FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+                                  FieldCondition(key="media_type", match=MatchValue(value="broll")),
+                                  FieldCondition(key="video_id", match=MatchAny(any=list(video_ids)))])
+            pontos = self.client.scroll(collection_name=self.collection_name, scroll_filter=filtro, limit=100000, with_payload=True)[0]
+            return [p for p in pontos if not p.payload.get("speaker_id")]  # a fala de B-roll também é "broll"
+        except Exception as e:
+            print(f"[QDRANT] Erro ao ler os quadros de {len(video_ids)} vídeos: {e}")
+            return []
+
     def _build_embed_text(self, payload: dict) -> str:
         """Reconstrói o texto de embedding canônico de um ponto a partir do payload.
 

@@ -106,7 +106,7 @@ def test_sync_cobre_todas_tabelas_do_schema(isolated_env):
         ).lastrowid
         conn.commit()
 
-    assert len(SyncService.PROJECT_TABLES) == 29
+    assert len(SyncService.PROJECT_TABLES) == 30
     assert set(SyncService.PROJECT_TABLES).isdisjoint(SyncService.GLOBAL_EXCLUDED_TABLES)
     assert "app_setting" in SyncService.GLOBAL_EXCLUDED_TABLES
     assert "qdrant_outbox" in SyncService.GLOBAL_EXCLUDED_TABLES
@@ -384,6 +384,11 @@ def test_roundtrip_completo_29_tabelas_v2_burst_linked_entity(isolated_env, monk
         )
 
         cur.execute(
+            "INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois) VALUES (?, 1.0, 1.4, 'Rada', 'Radha')",
+            (vid_int_id,),
+        )
+
+        cur.execute(
             "INSERT INTO transcript_entity (video_id, entity_type, text, start_time, end_time) VALUES (?, 'location', 'estúdio', 1.0, 1.4)",
             (vid_int_id,),
         )
@@ -519,6 +524,7 @@ def test_roundtrip_completo_29_tabelas_v2_burst_linked_entity(isolated_env, monk
         assert conn.execute("SELECT COUNT(*) FROM video_metadata_history WHERE video_id = ?", (vmap[vid_int_id],)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM audio_render WHERE video_id = ?", (vmap[vid_int_id],)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM transcript_entity WHERE video_id = ?", (vmap[vid_int_id],)).fetchone()[0] == 1
+        assert conn.execute("SELECT antes FROM transcript_correcao WHERE video_id = ?", (vmap[vid_int_id],)).fetchone()[0] == "Rada"
 
 
 def test_import_proxies_antes_do_commit_e_rollback_em_falha(isolated_env, monkeypatch):

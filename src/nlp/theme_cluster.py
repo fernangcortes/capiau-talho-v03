@@ -93,7 +93,7 @@ Para cada tema identificado:
 3. Forneça uma lista de quais 'Bloco ID' se encaixam nesse tema.
 
 TRANSCRIÇÃO DE ENTRADAS:
-{formatted_transcript[:30000]} -- limita a 30k tokens para evitar limites básicos
+{formatted_transcript[:200000]}
 
 Responda estritamente em Português e em formato JSON puro, sem marcações markdown de blocos ou explicações extras. Use o seguinte formato:
 {{

@@ -6,8 +6,8 @@ no texto, um trecho de 2+ palavras com inicial maiúscula pelo começo de um nom
 cadastrado quando o primeiro nome é o mesmo e o resto é parecido. Sem IA, sem custo.
 
 Diferença só de acento ou caixa não é corrigida: a IA costuma acentuar certo e o
-cadastro às vezes não ("Joâo Antonio"). Cuidados: nome de uma palavra só ("Rafael") não é corrigido (troca errada é fácil
-demais); a função que vem junto no cadastro ("Daniel Ator", "Nina Figurino") não
+cadastro às vezes não ("Joâo Antonio"). Cuidados: nome de uma palavra só ("Rafael") não é corrigido aqui, e sim pelo som
+(nlp/vocabulario.py: "Rada" -> "Radha"); a função que vem junto no cadastro ("Daniel Ator", "Nina Figurino") não
 é acrescentada ao texto, só a grafia das palavras que o texto já tem.
 """
 import difflib
@@ -49,15 +49,17 @@ def corrigir_nomes_com_trocas(texto: str, nomes: Iterable[str]) -> Tuple[str, Li
         return texto, []
     palavras = list(_PALAVRA.finditer(texto))
     trocas: List[Tuple[int, int, str]] = []
+    por_primeiro: dict = {}
+    for partes in candidatos:
+        por_primeiro.setdefault(_base(partes[0]), []).append(partes)
     i = 0
     while i < len(palavras):
         achados: List[Tuple[float, int, str]] = []
-        for partes in candidatos:
+        inicial = palavras[i].group()
+        for partes in (por_primeiro.get(_base(inicial), ()) if inicial[0].isupper() else ()):
             for k in range(min(len(partes), len(palavras) - i), 1, -1):
                 janela = palavras[i:i + k]
                 if not all(w.group()[0].isupper() for w in janela):
-                    continue
-                if _base(janela[0].group()) != _base(partes[0]):
                     continue
                 trecho = " ".join(w.group() for w in janela)
                 alvo = " ".join(partes[:k])

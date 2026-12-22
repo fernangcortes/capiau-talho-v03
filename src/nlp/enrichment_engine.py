@@ -532,6 +532,9 @@ def enrich_project(project_id: int, task_key: Optional[str] = None) -> Dict[str,
             SemanticSearch.get_instance().trocar_nos_textos(project_id, limpos)
             TASK_MANAGER.add_log(task_key, f"[SCAN] Nomes provisórios sem dono retirados de {len(limpos)} mídias.", "SCAN")
 
+        from src.services.nomes_sync import conferir_falas
+        conferir_falas(project_id, task_key)
+
         TASK_MANAGER.add_log(task_key, f"[SCAN] Total a verificar no projeto: {len(photo_ids)} fotos e {len(video_ids)} vídeos.", "SCAN")
 
         if photo_ids:

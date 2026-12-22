@@ -5,7 +5,8 @@ Quando alguém dá nome a um rosto (ou corrige um nome), o texto antigo ainda di
 descrição, resumo, tags, quadros, fotos e índice de busca. O que depende de entender a
 frase ("um homem de barba" virar "Rafael") fica para nlp/enrichment_engine.py.
 
-A fala transcrita nunca é tocada: ali vale o que foi dito.
+A fala transcrita não é tocada aqui: ali vale o que foi dito. Só a grafia dela é conferida, em
+nlp/vocabulario.py.
 """
 import json
 import re

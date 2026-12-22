@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 198 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 199 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -663,6 +663,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `asr.language` | Idioma da transcrição | `pt` | `pt`, `en`, `es` | simple | both | sim | Idioma falado nos vídeos. Afeta apenas transcrições novas. |
 | `asr.speaker_labels` | Identificar falantes (diarização) | ligado |  | pro | both | sim | Separa automaticamente quem está falando (Falante A, Falante B...). Afeta apenas transcrições novas. |
 | `asr.entity_detection` | Detectar nomes e lugares na fala | ligado |  | pro | both | sim | Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas. |
+| `asr.vocabulary` | Ensinar os nomes do projeto ao transcritor | ligado |  | simple | both | sim | Manda junto com o áudio os nomes de pessoas, apelidos e personagens do projeto, para saírem com a grafia certa. Vale na AssemblyAI (+US$ 0,05 por hora de áudio) e no Deepgram. Com qualquer motor, a grafia também é conferida depois, sem custo. |
 | `vad.energy_floor` | VAD: piso de energia | `250.0` | 50.0 a 1000.0 | pro | both | sim | Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições). |
 | `vad.speech_ratio_min` | VAD: proporção mínima de fala | `0.04` | 0.0 a 0.5 | pro | both | sim | Fração mínima do vídeo com fala para o B-roll ser transcrito. |
 | `vad.max_energy_min` | VAD: pico mínimo de energia | `350.0` | 50.0 a 2000.0 | pro | both | sim | Volume de pico mínimo para o B-roll ser considerado com fala. |
@@ -698,7 +699,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `vision.max_tokens` | Visão: teto de tokens da resposta | `800` | 100 a 4000 | pro | both |  | Limite de tamanho da descrição gerada pela IA. Uma descrição curta cabe em poucas centenas de tokens. |
 | `summary.temperature` | Resumos: criatividade (temperature) | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao gerar descrição, sumário e tags dos vídeos. |
 | `summary.timeout` | Resumos: timeout (s) | `30` | 5 a 300 | pro | both |  | Tempo máximo de espera pela geração de resumo de cada vídeo. |
-| `summary.transcript_max_chars` | Resumos: máx. de caracteres enviados | `25000` | 2000 a 100000 | pro | both |  | Limite de texto da transcrição enviado à IA por resumo. Maior = mais contexto e mais custo. |
+| `summary.transcript_max_chars` | Resumos: máx. de caracteres enviados | `200000` | 2000 a 400000 | pro | both |  | Limite de texto da fala (e, à parte, da descrição dos quadros) enviado à IA por resumo. O padrão comporta mais de 3 horas de entrevista; acima dele vai uma amostra do vídeo inteiro, não só o começo. Uma entrevista de 1 hora custa menos de US$ 0,01. |
 
 #### Timeline & Sugestões (`timeline`)
 

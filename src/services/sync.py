@@ -229,7 +229,7 @@ def _enqueue_qdrant_outbox(
 
 
 class SyncService:
-    # Ordem topológica das 29 tabelas pertencentes a um projeto
+    # Ordem topológica das 30 tabelas pertencentes a um projeto
     PROJECT_TABLES: Tuple[str, ...] = (
         "project",
         "media_bin",
@@ -255,6 +255,7 @@ class SyncService:
         "relation",
         "project_setting",
         "transcript_entity",
+        "transcript_correcao",
         "video_metadata_history",
         "audio_render",
         "detected_object",
@@ -294,6 +295,7 @@ class SyncService:
         "relation": "relations",
         "project_setting": "project_setting",
         "transcript_entity": "transcript_entity",
+        "transcript_correcao": "transcript_correcao",
         "video_metadata_history": "video_metadata_history",
         "audio_render": "audio_render",
         "detected_object": "detected_object",
@@ -323,7 +325,7 @@ class SyncService:
 
     @classmethod
     def get_project_all_data(cls, project_id: int) -> Optional[Dict[str, Any]]:
-        """Coleta todas as 29 tabelas relacionais do projeto e broll_frames do Qdrant."""
+        """Coleta todas as 30 tabelas relacionais do projeto e broll_frames do Qdrant."""
         with get_db() as conn:
             cursor = conn.cursor()
 
@@ -381,6 +383,10 @@ class SyncService:
                 "project_setting": ("SELECT * FROM project_setting WHERE project_id = ? ORDER BY key", (project_id,)),
                 "transcript_entity": (
                     "SELECT * FROM transcript_entity WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) ORDER BY id",
+                    (project_id,),
+                ),
+                "transcript_correcao": (
+                    "SELECT * FROM transcript_correcao WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) ORDER BY id",
                     (project_id,),
                 ),
                 "video_metadata_history": (
@@ -1014,6 +1020,12 @@ class SyncService:
                         te,
                         overrides={"video_id": new_vid},
                     )
+
+                # 24b. transcript_correcao: como o transcritor tinha escrito cada nome corrigido
+                for tc in cls._extract_table_rows(data, "transcript_correcao"):
+                    new_vid = video_id_map.get(int(tc["video_id"])) if tc.get("video_id") is not None else None
+                    if new_vid:
+                        _insert_mapped_row(cursor, "transcript_correcao", cols_cache["transcript_correcao"], tc, overrides={"video_id": new_vid})
 
                 # 25. video_metadata_history
                 for vmh in cls._extract_table_rows(data, "video_metadata_history"):

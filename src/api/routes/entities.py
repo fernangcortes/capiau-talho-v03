@@ -1,5 +1,5 @@
 """Rotas FastAPI para a Camada de Entidades (Pessoas, Objetos, Locações) e Enriquecimento de Descrições."""
-from typing import List, Optional
+from typing import List, Optional, Union
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Depends
 
@@ -31,7 +31,7 @@ class EntityUpdate(BaseModel):
     role: Optional[str] = None
     realm: Optional[str] = None
     linked_entity_id: Optional[int] = None
-    aliases: Optional[List[str]] = None
+    aliases: Optional[List[Union[str, dict]]] = None  # apelido, ou {"errado", "certo"}
 
 
 @router.get("/project/{project_id}")
@@ -105,6 +105,8 @@ def update_entity(entity_id: int, payload: EntityUpdate):
         if nome_novo and nome_novo != row["name"]:
             nomes_sync.renomear(conn, project_id, row["name"], nome_novo)
         EntityRepository.update_entity_fields(conn, entity_id, **updates)
+        if "aliases" in updates:
+            nomes_sync.agendar(project_id)  # confere a grafia nas falas e nos resumos
         # Nome/tipo influenciam o texto das descrições geradas; os demais campos novos
         # (role/realm/linked_entity_id/aliases) não aparecem em nenhuma descrição, então
         # não justificam re-enriquecer mídia.

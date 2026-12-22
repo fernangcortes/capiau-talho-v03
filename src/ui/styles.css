@@ -8081,6 +8081,39 @@ body.layout-monitors-side-by-side .player-panel,
     flex: 0 0 auto !important;
 }
 
+.lotes-faixa {
+    flex-direction: column;
+    gap: var(--sp-10);
+    padding: var(--sp-8) var(--sp-12);
+    border-bottom: 1px solid var(--border-glass);
+    flex-shrink: 0;
+    max-height: 60%;
+    overflow-y: auto;
+    font-size: var(--fs-11);
+    color: var(--text-secondary);
+}
+.lotes-faixa section { display: flex; flex-direction: column; gap: var(--sp-4); }
+.lotes-faixa .lote-titulo { font-size: var(--fs-10); font-weight: 600; }
+.lotes-faixa .lote-linha { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.lotes-faixa .lote-linha input {
+    flex: 1 1 140px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 var(--sp-6);
+    font-size: var(--fs-11);
+    font-family: var(--font-body);
+    color: var(--text-primary);
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border-glass);
+    border-radius: 4px;
+    outline: none;
+}
+.lotes-faixa .lote-linha input:focus { border-color: var(--color-violet); }
+.lotes-faixa .lote-opcao { display: flex; align-items: center; gap: var(--sp-4); cursor: pointer; }
+.lotes-faixa .lote-estado:empty, .lotes-faixa .lote-exemplos:empty, .lotes-faixa .lote-acoes:empty { display: none; }
+.lotes-faixa .lote-exemplos { display: flex; flex-direction: column; gap: var(--sp-4); color: var(--text-muted); }
+.lotes-faixa .lote-acoes { display: flex; gap: var(--sp-4); }
+
 .sidebar-compact .panel-sub-actions {
     padding: 4px 8px !important;
 }
