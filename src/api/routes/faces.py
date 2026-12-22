@@ -1472,11 +1472,11 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
         search_engine = SemanticSearch.get_instance()
         with get_db() as conn:
             for vid in video_ids:
-                dialogues = NarrativeRepository.get_transcript_dialogues(conn, vid)
-                if dialogues:
+                palavras = NarrativeRepository.get_transcript_words(conn, vid)
+                if palavras:
                     video = MediaRepository.get_video(conn, vid)
                     v_type = video['video_type'] if video else 'interview'
-                    search_engine.index_transcript_chunks(project_id, vid, dialogues, v_type)
+                    search_engine.index_transcript_chunks(project_id, vid, palavras, v_type)
     except Exception as e:
         print(f"[Names] Erro ao reindexar transcrições no Qdrant: {e}")
 
@@ -1541,11 +1541,11 @@ def delete_project_name(project_id: int, request: DeleteNameRequest):
         search_engine = SemanticSearch.get_instance()
         with get_db() as conn:
             for vid in video_ids:
-                dialogues = NarrativeRepository.get_transcript_dialogues(conn, vid)
-                if dialogues:
+                palavras = NarrativeRepository.get_transcript_words(conn, vid)
+                if palavras:
                     video = MediaRepository.get_video(conn, vid)
                     v_type = video['video_type'] if video else 'interview'
-                    search_engine.index_transcript_chunks(project_id, vid, dialogues, v_type)
+                    search_engine.index_transcript_chunks(project_id, vid, palavras, v_type)
     except Exception as e:
         print(f"[Names] Erro ao reindexar transcrições no Qdrant: {e}")
 
