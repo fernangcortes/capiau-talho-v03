@@ -218,6 +218,16 @@
             delivered: "Duas páginas de marcação com clipes em loop: 40 trechos para ajustar e 30 de outros vídeos para validar. classify_motion (src/vision/segmentation.py) virou motion_signals + classify_motion_signals, com 4 rótulos: estável (tripé ou mão firme), na mão, provável deslocamento e provável REC sem querer (caótico). Validação: 23/29 contra 7/29 da regra antiga. O 2º quadro do par passou a ser lido adiante, sem novo seek (metade do tempo, mesmos rótulos). Nova configuração segment.motion_max_pairs (padrão 10, até 60) para máquinas mais fortes. 13 testes novos com o gabarito em números.",
             changed: "As observações do autor mostraram que um rótulo por trecho perde a sequência interna (estável, depois pan, depois zoom): direção do pan (8/14) e zoom (5 falsos) ficaram de fora, para o bloco 5H numa máquina melhor, com rótulo por janela curta. Também apareceu REC invertido com a câmera parada, que o movimento sozinho não acha. Princípio registrado: o Talho roda sem GPU, mas em máquina melhor oferece ajustes para usar todo o potencial dela.",
         },
+        {
+            id: "MODELOS",
+            title: "Correção fora do plano — Modelo aposentado e raciocínio do DeepSeek (21/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main (revisão cruzada dispensada pelo usuário)",
+            commits: "b5a3a1e · a0611eb",
+            planned: "Não estava no plano: na reanálise do Making of Monstro, 54 reescritas de descrição esgotaram as tentativas no DeepSeek. A ideia era descobrir a causa e trocar a reserva, que apontava para um modelo antigo.",
+            delivered: "O Gemini 2.5 Flash saiu da OpenRouter (erro 404) e foi aposentado: a visão usa o Gemini 3.1 Flash Lite, a reserva de texto usa o 3.5 Flash Lite, e quem tinha o modelo antigo salvo passa sozinho para o substituto. Nova configuração de raciocínio em resumos e reescritas, desligado por padrão no DeepSeek: 12 de 12 reescritas válidas, de 7,4 s para 2,1 s e cerca de 8 vezes mais barato. Teste novo tests/test_modelos_aposentados.py.",
+            changed: "A visão do app principal também dependia do modelo morto. O nível 'baixo' quase não economiza no DeepSeek, e o Claude Sonnet 5.5 recusa raciocínio desligado (vai em 'baixo'). Ficaram para depois: ligação direta com o Gemini e modo lote (6A), e os objetos marcados em excesso pela visão ('Lente 33mm' em 1.303 quadros da reanálise).",
+        },
     ];
 
     const STAGES = [
