@@ -1033,7 +1033,8 @@ def launch_transcription_worker(
     S = SettingsService.get_settings(project_id)
     plano = resolver_motores(S.get("transcription.engine"), S.get("diarization.engine"), S.get("asr.language"),
                              S.get("asr.whisper_model"))
-    opcoes = OpcoesASR(diarizar=S.get("asr.speaker_labels"), detectar_entidades=S.get("asr.entity_detection"))
+    opcoes = OpcoesASR(diarizar=S.get("asr.speaker_labels"), detectar_entidades=S.get("asr.entity_detection"),
+                       vocabulario=["*"] if S.get("asr.vocabulary") else [])
     horas = sum((r["duration"] or 0) for r in fila) / 3600
     custo = round(horas * preco_hora_usd(plano, opcoes), 2)
 

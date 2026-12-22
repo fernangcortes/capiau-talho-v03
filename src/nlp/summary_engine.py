@@ -40,7 +40,7 @@ def generate_video_summary(video_id: int, video_type: str, project_id: int, visu
 Analise a transcrição abaixo (composta por trechos falados com marcação de tempo e falante) e gere metadados editoriais úteis para a montagem.
 
 TRANSCRIÇÃO DO VÍDEO:
-{formatted_transcript[:25000]}
+{formatted_transcript[:200000]}
 
 Responda estritamente em Português e em formato JSON com a seguinte estrutura (não inclua marcações markdown adicionais de código como ```json, responda apenas o JSON puro):
 {{
@@ -62,7 +62,7 @@ Responda estritamente em Português e em formato JSON com a seguinte estrutura (
 Analise a sequência de ações visuais descritas abaixo, capturadas em frames a cada 10 segundos em um vídeo de B-roll (material de cobertura / bastidores), e gere metadados editoriais úteis.
 
 SEQUÊNCIA DE AÇÕES VISUAIS:
-{formatted_visuals[:25000]}
+{formatted_visuals[:200000]}
 
 Responda estritamente em Português e em formato JSON com a seguinte estrutura (não inclua marcações markdown adicionais de código como ```json, responda apenas o JSON puro):
 {{

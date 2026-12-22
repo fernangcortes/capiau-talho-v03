@@ -47,9 +47,10 @@ def _salvar(lote: Dict[str, Any]) -> None:
     os.replace(tmp, destino)  # troca atômica: queda no meio não corrompe o controle
 
 
-def listar(project_id: Optional[int] = None) -> List[Dict[str, Any]]:
+def listar(project_id: Optional[int] = None, tipo: str = "fotos") -> List[Dict[str, Any]]:
+    """Lotes gravados, do mais novo para o mais antigo. `tipo`: fotos, quadros ou resumos."""
     lotes = []
-    for f in sorted(_pasta().glob("fotos_*.json"), reverse=True):
+    for f in sorted(_pasta().glob(f"{tipo}_*.json"), reverse=True):
         try:
             x = json.loads(f.read_text(encoding="utf-8"))
         except Exception as e:
@@ -60,8 +61,20 @@ def listar(project_id: Optional[int] = None) -> List[Dict[str, Any]]:
     return lotes
 
 
-def aberto(project_id: int) -> Optional[Dict[str, Any]]:
-    return next((x for x in listar(project_id) if x["estado"] in ABERTOS), None)
+def aberto(project_id: int, tipo: str = "fotos") -> Optional[Dict[str, Any]]:
+    return next((x for x in listar(project_id, tipo) if x["estado"] in ABERTOS), None)
+
+
+def achar(lote_id: str, tipo: str = "fotos") -> Dict[str, Any]:
+    """Lote ainda aberto com esse identificador."""
+    if not re.fullmatch(rf"{tipo}_\d{{8}}_\d{{6}}_p\d+", lote_id):
+        raise LoteIndisponivel("Identificador de lote inválido.")
+    lote = next((x for x in listar(tipo=tipo) if x["id"] == lote_id), None)
+    if not lote:
+        raise LoteIndisponivel(f"Lote {lote_id} não encontrado.")
+    if lote["estado"] not in ABERTOS:
+        raise LoteIndisponivel(f"Este lote já está encerrado ({lote['estado']}).")
+    return lote
 
 
 def _chave_e_modelo(project_id: int) -> tuple:
@@ -119,6 +132,14 @@ def _subir(arquivo: Path, chave: str, nome: str) -> str:
     return r.json()["file"]["name"]
 
 
+def entregar_ao_google(jsonl: Path, chave: str, modelo: str, lote_id: str) -> Dict[str, str]:
+    """Sobe o arquivo de pedidos e abre o lote: {"nome", "arquivo"}."""
+    arquivo = _subir(jsonl, chave, lote_id)
+    r = _http("POST", f"{GOOGLE_BASE}/v1beta/models/{modelo}:batchGenerateContent", chave,
+              json={"batch": {"displayName": lote_id, "inputConfig": {"fileName": arquivo}}})
+    return {"nome": r.json()["name"], "arquivo": arquivo}
+
+
 def enviar(project_id: int, force: bool = False, ids: Optional[List[int]] = None) -> Dict[str, Any]:
     """Monta e entrega o lote. Não muda nada nas fotos: elas só são gravadas em aplicar()."""
     from src.services.burst_service import group_photo_bursts
@@ -158,12 +179,10 @@ def enviar(project_id: int, force: bool = False, ids: Optional[List[int]] = None
         if not itens:
             raise LoteIndisponivel("Nenhuma foto pôde ser lida (originais e proxies ausentes).")
         print(f"[Lote] {len(itens)} pedidos, {jsonl.stat().st_size / 1e6:.1f} MB. Enviando ao Google...")
-        arquivo = _subir(jsonl, chave, lote_id)
-        r = _http("POST", f"{GOOGLE_BASE}/v1beta/models/{modelo}:batchGenerateContent", chave,
-                  json={"batch": {"displayName": lote_id, "inputConfig": {"fileName": arquivo}}})
+        entregue = entregar_ao_google(jsonl, chave, modelo, lote_id)
     finally:
         jsonl.unlink(missing_ok=True)
-    lote = {"id": lote_id, "project_id": project_id, "modelo": modelo, "nome": r.json()["name"], "arquivo": arquivo,
+    lote = {"id": lote_id, "project_id": project_id, "modelo": modelo, **entregue,
             "criado": time.strftime("%Y-%m-%d %H:%M:%S"), "estado": "enviado", "itens": itens, "puladas": puladas,
             "aplicados": [], "falhas": {}, "custo_usd": 0.0}
     _salvar(lote)
@@ -189,7 +208,8 @@ def consultar(lote: Dict[str, Any]) -> Dict[str, Any]:
 
 def resumo(lote: Dict[str, Any], google: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return {"id": lote["id"], "estado": lote["estado"], "criado": lote["criado"], "modelo": lote["modelo"],
-            "pedidos": len(lote["itens"]), "fotos": len(lote["itens"]) + sum(len(i["membros"]) for i in lote["itens"].values()),
+            "pedidos": len(lote["itens"]), "fotos": len(lote["itens"]) + sum(len(i.get("membros") or []) for i in lote["itens"].values()),
+            "termo": lote.get("termo", ""),
             "aplicados": len(lote["aplicados"]), "falhas": len(lote["falhas"]), "custo_usd": round(lote["custo_usd"], 4),
             "erro": lote.get("erro", ""), "pronto": bool(google and google["pronto"])}
 
@@ -218,13 +238,7 @@ def aplicar(lote_id: str, ao_avancar: Any = None) -> Dict[str, Any]:
     from src.services.burst_service import BurstGroup, replicate_to_members
     from src.services.pipeline import PipelineService
 
-    if not re.fullmatch(r"fotos_\d{8}_\d{6}_p\d+", lote_id):
-        raise LoteIndisponivel("Identificador de lote inválido.")
-    lote = next((x for x in listar() if x["id"] == lote_id), None)
-    if not lote:
-        raise LoteIndisponivel(f"Lote {lote_id} não encontrado.")
-    if lote["estado"] not in ABERTOS:
-        raise LoteIndisponivel(f"Este lote já está encerrado ({lote['estado']}).")
+    lote = achar(lote_id)
     google = consultar(lote)
     if not google["pronto"]:
         raise LoteIndisponivel(f"O Google ainda não terminou ({google['estado_google']}).")
@@ -288,11 +302,9 @@ def _apagar_no_google(lote: Dict[str, Any], chave: str) -> None:
                 print(f"[Lote] {nome} não foi apagado no Google: {e}")
 
 
-def descartar(lote_id: str) -> Dict[str, Any]:
-    """Desiste do lote. Nenhuma foto é alterada; o que o Google já processou pode ser cobrado."""
-    lote = next((x for x in listar() if x["id"] == lote_id), None)
-    if not lote or lote["estado"] not in ABERTOS:
-        raise LoteIndisponivel("Não há lote aberto com esse identificador.")
+def descartar(lote_id: str, tipo: str = "fotos") -> Dict[str, Any]:
+    """Desiste do lote. Nada é alterado no projeto; o que o Google já processou pode ser cobrado."""
+    lote = achar(lote_id, tipo)
     chave = SettingsService.get_settings(lote["project_id"]).api_key("gemini")
     try:
         _http("POST", f"{GOOGLE_BASE}/v1beta/{lote['nome']}:cancel", chave, timeout=30)

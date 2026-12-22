@@ -17,6 +17,7 @@ import { ThemeManager } from "./themeManager.js";
 import { initAutosave, triggerAutosave } from "./timelineAutosave.js";
 import { initSequenceTabs } from "./sequenceTabs.js";
 import { initExportVideoPanel } from "./exportVideo.js";
+import { initLotesPainel } from "./lotesPainel.js";
 import { LOG_MANAGER } from "./logManager.js";
 import { initTabsCustomization, setTabVisibility } from "./tabsCustomization.js";
 import { initHeaderMenus } from "./headerMenus.js";
@@ -542,8 +543,8 @@ function applyFiltersAndRenderCards() {
     // Filtragem
     let filtered = SEARCH_STATE.loadedResults;
     
-    // 1. Filtro por Tipo de Mídia
-    if (SEARCH_STATE.activeMediaFilter) {
+    // 1. Filtro por Tipo de Mídia ("person" não é mídia: o servidor já devolve só rosto, fala e citação)
+    if (SEARCH_STATE.activeMediaFilter && SEARCH_STATE.activeMediaFilter !== "person") {
         filtered = filtered.filter(r => {
             let mType = r.payload.media_type || "interview";
             if (mType === "video") mType = "interview";
@@ -725,6 +726,7 @@ function applyFiltersAndRenderCards() {
                     </div>
                 </div>
                 <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
+                ${r.payload.match_source === "mention" && r.explanation ? `<div class="resultado-porque" style="font-size:var(--fs-9); color:var(--accent); margin-top:var(--sp-2);">${escapeHtml(r.explanation)}</div>` : ""}
                 <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); display:flex; justify-content:space-between; align-items:center; width:100%; gap:var(--sp-6);">
                     <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)">Vídeo: ${videoDisplayTitle} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)</span>
                     <div style="display:flex; gap:var(--sp-2); align-items:center; flex-shrink:0;">
@@ -1010,6 +1012,7 @@ function renderSearchResults(query) {
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'interview' ? 'active' : ''}" data-type="interview" data-tooltip="Entrevistas (ASR)" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-microphone-lines"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'broll' ? 'active' : ''}" data-type="broll" data-tooltip="Bastidores (B-roll)" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-video"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'photo' ? 'active' : ''}" data-type="photo" data-tooltip="Fotos de Set" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-camera"></i></div>
+                <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'person' ? 'active' : ''}" data-type="person" data-tooltip="Pessoas: onde ela aparece, fala ou é citada" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-user"></i></div>
             </div>
         </div>
 
@@ -1094,7 +1097,7 @@ function renderSearchResults(query) {
             // Resultado de busca em lote: a aba re-consulta a rota similar-batch
             // com o filtro de tipo (substitui o antigo dropdown de destino)
             if (SEARCH_STATE.similarBatchContext) {
-                await runSimilarBatch(selectedType || null);
+                await runSimilarBatch(selectedType === "person" ? null : selectedType || null);
                 return;
             }
 
@@ -1945,6 +1948,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     // Painel de Exportação de Vídeo: auto-ligado ao #btn-export-video (js/exportVideo.js)
     initExportVideoPanel();
+    initLotesPainel();
 
     // Botão de Render Cache: In para Out (ou sequência inteira)
     const btnRenderCache = document.getElementById("btn-render-cache-timeline");

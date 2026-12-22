@@ -119,6 +119,31 @@ def agendar(project_id: int, busca: Sequence[Any] = (), fotos: Sequence[int] = (
         t.start()
 
 
+def conferir_falas(project_id: int, task_key: Optional[str] = None) -> int:
+    """Grafia dos nomes na fala e nos resumos pelo cadastro (nlp/vocabulario.py), sem IA. Devolve quantos vídeos mudaram."""
+    from src.core.tasks import TASK_MANAGER
+    from src.db.repositories.narrative import NarrativeRepository
+    from src.nlp import vocabulario
+    from src.search.semantic import SemanticSearch
+
+    with get_db() as conn:
+        r = vocabulario.corrigir_projeto(conn, project_id)
+        conn.commit()
+        duvidas = vocabulario.sugestoes(conn, project_id) if task_key else {}
+        tipos = {i: conn.execute("SELECT video_type FROM video WHERE id = ?", (i,)).fetchone()[0] for i in r["falas"]}
+        falas = {i: NarrativeRepository.get_transcript_dialogues(conn, i) for i in r["falas"]}
+    for i, dialogos in falas.items():
+        SemanticSearch.get_instance().index_transcript_chunks(project_id, i, dialogos, tipos[i] or "interview")
+    trocas = list(dict.fromkeys(t for d in r.values() for lista in d.values() for t in lista))
+    if trocas and task_key:
+        TASK_MANAGER.add_log(task_key, f"[SCAN] Grafia conferida em {len(r['falas'])} falas e {len(r['textos'])} resumos: "
+                                       + ", ".join(f"{a} -> {b}" for a, b in trocas[:20]), "SUCCESS")
+    if duvidas:
+        TASK_MANAGER.add_log(task_key, "[SCAN] Nomes na fala para você conferir (nada foi trocado): "
+                                       + ", ".join(f"{a} -> {b} ({n}x)" for (a, b), n in duvidas.items()), "WARNING")
+    return len(set(r["falas"]) | set(r["textos"]))
+
+
 def executar(project_id: int) -> Dict[str, int]:
     """Processa o que está na fila do projeto."""
     from src.core.tasks import TASK_MANAGER
@@ -126,7 +151,7 @@ def executar(project_id: int) -> Dict[str, int]:
     from src.search.semantic import SemanticSearch
     from src.services.settings_service import SettingsService
 
-    feito = {"trocas_na_busca": 0, "fotos": 0, "quadros": 0, "videos": 0}
+    feito = {"trocas_na_busca": 0, "grafia": 0, "fotos": 0, "quadros": 0, "videos": 0}
     with _rodando:
         with _trava:
             p = _pendentes.pop(project_id, None)
@@ -138,6 +163,7 @@ def executar(project_id: int) -> Dict[str, int]:
         TASK_MANAGER.update_progress(chave, 0.0, "running", task_type="enrich", label="Nomes nas descrições")
         try:
             feito["trocas_na_busca"] = SemanticSearch.get_instance().trocar_nos_textos(project_id, p["busca"])
+            feito["grafia"] = conferir_falas(project_id, chave)
             total = len(p["fotos"]) + len(p["quadros"])
             if SettingsService.get_settings(project_id).get("enrichment.auto_names"):
                 n = 0
@@ -160,7 +186,7 @@ def executar(project_id: int) -> Dict[str, int]:
             else:
                 TASK_MANAGER.update_progress(chave, 100.0, "finished", task_type="enrich", log_message=(
                     f"[FINISHED] Nomes atualizados: {feito['fotos']} fotos, {feito['quadros']} quadros, "
-                    f"{feito['videos']} títulos/resumos."))
+                    f"{feito['videos']} títulos/resumos; grafia corrigida em {feito['grafia']} vídeos."))
         except Exception as e:
             TASK_MANAGER.update_progress(chave, 0.0, "failed", task_type="enrich", log_message=f"[ERROR] Falha: {e}")
     return feito
