@@ -583,6 +583,13 @@ export class CapIAuAPI {
         return this.request(url);
     }
 
+    /** Todos os trechos em que as palavras foram ditas (sem paginação), com o total. */
+    static searchExata(query, projectId, mediaType = "") {
+        const params = new URLSearchParams({ query, project_id: projectId });
+        if (mediaType) params.set("media_type", mediaType);
+        return this.request(`/api/search/exata?${params}`);
+    }
+
     static categorizeSearchResults(query, results) {
         return this.request("/api/search/categorize", {
             method: "POST",
