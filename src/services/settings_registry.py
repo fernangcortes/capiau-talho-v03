@@ -1053,7 +1053,14 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "key": "themes.cluster_distance", "type": "float", "default": 0.45, "min": 0.1, "max": 0.9, "step": 0.01,
         "label": "Temas: distância máx. de agrupamento",
         "help": "Distância máxima entre trechos para caírem no mesmo grupo. Menor = mais temas, menores.",
-        "help_tech": "CLUSTER_DISTANCE_THRESHOLD (1 - similaridade cosseno).",
+        "help_tech": "CLUSTER_DISTANCE_THRESHOLD (1 - similaridade cosseno). Vale para imagem e fala de B-roll.",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.cluster_distance_interview", "type": "float", "default": 0.50, "min": 0.1, "max": 0.9, "step": 0.01,
+        "label": "Temas: distância máx. entre falas de entrevista",
+        "help": "Distância máxima entre falas de entrevista para caírem no mesmo grupo. Acima de 0,60 os assuntos se misturam.",
+        "help_tech": "Distância (1 - similaridade cosseno) dos itens dialogue em _group_by_source.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
@@ -1065,9 +1072,23 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     },
     {
         "key": "themes.max_clusters", "type": "int", "default": 40, "min": 5, "max": 200, "step": 5,
-        "label": "Temas: teto de grupos por rodada",
-        "help": "Número máximo de grupos criados por clusterização (mantém os maiores).",
-        "help_tech": "MAX_CLUSTERS do theme_engine v2.",
+        "label": "Temas: vagas para grupos de imagem",
+        "help": "Quantos grupos de quadros e fotos viram tema a cada recálculo (ficam os maiores).",
+        "help_tech": "MAX_CLUSTERS do theme_engine v2 (itens broll e photo).",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.max_clusters_interview", "type": "int", "default": 20, "min": 0, "max": 200, "step": 5,
+        "label": "Temas: vagas para grupos de entrevista",
+        "help": "Quantos grupos de falas de entrevista viram tema a cada recálculo (ficam os maiores). 0 = entrevistas não criam temas.",
+        "help_tech": "Vagas dos itens dialogue em _group_by_source (theme_engine v2).",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.max_clusters_broll_speech", "type": "int", "default": 10, "min": 0, "max": 200, "step": 5,
+        "label": "Temas: vagas para grupos de fala de B-roll",
+        "help": "Quantos grupos da conversa gravada nos B-rolls viram tema a cada recálculo (ficam os maiores). 0 = essa fala não cria temas.",
+        "help_tech": "Vagas dos itens broll_dialogue em _group_by_source (theme_engine v2). Usa themes.cluster_distance.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {

@@ -2,7 +2,9 @@
 
 Diferenças em relação ao clustering legado (uma única chamada de LLM com texto truncado):
 1. Agrupa por EMBEDDINGS locais (MiniLM, já usado na busca) — sem limite de 30k caracteres.
-2. Inclui TODAS as mídias: blocos de entrevista, frames de b-roll (descrições enriquecidas) e fotos.
+2. Inclui TODAS as mídias: falas de entrevista, falas de b-roll, frames de b-roll (descrições
+   enriquecidas) e fotos. Imagem, entrevista e fala de b-roll são agrupadas em separado, cada
+   uma com suas vagas.
 3. O LLM apenas NOMEIA os clusters (barato), reutilizando títulos de temas existentes.
 4. Persiste temas por SEGMENTO (theme_segment: vídeo + intervalo de tempo exato), não por vídeo inteiro.
 5. Guarda o centroide de cada tema para atribuição incremental de mídias novas sem re-clusterizar.
@@ -23,7 +25,7 @@ THEME_MATCH_THRESHOLD = 0.60
 # Distância máxima (1 - similaridade cosseno) para juntar itens no mesmo cluster
 CLUSTER_DISTANCE_THRESHOLD = 0.45
 MIN_ITEM_CHARS = 40   # ignora textos muito curtos (ruído)
-MAX_CLUSTERS = 40     # teto de clusters por rodada (mantém os maiores)
+MAX_CLUSTERS = 40     # vagas por rodada para grupos de imagem (mantém os maiores)
 NAMING_BATCH_SIZE = 18  # clusters por chamada de LLM na nomeação (projetos grandes)
 # Merge de temas: similaridade mínima entre TÍTULOS (embeddings) para fundir
 TITLE_MERGE_THRESHOLD = 0.82
@@ -38,7 +40,7 @@ def _collect_project_items(
     video_id: Optional[int] = None,
     photo_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """Reúne os itens de conteúdo do projeto: blocos de fala, frames de b-roll e fotos.
+    """Reúne os itens de conteúdo do projeto: blocos de fala (entrevista e b-roll), frames de b-roll e fotos.
 
     Com ``video_id`` (ou ``photo_id``) coleta só os itens dessa mídia, com o mesmo
     resultado de coletar o projeto inteiro e filtrar depois. A diferença é o custo:
@@ -61,14 +63,14 @@ def _collect_project_items(
     with get_db() as conn:
         cursor = conn.cursor()
 
-        # 1. Blocos de diálogo de entrevistas (agrupados por falante contínuo)
+        # 1. Blocos de diálogo de entrevistas e de b-rolls (agrupados por falante contínuo)
         rows = []
         if want_dialogue_broll:
             cursor.execute(f"""
-                SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id
+                SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id, v.video_type
                 FROM transcript t
                 JOIN video v ON t.video_id = v.id
-                WHERE v.project_id = ? AND v.video_type = 'interview'{video_filter}
+                WHERE v.project_id = ? AND v.video_type IN ('interview', 'broll'){video_filter}
                 ORDER BY t.video_id, t.start_time
             """, (project_id, *video_params))
             rows = cursor.fetchall()
@@ -79,7 +81,7 @@ def _collect_project_items(
                 if current and len(current["text"]) >= MIN_ITEM_CHARS:
                     items.append(current)
                 current = {
-                    "kind": "dialogue",
+                    "kind": "dialogue" if r["video_type"] == "interview" else "broll_dialogue",
                     "video_id": r["video_id"],
                     "photo_id": None,
                     "speaker_id": r["speaker_id"],
@@ -162,10 +164,11 @@ def _embed_texts(texts: List[str]) -> np.ndarray:
     return vectors / norms
 
 
-def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -> np.ndarray:
-    """Clustering aglomerativo por cosseno; fallback para DBSCAN NumPy local."""
-    S = SettingsService.get_settings(project_id)
-    CLUSTER_DISTANCE_THRESHOLD = S.get("themes.cluster_distance")
+def _cluster_embeddings(vectors: np.ndarray, distance: float) -> np.ndarray:
+    """Clustering aglomerativo por cosseno; fallback para DBSCAN NumPy local.
+
+    ``distance`` é a distância máxima (1 - similaridade) dentro de um grupo.
+    """
     n = vectors.shape[0]
     if n < 2:
         return np.zeros(n, dtype=int)
@@ -173,7 +176,7 @@ def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -
         from sklearn.cluster import AgglomerativeClustering
         clustering = AgglomerativeClustering(
             n_clusters=None,
-            distance_threshold=CLUSTER_DISTANCE_THRESHOLD,
+            distance_threshold=distance,
             metric="cosine",
             linkage="average"
         )
@@ -182,7 +185,42 @@ def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -
         print(f"[THEME] sklearn indisponível ({e}), usando DBSCAN NumPy local.")
         from src.vision.face_engine import dbscan_numpy
         distances = 1.0 - (vectors @ vectors.T)
-        return dbscan_numpy(distances, eps=CLUSTER_DISTANCE_THRESHOLD, min_samples=2)
+        return dbscan_numpy(distances, eps=distance, min_samples=2)
+
+
+# Origens agrupadas em separado: (tipos de item, vagas, distância). Juntas, as entrevistas
+# perdiam todas as vagas para os quadros e fotos, que são muito mais numerosos; e a conversa
+# de set dos b-rolls tomava as vagas das entrevistas.
+THEME_SOURCES = (
+    (("broll", "photo"), "themes.max_clusters", "themes.cluster_distance"),
+    (("dialogue",), "themes.max_clusters_interview", "themes.cluster_distance_interview"),
+    (("broll_dialogue",), "themes.max_clusters_broll_speech", "themes.cluster_distance"),
+)
+
+
+def _group_by_source(items: List[Dict[str, Any]], vectors: np.ndarray, project_id: Optional[int] = None) -> Dict[int, List[int]]:
+    """Agrupa cada origem à parte e mantém os maiores grupos dentro das vagas dela.
+
+    Grupos de 1 item ficam de fora: seguem "sem tema" até a próxima rodada.
+    Retorna {id do grupo: índices em ``items``}.
+    """
+    S = SettingsService.get_settings(project_id)
+    clusters: Dict[int, List[int]] = {}
+    for kinds, slots_key, distance_key in THEME_SOURCES:
+        slots = S.get(slots_key)
+        idxs = [i for i, it in enumerate(items) if it["kind"] in kinds]
+        if slots <= 0 or len(idxs) < 2:
+            continue
+        groups: Dict[int, List[int]] = {}
+        for i, label in zip(idxs, _cluster_embeddings(vectors[idxs], S.get(distance_key))):
+            if label >= 0:  # < 0 é ruído
+                groups.setdefault(int(label), []).append(i)
+        kept = sorted((g for g in groups.values() if len(g) >= 2), key=len, reverse=True)
+        if len(kept) > slots:
+            print(f"[THEME] {' e '.join(kinds)}: {len(kept)} grupos, limitado aos {slots} maiores.")
+        for g in kept[:slots]:
+            clusters[len(clusters)] = g
+    return clusters
 
 
 # ── Nomeação por LLM ─────────────────────────────────────────────────────────
@@ -291,8 +329,6 @@ def _match_existing_theme(centroid: np.ndarray, title: str, existing: List[Dict[
 
 def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     """Pipeline completo: coleta → embeddings → clusters → nomeação → theme + theme_segment."""
-    S = SettingsService.get_settings(project_id)
-    MAX_CLUSTERS = S.get("themes.max_clusters")
     print(f"\n[THEME] Iniciando clustering temático v2 (embeddings) para projeto {project_id}...")
 
     items = _collect_project_items(project_id)
@@ -302,25 +338,10 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
 
     print(f"[THEME] {len(items)} itens coletados (falas, b-rolls, fotos). Gerando embeddings locais...")
     vectors = _embed_texts([it["text"] for it in items])
-    labels = _cluster_embeddings(vectors, project_id=project_id)
-
-    clusters: Dict[int, List[int]] = {}
-    for idx, label in enumerate(labels):
-        if label < 0:
-            continue  # ruído
-        clusters.setdefault(int(label), []).append(idx)
-
-    # Filtra clusters minúsculos (1 item) — permanecem "sem tema" até a próxima rodada
-    clusters = {cid: idxs for cid, idxs in clusters.items() if len(idxs) >= 2}
+    clusters = _group_by_source(items, vectors, project_id=project_id)
     if not clusters:
         print("[THEME] Nenhum cluster relevante encontrado.")
         return {"themes": [], "segments": 0}
-
-    # Teto de clusters por rodada: mantém os maiores (projetos muito grandes)
-    if len(clusters) > MAX_CLUSTERS:
-        keep = sorted(clusters.keys(), key=lambda cid: -len(clusters[cid]))[:MAX_CLUSTERS]
-        clusters = {cid: clusters[cid] for cid in keep}
-        print(f"[THEME] Limitado aos {MAX_CLUSTERS} maiores clusters.")
 
     print(f"[THEME] {len(clusters)} clusters formados. Nomeando via LLM...")
 

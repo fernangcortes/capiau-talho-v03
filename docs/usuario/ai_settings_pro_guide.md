@@ -622,7 +622,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 195 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 198 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -823,8 +823,11 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `search.mmr_lambda` | Busca: relevância × diversidade (MMR) | `0.7` | 0.0 a 1.0 | pro | both |  | Equilíbrio dos resultados de busca: 1.0 = só relevância (resultados podem se repetir), 0.0 = máxima variedade. O padrão 0.7 evita listas de resultados quase idênticos. |
 | `themes.match_threshold` | Temas: similaridade p/ atribuição | `0.6` | 0.3 a 0.95 | pro | both |  | Semelhança mínima para um trecho novo entrar num tema já existente. Maior = temas mais rígidos. |
 | `themes.cluster_distance` | Temas: distância máx. de agrupamento | `0.45` | 0.1 a 0.9 | pro | both |  | Distância máxima entre trechos para caírem no mesmo grupo. Menor = mais temas, menores. |
+| `themes.cluster_distance_interview` | Temas: distância máx. entre falas de entrevista | `0.5` | 0.1 a 0.9 | pro | both |  | Distância máxima entre falas de entrevista para caírem no mesmo grupo. Acima de 0,60 os assuntos se misturam. |
 | `themes.min_item_chars` | Temas: mín. de caracteres por trecho | `40` | 0 a 500 | pro | both |  | Trechos mais curtos que isso são ignorados como ruído. |
-| `themes.max_clusters` | Temas: teto de grupos por rodada | `40` | 5 a 200 | pro | both |  | Número máximo de grupos criados por clusterização (mantém os maiores). |
+| `themes.max_clusters` | Temas: vagas para grupos de imagem | `40` | 5 a 200 | pro | both |  | Quantos grupos de quadros e fotos viram tema a cada recálculo (ficam os maiores). |
+| `themes.max_clusters_interview` | Temas: vagas para grupos de entrevista | `20` | 0 a 200 | pro | both |  | Quantos grupos de falas de entrevista viram tema a cada recálculo (ficam os maiores). 0 = entrevistas não criam temas. |
+| `themes.max_clusters_broll_speech` | Temas: vagas para grupos de fala de B-roll | `10` | 0 a 200 | pro | both |  | Quantos grupos da conversa gravada nos B-rolls viram tema a cada recálculo (ficam os maiores). 0 = essa fala não cria temas. |
 | `themes.naming_batch_size` | Temas: grupos por chamada de nomeação | `18` | 4 a 60 | pro | both |  | Quantos grupos são nomeados pela IA por chamada. Maior = menos chamadas e mais custo por chamada. |
 | `themes.title_merge_threshold` | Temas: fusão por título | `0.82` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre títulos para dois temas serem fundidos. |
 | `themes.centroid_merge_threshold` | Temas: fusão por conteúdo | `0.86` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre conteúdos para dois temas serem fundidos. |
