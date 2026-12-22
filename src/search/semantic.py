@@ -10,6 +10,7 @@ from qdrant_client.models import (
 from sentence_transformers import SentenceTransformer
 from src.config import CONFIG
 from src.search.fatiador_falas import fatiar_falas, texto_para_embedding
+from src.search.fatiador_textos import contador_de_tokens, fatiar_texto
 import copy
 import uuid
 
@@ -773,22 +774,31 @@ class SemanticSearch:
         )
 
     def index_production_doc(self, project_id: int, doc_id: int, filename: str, content: str):
-        """Indexa um documento de contexto fatiando-o em parágrafos no Qdrant local."""
+        """Indexa um documento de contexto em parágrafos no Qdrant local.
+
+        O parágrafo que passa do limite de tokens do modelo vira várias partes, cada
+        uma com seu vetor; as partes de indexações anteriores que sobraram são apagadas.
+        """
         paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
-        
+        prefixo = f"Documento '{filename}' | Parágrafo: "
+        contar = contador_de_tokens(self.encoder)
+
+        def cabe(texto: str) -> bool:
+            return contar(prefixo + texto) <= self.encoder.max_seq_length
+
+        # A primeira parte mantém o ID que o parágrafo inteiro tinha.
+        partes = [
+            (f"proj_{project_id}_doc_{doc_id}_para_{idx}" + (f"_{n}" if n else ""), parte)
+            for idx, paragrafo in enumerate(paragraphs) if len(paragrafo) >= 10
+            for n, parte in enumerate(fatiar_texto(paragrafo, cabe))
+        ]
+        vetores = self.encoder.encode([prefixo + t for _, t in partes], show_progress_bar=False) if partes else []
+
         points = []
-        for idx, text in enumerate(paragraphs):
-            if len(text) < 10:
-                continue
-                
-            text_to_embed = f"Documento '{filename}' | Parágrafo: {text}"
-            vector = self.encoder.encode(text_to_embed).tolist()
-            
-            point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"proj_{project_id}_doc_{doc_id}_para_{idx}"))
-            
+        for (chave, text), vetor in zip(partes, vetores):
             points.append(PointStruct(
-                id=point_id,
-                vector=vector,
+                id=str(uuid.uuid5(uuid.NAMESPACE_DNS, chave)),
+                vector=vetor.tolist(),
                 payload={
                     "project_id": project_id,
                     "doc_id": doc_id,
@@ -803,7 +813,19 @@ class SemanticSearch:
                 collection_name=self.collection_name,
                 points=points
             )
-            print(f"[QDRANT] {len(points)} parágrafos indexados para o documento ID {doc_id} no projeto {project_id}")
+            # Só depois de gravar: apaga o que sobrou da indexação anterior.
+            self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=Filter(
+                    must=[
+                        FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+                        FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+                        FieldCondition(key="media_type", match=MatchValue(value="doc")),
+                    ],
+                    must_not=[HasIdCondition(has_id=[p.id for p in points])],
+                ),
+            )
+            print(f"[QDRANT] {len(points)} trechos indexados para o documento ID {doc_id} no projeto {project_id}")
 
     def delete_production_doc_vectors(self, project_id: int, doc_id: int):
         """Remove todos os vetores indexados de um documento de produção."""
