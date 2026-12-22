@@ -292,18 +292,24 @@ class SemanticSearch:
             )
             print(f"[QDRANT] {len(points)} frames de B-roll indexados para projeto {project_id}, vídeo {video_id}")
 
+    @staticmethod
+    def _filtro_quadros(project_id: int, video_id: int) -> Filter:
+        """Quadros descritos de um vídeo. A fala de B-roll também é gravada como 'broll'; só ela tem speaker_id."""
+        return Filter(must=[
+            FieldCondition(key="project_id", match=MatchValue(value=project_id)),
+            FieldCondition(key="video_id", match=MatchValue(value=video_id)),
+            FieldCondition(key="media_type", match=MatchValue(value="broll")),
+            IsEmptyCondition(is_empty=PayloadField(key="speaker_id")),
+        ])
+
     def delete_video_broll_points(self, project_id: int, video_id: int) -> None:
-        """Remove os pontos de B-roll (frames) de um vídeo — evita órfãos ao reanalisar."""
+        """Remove os quadros de um vídeo (a fala fica): evita órfãos ao reanalisar."""
         if not self.is_available or not self.client:
             return
         try:
             self.client.delete(
                 collection_name=self.collection_name,
-                points_selector=Filter(must=[
-                    FieldCondition(key="project_id", match=MatchValue(value=project_id)),
-                    FieldCondition(key="video_id", match=MatchValue(value=video_id)),
-                    FieldCondition(key="media_type", match=MatchValue(value="broll")),
-                ]),
+                points_selector=self._filtro_quadros(project_id, video_id),
             )
         except Exception as e:
             print(f"[QDRANT] Erro ao limpar frames do vídeo {video_id}: {e}")
@@ -526,18 +532,10 @@ class SemanticSearch:
 
     def get_video_vision_frames(self, project_id: int, video_id: int):
         """Recupera todas as descrições de frames do B-Roll indexadas no Qdrant para este vídeo."""
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
-        query_filter = Filter(
-            must=[
-                FieldCondition(key="project_id", match=MatchValue(value=project_id)),
-                FieldCondition(key="video_id", match=MatchValue(value=video_id)),
-                FieldCondition(key="media_type", match=MatchValue(value="broll"))
-             ]
-        )
         try:
             response = self.client.scroll(
                 collection_name=self.collection_name,
-                scroll_filter=query_filter,
+                scroll_filter=self._filtro_quadros(project_id, video_id),
                 limit=100,
                 with_payload=True
             )
@@ -557,17 +555,10 @@ class SemanticSearch:
 
     def get_video_vision_frame_description(self, project_id: int, video_id: int, timestamp: float) -> str:
         """Recupera a descrição de um único frame de B-Roll indexado no Qdrant."""
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
         try:
             response = self.client.scroll(
                 collection_name=self.collection_name,
-                scroll_filter=Filter(
-                    must=[
-                        FieldCondition(key="project_id", match=MatchValue(value=project_id)),
-                        FieldCondition(key="video_id", match=MatchValue(value=video_id)),
-                        FieldCondition(key="media_type", match=MatchValue(value="broll"))
-                    ]
-                ),
+                scroll_filter=self._filtro_quadros(project_id, video_id),
                 limit=1000,
                 with_payload=True
             )
@@ -591,17 +582,10 @@ class SemanticSearch:
 
     def get_video_vision_points(self, project_id: int, video_id: int):
         """Recupera os pontos brutos (com IDs) das descrições de frames do B-Roll para reindexação."""
-        query_filter = Filter(
-            must=[
-                FieldCondition(key="project_id", match=MatchValue(value=project_id)),
-                FieldCondition(key="video_id", match=MatchValue(value=video_id)),
-                FieldCondition(key="media_type", match=MatchValue(value="broll"))
-            ]
-        )
         try:
             response = self.client.scroll(
                 collection_name=self.collection_name,
-                scroll_filter=query_filter,
+                scroll_filter=self._filtro_quadros(project_id, video_id),
                 limit=2000,
                 with_payload=True
             )
@@ -633,7 +617,7 @@ class SemanticSearch:
 
     def trocar_nos_textos(self, project_id: int, trocas: list, tolerancia: float = 0.6) -> int:
         """Aplica trocas de nome (nlp/nomes_nos_textos.py) aos textos de imagem do índice, numa varredura
-        só, e refaz apenas os vetores que mudaram. Fala transcrita (interview/video) fica de fora.
+        só, e refaz apenas os vetores que mudaram. Fala transcrita fica de fora, inclusive a de B-roll.
 
         trocas: [(função, onde)], com onde = {} (projeto todo), {"photo_id"} ou {"video_id", "tempos"?}.
         """
@@ -646,7 +630,8 @@ class SemanticSearch:
             return "tempos" not in onde or any(abs((pay.get("start_time") or 0.0) - t) <= tolerancia for t in onde["tempos"])
 
         filtro = Filter(must=[FieldCondition(key="project_id", match=MatchValue(value=project_id)),
-                              FieldCondition(key="media_type", match=MatchAny(any=["broll", "photo"]))])
+                              FieldCondition(key="media_type", match=MatchAny(any=["broll", "photo"])),
+                              IsEmptyCondition(is_empty=PayloadField(key="speaker_id"))])
         mudou, pagina = 0, None
         while True:
             pontos, pagina = self.client.scroll(collection_name=self.collection_name, scroll_filter=filtro,
