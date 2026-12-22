@@ -129,6 +129,8 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Visão e rostos | Camada de detecção facial no Source Player (`Ctrl+Alt+B`; segurar `Alt` espia as caixas) | Beta |
 | Triagem | Triagem automática "Sistema 1" (Jev e Laya): categorias, rajadas, relatório da rodada e planos-sequência por trechos | Experimental |
 | Busca | Busca híbrida semântica + visual (CLIP local), "Encontrar similares" e busca em lote | Estável |
+| Busca | **Palavras exatas na fala**: `"som foi" "câmera foi"` lista todos os trechos em que aquilo foi dito, com o total e reprodução em sequência | Estável |
+| Busca | Busca por pessoa: onde ela aparece, fala ou é citada, pelo nome, apelido ou personagem | Beta |
 | Timeline e NLE | Timeline multipista: gaps, ripple/lift/extract, snapping, Sync Lock, J/L-cuts, marcadores, color labels | Estável |
 | Timeline e NLE | Ferramentas: lâmina, slip, slide, rolling, rate stretch, mão, zoom, seleção por caixa | Estável |
 | Timeline e NLE | Montagem de 3 pontos (Insert e Overwrite), Match Frame bidirecional, subclipes, replace edit, freeze frame | Estável |

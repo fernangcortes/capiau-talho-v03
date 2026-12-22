@@ -33,6 +33,8 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| **Busca por pessoa** | O filtro **Pessoas** mostra onde alguém aparece, fala ou é citado, pelo nome, apelido ou personagem. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
 | **Medidor estéreo, volume por pontos e Auto-Ducking** | O player ganhou medidor VU com pico e LED de clip; o volume pode variar por keyframes; a música abaixa sozinha sob a voz. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
@@ -69,7 +71,7 @@ O caminho completo, do material bruto ao arquivo final:
 | 2. Ingerir | Menu **Importar** › **Escanear a pasta watch/** | [2.1](#21-ingestão-de-mídias) |
 | 3. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | 4. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
-| 5. Buscar | Busca por significado e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| 5. Buscar | Busca por significado, por palavras exatas ou por pessoa, e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | 6. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
 | 7. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
 | 8. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
@@ -173,14 +175,39 @@ Cada tipo de material tem seu próprio limite de grupos, e ficam os maiores: 40 
 
 ### 2.5 Busca semântica híbrida e controles de playlist
 
-No campo de busca do topo, pesquise por conceitos (ex.: *"diretor falando sobre iluminação"* ou *"câmeras no set"*). A busca por significado retorna falas de entrevistas, quadros de B-roll e fotos no painel direito. Clicar em um resultado abre a mídia correspondente.
+O campo do topo procura de três jeitos. Digite, aperte `Enter`, e os resultados abrem no painel **Busca**, à direita.
+
+| Você quer… | Digite | O que volta |
+|---|---|---|
+| Achar **um** momento de que lembra mais ou menos | `diretor falando sobre iluminação` | Falas, B-rolls e fotos parecidos com a ideia, do mais para o menos parecido |
+| Reunir **todas** as vezes em que disseram algo | `"som foi" "câmera foi"` (com aspas) | A lista completa, com o total: *42 trechos em 36 vídeos* |
+| Achar onde uma pessoa aparece, fala ou é citada | `Ana`, com o filtro **Pessoas (rosto e fala)** | Rostos, falas dela e falas que a citam |
+
+**Por significado ou por palavras exatas?** A busca por significado entende a ideia, mas ordena por semelhança e nunca garante que mostrou tudo. A busca exata conta: ou a frase foi dita, ou não foi. Para um bordão de set, uma palavra-chave ou um compilado, use as aspas.
+
+**Como funciona a busca exata:**
+
+- Cada par de aspas é uma frase. Com várias, vale **qualquer uma** delas.
+- Maiúsculas, acentos e pontuação não importam: `camera foi` acha *"Câmera… foi!"*.
+- Só vale a palavra inteira, na mesma ordem. `corta` não acha *cortar*; escreva `"corta" "cortar"`.
+- O botão de **aspas**, no alto dos resultados, liga e desliga esse modo sem redigitar. Com ele ligado, separe as frases por vírgula.
+- Os ícones ao lado filtram por entrevistas, B-roll, fotos ou pessoas.
+- Acima de 500 trechos, aparecem os 500 primeiros e o total real.
+- Ela procura no que a **transcrição** escreveu. Vídeo sem transcrição não aparece, e uma palavra transcrita errada precisa ser procurada do jeito que está escrita, ou corrigida antes.
+- Não usa IA, não custa nada e funciona mesmo quando o índice de busca está indisponível.
+
+**Para montar um compilado:** busque as frases entre aspas, confira o total, clique em **Autoplay** e assista aos trechos em sequência. Se vier pouco, acrescente variações, como `"foi som"` ou `"câmera rodando"`.
+
+**Acervo indexado antes de 22/12/2026:** a busca por significado só conhecia o começo das falas longas. Para corrigir, feche o Talho e rode `python -m scripts.reindexar_falas --project N` (o número do projeto). A transcrição não muda.
+
+O que vale para todas:
 
 - **Agrupamento por arquivo.** Os resultados são deduplicados por mídia. Ocorrências adicionais do mesmo vídeo ficam numa seção expansível sob o cartão principal (**Ver mais ocorrências**).
 - **Pré-visualização ao passar o mouse.** Após 400 ms sobre um resultado, aparece um popover com um loop mudo de 5 segundos do trecho (ou a foto).
 - **Playlist e autoplay.** No topo dos resultados há os botões Retroceder, Autoplay e Avançar. Clicar em um cartão o destaca e ativa a playlist. No Autoplay, os vídeos tocam nos pontos certos e passam sozinhos ao próximo; as fotos ficam 4 segundos dentro da área do player.
 - **Abrir fotos no player.** Marque **Abrir fotos no player de vídeo** (na aba de fotos da biblioteca ou na barra de opções da busca; as duas caixas ficam sincronizadas) para que o clique em uma foto abra no player, e não no visualizador.
 - **Busca por similaridade em lote.** Selecione vários cartões na biblioteca e dispare a busca por similaridade visual; o sistema lista as mídias do acervo que mais se parecem com o conjunto.
-- **Explicações da busca (RAG).** Nos resultados da busca e nas recomendações da IA, uma breve justificativa diz *por que* aquele corte foi considerado relevante.
+- **Por que este resultado?** Na busca por significado, passe o mouse na nota do cartão para ver o tipo de correspondência: rosto, fala, imagem ou significado.
 - **Filtro por status.** O botão de status da barra da biblioteca alterna, a cada clique, entre *Todos os arquivos*, *Apenas analisados (IA)*, *Não analisados (pendentes)* e *Arquivos com erro*.
 
 ---

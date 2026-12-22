@@ -243,16 +243,18 @@
             <div class="container">
                 <div class="split split--reverse rc-split">
                     <div class="rc-copy">
-                        <p class="eyebrow" data-reveal>02 — Busca híbrida e visual</p>
-                        <h2 class="section-title" id="busca-titulo" data-reveal>Procure pelo que a imagem mostra, em português</h2>
-                        <p class="lead" data-reveal>Escreva como você descreveria o plano. A busca cruza transcrição, descrições e a própria imagem — e acha o trecho mesmo quando a palavra não aparece em lugar nenhum.</p>
+                        <p class="eyebrow" data-reveal>02 — Busca por significado, por palavras e por pessoa</p>
+                        <h2 class="section-title" id="busca-titulo" data-reveal>Procure pela ideia, pela frase exata ou por quem aparece</h2>
+                        <p class="lead" data-reveal>Escreva como você descreveria o plano, e a busca acha pelo sentido, mesmo quando a palavra não aparece em lugar nenhum. Ou ponha a frase entre aspas e receba todas as vezes em que ela foi dita.</p>
                         <div class="rc-stat" data-reveal>
-                            <span class="stat__value text-gradient">&lt; 5 ms</span>
-                            <span class="stat__label">para localizar o trecho exato, segundo o README do projeto</span>
+                            <span class="stat__value text-gradient">≈ 1 s</span>
+                            <span class="stat__label">para achar todas as falas com uma frase, em 548 vídeos e 106 mil palavras, num notebook sem GPU dedicada à IA</span>
                         </div>
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
+                            <li data-reveal><strong>Palavras exatas na fala.</strong> <q>som foi</q> <q>câmera foi</q>, entre aspas, traz todos os trechos e o total. O Autoplay toca um atrás do outro: é meio caminho para um compilado.</li>
+                            <li data-reveal><strong>Por pessoa:</strong> onde ela aparece, fala ou é citada, pelo nome, apelido ou personagem.</li>
                             <li data-reveal><strong>Visual, com CLIP multilíngue.</strong> Cada keyframe e foto de set vira um vetor na sua máquina: “contraluz na janela” acha o plano sem depender da descrição.</li>
-                            <li data-reveal><strong>Híbrida:</strong> texto, significado e imagem na mesma consulta, com a explicação de por que a IA relacionou cada trecho.</li>
+                            <li data-reveal><strong>Híbrida:</strong> nomes, significado e imagem na mesma consulta. Passe o mouse na nota para ver o tipo de correspondência.</li>
                             <li data-reveal><strong>Encontrar similares</strong> no card de foto, no lightbox e no inspetor de vídeo — e busca em lote, com vários cards selecionados.</li>
                             <li data-reveal><strong>Filtros por status:</strong> Todos, Analisados, Não analisados e Erros.</li>
                         </ul>
@@ -266,6 +268,7 @@
                             <button type="button" class="rc-pill" data-q="0" aria-pressed="true">contraluz na janela</button>
                             <button type="button" class="rc-pill" data-q="1" aria-pressed="false">diretor gesticulando…</button>
                             <button type="button" class="rc-pill" data-q="2" aria-pressed="false">mãos no vinil</button>
+                            <button type="button" class="rc-pill" data-q="3" aria-pressed="false">“som foi” “câmera foi”</button>
                         </div>
                         <div class="rc-panel" aria-hidden="true">
                             <div class="rc-panel__bar">
@@ -277,7 +280,7 @@
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
                                     <span class="bs-q"><span data-bs-q>contraluz na janela</span><i class="bs-caret"></i></span>
                                 </div>
-                                <p class="bs-status"><span data-bs-count>3 trechos</span><span class="bs-ms">trecho exato em &lt; 5 ms</span></p>
+                                <p class="bs-status"><span data-bs-count>3 trechos</span><span class="bs-ms" data-bs-modo>por significado</span></p>
                                 <ol class="bs-results" data-bs-results>
                                     <li class="bs-res is-on" style="--i: 0"><span class="th th--window"></span><span class="bs-res__main"><span class="bs-res__t">Silhueta da entrevistada contra a janela</span><span class="bs-res__m"><span class="mono">00:14:22:08</span><span class="bs-k bs-k--visual">visual</span></span></span><span class="bs-score"><b>0,94</b><i style="--s: 0.94"></i></span></li>
                                     <li class="bs-res is-on" style="--i: 1"><span class="th th--warm"></span><span class="bs-res__main"><span class="bs-res__t">Ensaio na sala com luz de fim de tarde</span><span class="bs-res__m"><span class="mono">01:02:10:16</span><span class="bs-k bs-k--visual">visual</span></span></span><span class="bs-score"><b>0,81</b><i style="--s: 0.81"></i></span></li>
@@ -289,7 +292,7 @@
                                 </div>
                             </div>
                         </div>
-                        <figcaption class="rc-cap">Ilustração: a consulta é digitada em português, os resultados chegam com a pontuação de semelhança e o tipo de correspondência (visual, descrição, transcrição), e “Encontrar similares” abre planos parecidos com o primeiro resultado.</figcaption>
+                        <figcaption class="rc-cap">Ilustração: a consulta é digitada em português, os resultados chegam com a pontuação de semelhança e o tipo de correspondência (visual, descrição, transcrição), e “Encontrar similares” abre planos parecidos com o primeiro resultado. Entre aspas, a busca lista todas as falas com aquelas palavras, sem pontuação.</figcaption>
                     </figure>
                 </div>
             </div>
