@@ -374,7 +374,9 @@ def filtros_ken_burns(bloco_kb: dict, duracao_clipe_s: float, delta_tempo_s: flo
     dur = max(float(duracao_clipe_s), 1e-6)
     delta = max(float(delta_tempo_s or 0.0), 0.0)
 
-    filtros: List[str] = []
+    # A foto entra com `-loop 1`, a 25 fps, e o zoompan (d=1) devolve um quadro por quadro
+    # recebido: a 30 fps faltava 1/6 dos quadros e o fim do movimento saia congelado.
+    filtros: List[str] = [f"fps={_n(fps)}"]
 
     # Rotacao vem do transform (KB substitui so scale/x/y - player.js:2189).
     canvas_w, canvas_h = w, h
