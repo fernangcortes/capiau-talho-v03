@@ -50,7 +50,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Formatos aceitos no endpoint de importação
 _MAX_ANINHAMENTO = 8
-SUPPORTED_EXTENSIONS = [".otio", ".xml", ".edl", ".fcpxml"]
+SUPPORTED_EXTENSIONS = [".otio", ".xml", ".edl", ".fcpxml", ".kdenlive"]
 
 # Rótulos de pista gravados pelo nosso export ("{track_id} {name}") e usados
 # pelos NLEs que preservam nomes. "V1", "A2", "T1" e "AI" viram IDs; o resto vira nome.
@@ -727,6 +727,14 @@ def read_timeline_file_to_ir(path: Path, edl_fps: Optional[float] = None) -> Dic
     if suffix == ".fcpxml":
         from src.export.fcpxml_import import parse_fcpxml_text
         return parse_fcpxml_text(path.read_text(encoding="utf-8-sig", errors="replace"))
+    if suffix == ".kdenlive":
+        from src.export.kdenlive_import import parse_kdenlive_text
+        # O Kdenlive guarda as legendas ao lado do projeto, em "<projeto>.kdenlive.ass"
+        ao_lado = sorted(p for p in path.parent.iterdir()
+                         if p.name.startswith(path.name) and p.suffix.lower() in (".ass", ".srt"))
+        return parse_kdenlive_text(
+            path.read_text(encoding="utf-8-sig", errors="replace"),
+            [(p.name.removeprefix(f"{path.name}.enviada."), p.read_text(encoding="utf-8-sig", errors="replace")) for p in ao_lado])
 
     if suffix == ".edl" and not edl_fps:
         edl_fps = _fps_provavel_do_edl(path.read_text(encoding="utf-8", errors="replace"))

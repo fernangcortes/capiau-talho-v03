@@ -13,7 +13,7 @@ import sqlite3
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -26,6 +26,7 @@ from src.api.security import (
     validate_upload_filename,
 )
 from src.db.connection import get_db
+from src.export.legendas_import import EXTENSOES as EXTENSOES_LEGENDA
 from src.export.otio_import import (
     SUPPORTED_EXTENSIONS,
     analisar_timeline_file,
@@ -34,21 +35,32 @@ from src.export.otio_import import (
 )
 
 router = APIRouter(tags=["Importação de timeline"])
+_MAX_LEGENDAS = 20
 
 
 @asynccontextmanager
-async def _arquivo_temporario(file: UploadFile):
-    """Grava o upload num temporário, entrega (caminho, nome original) e apaga no fim."""
+async def _arquivo_temporario(file: UploadFile, legendas: Optional[List[UploadFile]] = None):
+    """Grava o upload num temporário, entrega (caminho, nome original) e apaga no fim.
+
+    As legendas (.ass/.srt) ficam ao lado, como o Kdenlive faz: "<temporário>.enviada.<nome>".
+    """
     nome = validate_upload_filename(file.filename, allowed_exts=set(SUPPORTED_EXTENSIONS))
     fd, bruto = tempfile.mkstemp(prefix="capiau_import_", suffix=Path(nome).suffix.lower())
     os.close(fd)
     caminho = Path(bruto)
+    gravados = [caminho]
     try:
         await stream_upload_to_file(
             file, caminho, max_bytes=get_max_timeline_upload_bytes(), label="arquivo de timeline")
+        for legenda in (legendas or [])[:_MAX_LEGENDAS]:
+            nome_legenda = validate_upload_filename(legenda.filename, allowed_exts=set(EXTENSOES_LEGENDA))
+            gravados.append(caminho.with_name(f"{caminho.name}.enviada.{nome_legenda}"))
+            await stream_upload_to_file(
+                legenda, gravados[-1], max_bytes=get_max_timeline_upload_bytes(), label="arquivo de legenda")
         yield caminho, nome
     finally:
-        caminho.unlink(missing_ok=True)
+        for gravado in gravados:
+            gravado.unlink(missing_ok=True)
 
 
 def _executar(project_id: int, funcao, *args, **kwargs) -> Dict[str, Any]:
@@ -88,10 +100,11 @@ async def analisar_importacao(
     escolhas: Optional[str] = Form(None),
     edl_fps: Optional[float] = Form(None),
     file: UploadFile = File(...),
+    legendas: List[UploadFile] = File(default=[]),
 ):
-    """Mostra pistas, mídias encontradas e perdas de um .otio/.xml/.edl/.fcpxml, sem gravar nada."""
+    """Mostra pistas, mídias encontradas e perdas de um .otio/.xml/.edl/.fcpxml/.kdenlive, sem gravar nada."""
     fps, mapa = _fps_valido(edl_fps), _ler_escolhas(escolhas)
-    async with _arquivo_temporario(file) as (caminho, nome):
+    async with _arquivo_temporario(file, legendas) as (caminho, nome):
         return await run_in_threadpool(
             _executar, project_id, analisar_timeline_file, caminho,
             source_filename=nome, edl_fps=fps, escolhas=mapa)
@@ -104,10 +117,11 @@ async def confirmar_importacao(
     escolhas: Optional[str] = Form(None),
     edl_fps: Optional[float] = Form(None),
     file: UploadFile = File(...),
+    legendas: List[UploadFile] = File(default=[]),
 ):
     """Grava a timeline. Clipe sem mídia entra como offline, na posição original."""
     fps, mapa = _fps_valido(edl_fps), _ler_escolhas(escolhas)
-    async with _arquivo_temporario(file) as (caminho, nome):
+    async with _arquivo_temporario(file, legendas) as (caminho, nome):
         return await run_in_threadpool(
             _executar, project_id, import_timeline_file, caminho, name_override=name,
             source_filename=nome, manter_offline=True, escolhas=mapa, edl_fps=fps)

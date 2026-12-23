@@ -278,7 +278,8 @@ export function montarElementoTitulo(doc, clip, relTimeS, escala = 1) {
     // navegador limita a caixa absoluta a (100% − left), metade do quadro no centro, e uma
     // linha de 42 caracteres (~965 px em Inter 600 44 px num quadro de 1920) quebrava de novo
     // (3 linhas na tela e no arquivo). As linhas já vêm prontas do agrupamento (42×2).
-    if (leg) el.style.width = "max-content";
+    // Título importado (`semQuebra`): no editor de origem ele não quebra perto da borda.
+    if (leg || clip.semQuebra) el.style.width = "max-content";
     el.style.lineHeight = String(clip.lineHeight || 1.2);
 
     const bgVal = clip.backgroundColor;

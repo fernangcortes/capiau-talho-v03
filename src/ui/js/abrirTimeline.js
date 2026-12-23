@@ -3,7 +3,7 @@ import { STATE } from "./state.js";
 import { CapIAuAPI } from "./api.js";
 import { SEQUENCE_MANAGER } from "./timelineState.js";
 import { resolveTargetContext, showConfirmModal } from "./dialogs.js";
-import { abrirImportacao, criarJanela, ehArquivoDeTimeline, mensagemDoErro, motivoDaRecusa } from "./importarTimeline.js";
+import { abrirImportacao, criarJanela, ehArquivoDeTimeline, mensagemDoErro, motivoDaRecusa, separarArquivos } from "./importarTimeline.js";
 import { escapar, formatarData, formatarDuracao, htmlMiniatura, montarLista, plural } from "./timelineCatalogo.js";
 
 const ABAS = [["edicao", "Timelines"], ["export", "Cópias de exportação"], ["clone", "Clones de IA"]];
@@ -237,10 +237,11 @@ export async function abrirPainelTimelines(anchorEl = null) {
         e.preventDefault();
     });
     // Soltar um arquivo de timeline aqui leva direto à conferência da importação
-    janela.aoSoltar(arquivo => {
+    janela.aoSoltar(arquivos => {
+        const arquivo = separarArquivos(arquivos).arquivo || arquivos[0];
         if (!ehArquivoDeTimeline(arquivo)) return avisar(motivoDaRecusa(arquivo.name), "warning");
         janela.fechar();
-        abrirImportacao(anchorEl, arquivo);
+        abrirImportacao(anchorEl, arquivos);
     });
 
     marcar();

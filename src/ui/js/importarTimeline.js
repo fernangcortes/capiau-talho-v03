@@ -15,7 +15,14 @@ const ICONE = {
 };
 
 export function ehArquivoDeTimeline(arquivo) {
-    return /\.(otio|xml|edl|fcpxml)$/i.test(arquivo?.name || "");
+    return /\.(otio|xml|edl|fcpxml|kdenlive)$/i.test(arquivo?.name || "");
+}
+
+/** Separa o que foi solto ou escolhido junto: a timeline e as legendas dela (o Kdenlive as grava à parte). */
+export function separarArquivos(arquivos) {
+    const legendas = arquivos.filter(a => /\.(ass|srt)$/i.test(a?.name || ""));
+    const outros = arquivos.filter(a => a && !legendas.includes(a));
+    return { arquivo: outros.find(ehArquivoDeTimeline) || outros[0] || null, legendas };
 }
 
 /** Janela no padrão do Talho: cabeçalho, corpo e rodapé; Esc e clique fora fecham. */
@@ -79,7 +86,8 @@ export function criarJanela(doc, { id, titulo, icone, largura }) {
         e.preventDefault();
         e.stopPropagation();
         caixa.classList.remove("soltando");
-        if (aoSoltar) arquivoSolto(e.dataTransfer).then(arquivo => arquivo && aoSoltar?.(arquivo));
+        const demais = [...(e.dataTransfer?.files || [])].slice(1);  // depois do evento a lista fica vazia
+        if (aoSoltar) arquivoSolto(e.dataTransfer).then(arquivo => arquivo && aoSoltar?.([arquivo, ...demais]));
     });
     doc.body.appendChild(fundo);
     return {
@@ -104,12 +112,11 @@ export function arquivoSolto(transferencia) {
 /** Por que o arquivo não serve e, se for o projeto de um editor, como exportar a timeline dele. */
 export function motivoDaRecusa(nome) {
     const dica = {
-        kdenlive: "É o projeto do Kdenlive. Exporte a timeline como OpenTimelineIO (.otio) e importe esse arquivo.",
         prproj: "É o projeto do Premiere. Exporte a sequência como Final Cut Pro XML (.xml) e importe esse arquivo.",
         drp: "É o projeto do Resolve. Exporte a timeline como .otio, .fcpxml ou .xml e importe esse arquivo.",
         fcpxmld: "Abra a pasta .fcpxmld e escolha o Info.fcpxml que está dentro dela.",
     }[String(nome).toLowerCase().split(".").pop()];
-    return dica || `"${nome}" não é um arquivo de timeline. Use .otio, .xml, .edl ou .fcpxml.`;
+    return dica || `"${nome}" não é um arquivo de timeline. Use .kdenlive, .otio, .xml, .edl ou .fcpxml.`;
 }
 
 export function mensagemDoErro(e) {
@@ -134,13 +141,14 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
     const projeto = STATE.currentProjectId;
     const janela = criarJanela(doc, { id: "importar-timeline-dialog", titulo: "Importar timeline", icone: "fa-file-import", largura: 720 });
     if (!janela) return;
-    const est = { arquivo: null, dados: null, escolhas: {}, filtro: "todas", localizando: null, fps: null, pedido: 0, nome: null };
+    const est = { arquivo: null, dados: null, escolhas: {}, filtro: "todas", localizando: null, fps: null, pedido: 0, nome: null, legendas: [] };
     const seletor = doc.createElement("input");
     seletor.type = "file";
-    seletor.accept = ".otio,.xml,.edl,.fcpxml";
+    seletor.accept = ".otio,.xml,.edl,.fcpxml,.kdenlive,.ass,.srt";
+    seletor.multiple = true;
     seletor.hidden = true;
     janela.caixa.appendChild(seletor);
-    seletor.addEventListener("change", () => { if (seletor.files[0]) receber(seletor.files[0]); seletor.value = ""; });
+    seletor.addEventListener("change", () => { if (seletor.files[0]) receber([...seletor.files]); seletor.value = ""; });
     janela.aoSoltar(receber);
 
     function telaEscolher(erro = "") {
@@ -151,16 +159,23 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
             <button type="button" class="tl-soltar" data-acao="escolher">
                 <i class="fa-solid fa-file-import"></i>
                 <span>Solte o arquivo da timeline aqui ou clique para escolher</span>
-                <small>Kdenlive: .otio · Premiere: .xml · Resolve: .otio, .xml ou .edl · Final Cut: .fcpxml</small>
+                <small>Kdenlive: .kdenlive (com o .ass, se houver legenda) ou .otio · Premiere: .xml · Resolve: .otio, .xml ou .edl · Final Cut: .fcpxml</small>
             </button>
             ${erro ? `<p class="tl-erro" role="alert">${escapar(erro)}</p>` : ""}`;
         janela.rodape.innerHTML = `<span class="tl-dica">Nada é gravado antes de você conferir</span><button type="button" class="tl-btn" data-acao="cancelar">Cancelar</button>`;
         janela.corpo.querySelector("button").focus();
     }
 
-    async function receber(arquivo) {
+    async function receber(arquivos) {
+        const { arquivo, legendas } = separarArquivos(arquivos);
+        if (!arquivo && legendas.length) {
+            // Legenda solta com o projeto já aberto na conferência: só relê, sem perder as escolhas
+            if (!est.dados || !/\.kdenlive$/i.test(est.arquivo.name)) return telaEscolher("A legenda entra junto com o projeto do Kdenlive: solte o .kdenlive e o arquivo de legenda.");
+            est.legendas = legendas;
+            return analisar();
+        }
         if (!ehArquivoDeTimeline(arquivo)) return telaEscolher(motivoDaRecusa(arquivo.name));
-        Object.assign(est, { arquivo, dados: null, fps: null, escolhas: {}, filtro: "todas", localizando: null, nome: null });
+        Object.assign(est, { arquivo, legendas: /\.kdenlive$/i.test(arquivo.name) ? legendas : [], dados: null, fps: null, escolhas: {}, filtro: "todas", localizando: null, nome: null });
         janela.corpo.innerHTML = `<p class="tl-vazio"><i class="fa-solid fa-circle-notch fa-spin"></i> Lendo ${escapar(arquivo.name)}…</p>`;
         janela.rodape.innerHTML = `<span class="tl-dica"></span><button type="button" class="tl-btn" data-acao="cancelar">Cancelar</button>`;
         janela.manterFoco();
@@ -172,7 +187,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
         const primeira = !est.dados;
         janela.caixa.classList.toggle("ocupada", !primeira);
         try {
-            const dados = await CapIAuAPI.analisarImportacao(projeto, est.arquivo, { escolhas: est.escolhas, edlFps: fpsDoEdl() });
+            const dados = await CapIAuAPI.analisarImportacao(projeto, est.arquivo, { escolhas: est.escolhas, edlFps: fpsDoEdl(), legendas: est.legendas });
             if (pedido !== est.pedido || !janela.aberta) return;
             est.dados = dados;
             // Sem escolha ainda: mostra o frame rate que o servidor deduziu do EDL
@@ -194,6 +209,8 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
     function telaConferir() {
         const d = est.dados;
         const { vem, fora } = frasesDoConteudo(d.contagem);
+        if (d.contagem?.ajustes_de_imagem) vem.push(plural(d.contagem.ajustes_de_imagem, "ajuste de posição, zoom, cor ou desfoque", "ajustes de posição, zoom, cor ou desfoque"));
+        if (d.contagem?.legendas && !vem.some(t => t.includes("legenda"))) vem.push(plural(d.contagem.legendas, "legenda", "legendas"));
         janela.sub.textContent = est.arquivo.name;
         janela.sub.title = est.arquivo.name;
         janela.acoes.innerHTML = `<button type="button" class="tl-btn" data-acao="escolher">Trocar arquivo</button>`;
@@ -266,7 +283,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
         janela.rodape.querySelectorAll("button").forEach(b => { b.disabled = true; });
         botao.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Importando';
         try {
-            const r = await CapIAuAPI.confirmarImportacao(projeto, est.arquivo, { nome: est.nome, escolhas: est.escolhas, edlFps: fpsDoEdl() });
+            const r = await CapIAuAPI.confirmarImportacao(projeto, est.arquivo, { nome: est.nome, escolhas: est.escolhas, edlFps: fpsDoEdl(), legendas: est.legendas });
             window.logManager?.log("Timeline", `Importação de ${est.arquivo.name}: ${r.clips_imported} clipe(s), ${r.tracks} pista(s), ${r.clips_offline} offline.`, "ACTION");
             janela.fechar();
             if (abrir) await window.sequenceTabsManager.openSavedTimeline(r.timeline_id);
@@ -307,6 +324,6 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
         if (e.target.dataset.el === "fps") { est.fps = e.target.value; analisar(); }
     });
 
-    if (arquivoInicial) receber(arquivoInicial);
+    if (arquivoInicial) receber([arquivoInicial].flat());
     else telaEscolher();
 }
