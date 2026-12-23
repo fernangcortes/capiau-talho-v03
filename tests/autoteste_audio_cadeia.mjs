@@ -175,7 +175,9 @@ class FakeContexto {
         return new FakeNo("comp", this);
     }
     createGain() {
-        return new FakeNo("makeup", this);
+        // criarNosCadeia cria primeiro o makeup e depois o reforço (nó só do player ao vivo).
+        this._ganhos = (this._ganhos || 0) + 1;
+        return new FakeNo(this._ganhos === 1 ? "makeup" : "reforco", this);
     }
 }
 
@@ -336,7 +338,7 @@ for (const { efeitos, comGate } of combinacoes) {
     );
 
     assert.deepStrictEqual(ctxMod.connectLog, ctxOra.connectLog, `Sequencia de connect divergiu no caso #${totalTestadas}`);
-    assert.deepStrictEqual(ctxMod.disconnectLog, ctxOra.disconnectLog, `Sequencia de disconnect divergiu no caso #${totalTestadas}`);
+    assert.deepStrictEqual(ctxMod.disconnectLog.filter(n => n !== "reforco"), ctxOra.disconnectLog, `Sequencia de disconnect divergiu no caso #${totalTestadas}`);
 
     assert.strictEqual(nosMod.hpf.frequency.value, nosOra.hpf.frequency.value);
     assert.strictEqual(nosMod.low.gain.value, nosOra.low.gain.value);

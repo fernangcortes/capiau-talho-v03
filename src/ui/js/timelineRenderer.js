@@ -8,6 +8,8 @@ import { themeColor, THEME_CHANGED_EVENT } from "./themeTokens.js";
 import { applyTrackMode } from "./trackColors.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { amostrarClipVolume } from "./automacaoFaixa.js";
+import { nivelVolumeClipe } from "./audioCadeia.js";
+import { formatarNivelDb } from "./volumeClipe.js";
 import { desenharFaixaVolume, desenharPilulaFaixaVolume } from "./timelineFaixa.js";
 
 // Paleta de cores para pistas de vídeo (V1 roxo/íris clássico NLE, V2 ciano B-roll, etc.)
@@ -2083,6 +2085,15 @@ export class CapiauTimelineRenderer {
                 currentTextX += ctx.measureText(speedBadgeText + " ").width;
             }
 
+            const nivelVolume = laneKind === "audio" ? nivelVolumeClipe(cut.effects) : 1;
+            if (nivelVolume > 1) {
+                // Reforço acima de 0 dB: visível sem abrir o inspetor
+                const reforcoTexto = `[${formatarNivelDb(nivelVolume)}]`;
+                ctx.fillStyle = "#f59e0b";
+                ctx.fillText(reforcoTexto, currentTextX, clipY + 14);
+                currentTextX += ctx.measureText(reforcoTexto + " ").width;
+            }
+
             ctx.fillStyle = cut.disabled === true ? "rgba(180, 180, 195, 0.65)" : this.colors.textPrimary;
             ctx.fillText(label, currentTextX, clipY + 14);
             ctx.restore();
@@ -2311,12 +2322,7 @@ export class CapiauTimelineRenderer {
 
         // 2. Volume do clipe
         const effects = Array.isArray(cut.effects) ? cut.effects : [];
-        const volEff = effects.find(e => e && e.type === "volume");
-        let clipVol = 1.0;
-        if (volEff && volEff.disabled !== true) {
-            const rawVol = volEff.level !== undefined ? volEff.level : (volEff.gain !== undefined ? volEff.gain : 1.0);
-            clipVol = (typeof rawVol === "number" && Number.isFinite(rawVol)) ? rawVol : 1.0;
-        }
+        const clipVol = nivelVolumeClipe(effects);
 
         // 3. Ganho da dinâmica (makeup_db)
         const dynEff = effects.find(e => e && e.type === "audio_dynamics");

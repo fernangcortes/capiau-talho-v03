@@ -9,7 +9,7 @@ import { PlayerTextOverlayManager } from "./playerTextOverlay.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { themeColor } from "./themeTokens.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
-import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarEfeitosAudio, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
+import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarCadeiaAoVivo, nivelVolumeClipe, carregarLimitador, criarLimitador, ligarSaidaMedidor, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
 import { amostrarClipVolume } from "./automacaoFaixa.js";
 
 // Foco global do teclado para players: "source" ou "program"
@@ -5697,12 +5697,7 @@ export class ProgramPlayer {
 
         // Volume do clipe individual
         const effects = cut.effects || [];
-        const clipVolEff = effects.find(e => e && e.type === "volume");
-        let clipVol = 1.0;
-        if (clipVolEff && !clipVolEff.disabled) {
-            const rawVol = clipVolEff.level !== undefined ? clipVolEff.level : (clipVolEff.gain !== undefined ? clipVolEff.gain : 1.0);
-            clipVol = (typeof rawVol === "number" && Number.isFinite(rawVol)) ? rawVol : 1.0;
-        }
+        const clipVol = nivelVolumeClipe(effects);
 
         // Audio Fade-in / Fade-out duration (APENAS fades de borda isolados, sem transitionId)
         let fadeVol = 1.0;
@@ -5729,8 +5724,13 @@ export class ProgramPlayer {
         const localTimeS = Math.max(0, (currentFrame - startFrame) / (fps || 24));
         const autoVol = typeof amostrarClipVolume === "function" ? amostrarClipVolume(cut, localTimeS) : 1.0;
         const rawFinalVol = vol * clipVol * autoVol * fadeVol * forcedGain;
-        const finalVol = (typeof rawFinalVol === "number" && Number.isFinite(rawFinalVol)) ? Math.max(0, Math.min(1.0, rawFinalVol)) : 1.0;
-        el.volume = ((track && track.muted) || cut.disabled || isHighSpeedOrReverse) ? 0 : finalVol;
+        // `el.volume` para em 1: acima de 0 dB, o que passa de 1 vai no nó `reforco` do grafo e o
+        // elemento leva o resto. Teto do produto = max(1, volume do clipe), igual ao export.
+        const reforco = Math.max(1.0, clipVol);
+        const semSom = (track && track.muted) || cut.disabled || isHighSpeedOrReverse;
+        const volumeCom = (ganho) => semSom ? 0
+            : (Number.isFinite(rawFinalVol) ? Math.max(0, Math.min(1.0, rawFinalVol / ganho)) : 1.0);
+        el.volume = volumeCom(reforco);
 
         if (this.isPlaying && this.playbackSpeed > 0 && !isHighSpeedOrReverse && el.paused) {
             this._retomarContextoAudioAoVivo();
@@ -5740,9 +5740,18 @@ export class ProgramPlayer {
         }
 
         // Ajustes de áudio AO VIVO (Etapa 2) e roteamento para medidor estéreo (Task 19)
-        if (this._efeitosAudioAoVivo(effects)) this.aplicarAudioAoVivo(el, effects);
-        else if (this.isPlaying && !el.paused && el.volume > 0) this.rotearParaMedidorAoVivo(el);
-        else this.liberarAudioAoVivo(el);
+        const paramsAoVivo = this._efeitosAudioAoVivo(effects);
+        if (paramsAoVivo && !this.isPlaying && !paramsAoVivo.eqOn && !paramsAoVivo.dynOn) {
+            // Só reforço e parado: nada soa, então não acorda o AudioContext à toa.
+        } else if (paramsAoVivo) {
+            const noGrafo = this.aplicarAudioAoVivo(el, effects);
+            // Sem grafo (contexto ainda suspenso) não há reforço: toca a 0 dB, nunca mais baixo.
+            if (!noGrafo && reforco > 1) el.volume = volumeCom(1.0);
+        } else if (!(this.isPlaying && !el.paused && el.volume > 0 && this.rotearParaMedidorAoVivo(el))) {
+            // Também quando o medidor não aceita o elemento: o grafo do clipe anterior
+            // (reforço, EQ) não pode continuar valendo neste.
+            this.liberarAudioAoVivo(el);
+        }
     }
 
     syncAudioTracks(cuts, currentFrame) {
@@ -5751,6 +5760,7 @@ export class ProgramPlayer {
         if (!audioTracks.length) return;
         const seen = new Set();
         const fps = TIMELINE_STATE?.fps || 24;
+        this._sincronizarLimitadorMix(cuts);
 
         audioTracks.forEach(track => {
             seen.add(track.id);
@@ -5931,6 +5941,10 @@ export class ProgramPlayer {
                 grafos: new WeakMap(),  // el -> grafo; a fonte NUNCA é criada duas vezes
                 ativos: new Set(),      // grafos roteados (para religar o gate quando o módulo chegar)
                 medidor: null,
+                limitador: null,        // nó único do mix, criado no primeiro reforço
+                limitadorPedido: false,
+                limitadorLigado: false,
+                limitadorPromessa: null,
                 gatePronto: false,
                 gateFalhou: false,
                 gatePromessa: null,
@@ -5970,6 +5984,7 @@ export class ProgramPlayer {
             if (typeof ctx.createAnalyser === "function" && typeof ctx.createChannelSplitter === "function") {
                 try {
                     est.medidor = criarBarramentoMedidor(ctx) || false;
+                    this._sincronizarLimitadorMix();
                 } catch (err) {
                     console.warn("[player] barramento do medidor indisponível; usando destino direto:", err);
                     est.medidor = false;
@@ -5981,6 +5996,34 @@ export class ProgramPlayer {
         return (est.medidor && typeof est.medidor === "object" && est.medidor.entrada)
             ? est.medidor.entrada
             : ctx.destination;
+    }
+
+    /**
+     * Com algum clipe acima de 0 dB na timeline, o mix passa pelo mesmo limitador do export.
+     * Sem reforço o barramento fica como sempre foi. Custo por quadro: comparar uma referência.
+     */
+    _sincronizarLimitadorMix(cuts) {
+        const est = this._estadoAudioAoVivo();
+        if (cuts && cuts !== this._cutsDoLimitador) {
+            this._cutsDoLimitador = cuts;
+            est.limitadorPedido = cuts.some(c => c && nivelVolumeClipe(c.effects) > 1);
+        }
+        if (!est.ctx || !est.medidor || est.limitadorPedido === est.limitadorLigado) return;
+        if (est.limitadorPedido && !est.limitador) {
+            if (!est.limitadorPromessa) {
+                est.limitadorPromessa = carregarLimitador(est.ctx).then(res => {
+                    est.limitador = res === false ? null : criarLimitador(est.ctx);
+                    if (est.limitador) this._sincronizarLimitadorMix();
+                }).catch(err => console.warn("[player] limitador do mix não carregou; som segue sem ele:", err));
+            }
+            return;
+        }
+        try {
+            ligarSaidaMedidor(est.medidor, est.ctx.destination, est.limitador, est.limitadorPedido);
+            est.limitadorLigado = est.limitadorPedido;
+        } catch (err) {
+            console.error("[player] falha ao religar a saída do mix:", err);
+        }
     }
 
     /** Carrega o worklet do gate uma única vez; falha fica registrada e visível. */
@@ -6013,7 +6056,7 @@ export class ProgramPlayer {
      * Retorna null quando não há efeito de áudio ativo.
      */
     _efeitosAudioAoVivo(efeitos) {
-        return normalizarEfeitosAudio(efeitos);
+        return normalizarCadeiaAoVivo(efeitos);
     }
 
     /**
@@ -6129,7 +6172,8 @@ export class ProgramPlayer {
             est.retomadas++;
             ctx.resume().then(() => {
                 est.retomadas = 0;
-                this.aplicarAudioAoVivo(el, efeitos);
+                // Reforço muda junto com `el.volume`: quem o liga é o próximo sync, não esta volta.
+                if (!(p.reforco > 1)) this.aplicarAudioAoVivo(el, efeitos);
             }).catch(err => console.warn("[player] AudioContext suspenso; áudio ao vivo adiado:", err));
             return false;
         }
@@ -6170,7 +6214,8 @@ export class ProgramPlayer {
      */
     rotearParaMedidorAoVivo(el) {
         if (!el || typeof el !== "object") return false;
-        if (!this.audioAoVivoDisponivel() || !this.el("program-audio-meter")) return false;
+        const pedidoPeloMix = this._estadoAudioAoVivo().limitadorPedido;
+        if (!this.audioAoVivoDisponivel() || !(pedidoPeloMix || this.el("program-audio-meter"))) return false;
         const ctx = this._ctxAudioAoVivo();
         if (!ctx) return false;
         if (ctx.state !== "running") {

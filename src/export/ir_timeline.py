@@ -15,9 +15,9 @@ das funções abaixo: é o que mantém os formatos iguais entre os leitores.
 import uuid
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-# Maior nível linear do volume de clipe que o editor e o render aceitam (1.0 = 0 dB).
-# Quem criar o reforço acima de 0 dB muda só este número: os leitores passam a trazê-lo.
-NIVEL_MAXIMO_CLIPE = 1.0
+# Maior nível linear do volume de clipe que o editor e o render aceitam: +15 dB (1.0 = 0 dB).
+# Único lugar no lado Python (o render importa daqui); o par em JS está em audioCadeia.js.
+NIVEL_MAXIMO_CLIPE = 5.6234
 
 COR_MARCADOR = "#06b6d4"  # a de `addMarker` em timelineState.js
 

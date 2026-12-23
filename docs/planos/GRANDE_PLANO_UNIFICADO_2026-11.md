@@ -266,7 +266,7 @@
 
    | Recurso encontrado | Onde apareceu | No Talho hoje | O que falta |
    | :--- | :--- | :--- | :--- |
-   | **Reforço de volume acima de 0 dB** | 33 clipes a +13 dB num `.fcpxml`, 2 no Resolve | Não existe: o volume do clipe para em 0 dB | Ferramenta nova: ganho de clipe, igual no player e no FFmpeg |
+   | **Reforço de volume acima de 0 dB** | 33 clipes a +13 dB num `.fcpxml`, 2 no Resolve | 🟡 Pronto na branch (`eecb4b0`, 22/12/2026): volume do clipe até +15 dB, igual no player e no FFmpeg | Teste manual, merge na `main` e documentação de uso |
    | **Sequência aninhada / clipe composto** | Premiere, Resolve e Final Cut | Não existe: a importação abre em clipes soltos | Ferramenta nova: sequência dentro de sequência (base: abas do `2D`) |
    | **Multicam** | 1 arquivo do Final Cut | Não existe: entra só o ângulo ativo | Ferramenta nova |
    | **Zoom e posição animados** (*keyframes*) | Resolve, Premiere e Final Cut | Há Transform/Crop fixos (`2C`) | Animar Transform/Crop; trazer primeiro os valores fixos |

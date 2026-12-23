@@ -4,7 +4,7 @@
 //   2. Adjustment Layer entre pistas intermediárias (empilhamento N pistas, bypass e chamada legada)
 //   3. Defeito #6 — Reverso alinhado ao Export (out - 1 frame, speeds 1x/2x/0.5x, hard_boundaries)
 //   4. Fase 4 (computeContentRect) + Fase 5 (normalizeCropInset) + paridade mídia vs transform overlay
-//   5. #adj-volume-slider (min="0" max="100") e setClipVolume (clamp <= 1.0)
+//   5. #adj-volume-slider (min="0" max="100") e setClipVolume (clamp em +15 dB)
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -731,9 +731,9 @@ console.log("\n▶ Cenário 4: computeContentRect, paridade applyMediaEffects/sy
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CENÁRIO 5 — #adj-volume-slider (max="100") e setClipVolume (clamp <= 1.0)
+// CENÁRIO 5 — #adj-volume-slider (max="100") e setClipVolume (clamp em +15 dB)
 // ─────────────────────────────────────────────────────────────────────────────
-console.log("\n▶ Cenário 5: #adj-volume-slider (min='0' max='100') e setClipVolume (clamp <= 1.0)");
+console.log("\n▶ Cenário 5: #adj-volume-slider (min='0' max='100') e setClipVolume (clamp em +15 dB)");
 
 {
     const interactionPath = path.resolve(process.cwd(), "src/ui/js/timelineInteraction.js");
@@ -765,7 +765,9 @@ console.log("\n▶ Cenário 5: #adj-volume-slider (min='0' max='100') e setClipV
     fakeInteraction.setClipVolume("aud_1", 1.75);
     const volHigh = STATE.activeTimelineCuts.find(c => c.id === "aud_1").effects.find(e => e.type === "volume");
     assert.ok(volHigh, "Efeito volume deve existir após setClipVolume(1.75)");
-    assert.equal(volHigh.level, 1.0, "setClipVolume(1.75) deve clampar para 1.0");
+    assert.equal(volHigh.level, 1.75, "setClipVolume(1.75) deve preservar o reforço");
+    fakeInteraction.setClipVolume("aud_1", 40);
+    assert.equal(STATE.activeTimelineCuts[0].effects.find(e => e.type === "volume").level, 5.6234, "teto de +15 dB");
 
     fakeInteraction.setClipVolume("aud_1", -0.4);
     const volLow = STATE.activeTimelineCuts.find(c => c.id === "aud_1").effects.find(e => e.type === "volume");
@@ -775,7 +777,7 @@ console.log("\n▶ Cenário 5: #adj-volume-slider (min='0' max='100') e setClipV
     const volMid = STATE.activeTimelineCuts.find(c => c.id === "aud_1").effects.find(e => e.type === "volume");
     assert.equal(volMid.level, 0.65, "setClipVolume(0.65) deve preservar 0.65");
 
-    console.log("   ✔ #adj-volume-slider [0..100] e setClipVolume clampeado em [0.0, 1.0] validados.");
+    console.log("   ✔ #adj-volume-slider [0..100] e setClipVolume clampeado em [0.0, +15 dB] validados.");
 }
 
 console.log("\n=== AUTOTESTE 2C CONCLUÍDO COM SUCESSO: TODOS OS 5 CENÁRIOS APROVADOS ===");

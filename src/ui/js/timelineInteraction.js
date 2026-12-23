@@ -45,6 +45,8 @@ import { aplicarCategoriaTexto } from "./textPresets.js";
 import { pesoTitulo, estiloTitulo } from "./tituloRender.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { amostrar, normalizar } from "./automacaoFaixa.js";
+import { NIVEL_MAXIMO_CLIPE, nivelVolumeClipe, reforcoDoClipe } from "./audioCadeia.js";
+import { nivelParaCurso, cursoParaNivel, somarDb, formatarNivelDb, dicaVolume } from "./volumeClipe.js";
 import { criarControladorFaixaTimeline, duckingEstaDesatualizado, resumoFontesDucking } from "./timelineFaixa.js";
 
 // Velocidades de render MEDIDAS nesta máquina (NÃO estimadas):
@@ -6890,7 +6892,7 @@ export class CapiauTimelineInteraction {
     }
 
     setClipVolume(clipId, level) {
-        const clampedLevel = Math.max(0, Math.min(1.0, Number.isFinite(Number(level)) ? Number(level) : 1.0));
+        const clampedLevel = Math.max(0, Math.min(NIVEL_MAXIMO_CLIPE, Number.isFinite(Number(level)) ? Number(level) : 1.0));
         this._mutateClipEffects(clipId, (clip) => {
             clip.effects = clip.effects.filter(e => e.type !== "volume");
             clip.effects.push({ type: "volume", level: clampedLevel });
@@ -7423,8 +7425,12 @@ export class CapiauTimelineInteraction {
         if (!pp || !clipAlvo || !clipAlvo.track) return false;
         const el = (pp.audioPool && pp.audioPool[clipAlvo.track]) || null;
         if (!el) return false;
+        // A pista está tocando OUTRO clipe: o ajuste deste não pode vazar para ele.
+        const noAr = el.dataset && el.dataset.activeClipId;
+        if (noAr && noAr !== String(clipAlvo.id)) return false;
         const efeitos = Array.isArray(clipAlvo.effects) ? clipAlvo.effects : [];
-        const temAtivo = efeitos.some(e => e && (e.type === "audio_eq" || e.type === "audio_dynamics") && e.disabled !== true);
+        const temAtivo = reforcoDoClipe(efeitos) > 1
+            || efeitos.some(e => e && (e.type === "audio_eq" || e.type === "audio_dynamics") && e.disabled !== true);
         try {
             if (temAtivo) pp.aplicarAudioAoVivo(el, efeitos);
             else pp.liberarAudioAoVivo(el);
@@ -9347,8 +9353,7 @@ export class CapiauTimelineInteraction {
                 </div>
             `;
 
-            const clampedLevel = Math.max(0, Math.min(1.0, Number.isFinite(Number(level)) ? Number(level) : 1.0));
-            const dbVal = clampedLevel > 0 ? (20 * Math.log10(clampedLevel)).toFixed(1) : "-inf";
+            const clampedLevel = Math.max(0, Math.min(NIVEL_MAXIMO_CLIPE, Number.isFinite(Number(level)) ? Number(level) : 1.0));
             const isVolOpen = states["volume"] !== false;
             const isVolMod = this._isSectionModified(clip, "volume");
             const alvoAudio = isAudioTrack ? clip : partnerAudioClip;
@@ -9384,8 +9389,8 @@ export class CapiauTimelineInteraction {
                         <div class="adjustments-row has-keyframing" data-control-id="vol_level">
                             <label>Nível</label>
                             <div class="control-wrap audio-vol-control-wrap">
-                                <input id="adj-volume-slider" type="range" min="0" max="100" value="${roundVal(clampedLevel * 100)}" data-tooltip="Volume: ${roundVal(clampedLevel * 100)}% (${dbVal} dB)">
-                                <span class="value-disp audio-vol-disp">${roundVal(clampedLevel * 100)}% (${dbVal} dB)</span>
+                                <span class="audio-vol-fader"><input id="adj-volume-slider" type="range" min="0" max="100" step="0.1" value="${nivelParaCurso(clampedLevel).toFixed(1)}" aria-label="Volume do clipe" aria-valuetext="${formatarNivelDb(clampedLevel)}" data-tooltip="${dicaVolume(clampedLevel)}"></span>
+                                <span class="value-disp audio-vol-disp${clampedLevel > 1 ? ' is-reforco' : ''}">${formatarNivelDb(clampedLevel)}</span>
                                 <button type="button" id="btn-vol-kf-diamond" class="btn-kf-diamond ${diamondVolStateClass}" data-tooltip="${kfVolAtPlayhead ? 'Remover keyframe de volume neste instante' : 'Adicionar keyframe de volume neste instante'}"><i class="${diamondVolClass}"></i></button>
                             </div>
                         </div>
@@ -12620,37 +12625,40 @@ export class CapiauTimelineInteraction {
         // Volume de Áudio
         const volSlider = container.querySelector("#adj-volume-slider");
         if (volSlider) {
-            const disp = volSlider.nextElementSibling;
-            volSlider.oninput = () => {
-                TIMELINE_HISTORY.begin();
-                const rawVal = parseFloat(volSlider.value) / 100;
-                const val = Math.max(0, Math.min(1.0, Number.isFinite(rawVal) ? rawVal : 1.0));
-                const pct = Math.round(val * 100);
-                const dbVal = val > 0 ? (20 * Math.log10(val)).toFixed(1) : "-inf";
-                const dispText = `${pct}% (${dbVal} dB)`;
-                if (disp) {
-                    disp.textContent = dispText;
+            const disp = container.querySelector(".audio-vol-disp");
+            // Clipe de vídeo ajusta o áudio vinculado a ele.
+            const alvoVolumeId = () => {
+                if (TIMELINE_STATE.trackKindOf(clip.track) !== "audio" && clip.type === "video" && clip.link_id) {
+                    const partner = STATE.activeTimelineCuts.find(c => c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
+                    if (partner) return partner.id;
                 }
-                const tooltipText = `Volume: ${dispText}`;
-                volSlider.setAttribute("data-tooltip", tooltipText);
+                return clipId;
+            };
+            const refletirVolume = (nivel) => {
+                volSlider.value = nivelParaCurso(nivel);
+                volSlider.setAttribute("aria-valuetext", formatarNivelDb(nivel));
+                if (disp) {
+                    disp.textContent = formatarNivelDb(nivel);
+                    disp.classList.toggle("is-reforco", nivel > 1);
+                }
+                const dica = dicaVolume(nivel);
+                volSlider.setAttribute("data-tooltip", dica);
                 const globalTooltip = volSlider.ownerDocument.getElementById("global-tooltip");
                 if (globalTooltip && globalTooltip.classList.contains("visible")) {
-                    globalTooltip.textContent = tooltipText;
+                    globalTooltip.textContent = dica;
                 }
-
-                const isAudioTrack = TIMELINE_STATE.trackKindOf(clip.track) === "audio";
-                let targetClipId = clipId;
-                if (!isAudioTrack && clip.type === "video" && clip.link_id) {
-                    const partner = STATE.activeTimelineCuts.find(c => c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
-                    if (partner) {
-                        targetClipId = partner.id;
-                    }
-                }
+            };
+            let nivelAtual = null; // valor exato em edição: o curso do slider arredonda
+            const aplicarAoVivo = (val) => {
+                TIMELINE_HISTORY.begin();
+                nivelAtual = val;
+                refletirVolume(val);
 
                 const cuts = [...STATE.activeTimelineCuts];
+                const alvoId = alvoVolumeId();
                 const targetCuts = this.syncMediaCutsMode
                     ? this._getSameMediaAudioCuts(clip, cuts)
-                    : [cuts.find(c => c.id === targetClipId)].filter(Boolean);
+                    : [cuts.find(c => c.id === alvoId)].filter(Boolean);
 
                 targetCuts.forEach(tc => {
                     tc.effects = tc.effects ? tc.effects.map(e => ({ ...e })) : [];
@@ -12664,41 +12672,44 @@ export class CapiauTimelineInteraction {
                 });
                 STATE.activeTimelineCuts = cuts;
             };
-
-            volSlider.onchange = () => {
-                const rawVal = parseFloat(volSlider.value) / 100;
-                const val = Math.max(0, Math.min(1.0, Number.isFinite(rawVal) ? rawVal : 1.0));
-
-                const isAudioTrack = TIMELINE_STATE.trackKindOf(clip.track) === "audio";
-                let targetClipId = clipId;
-                if (!isAudioTrack && clip.type === "video" && clip.link_id) {
-                    const partner = STATE.activeTimelineCuts.find(c => c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
-                    if (partner) {
-                        targetClipId = partner.id;
-                    }
-                }
-
-                this.setClipVolume(targetClipId, val);
+            const gravarVolume = () => {
+                if (nivelAtual === null) return;
+                const val = nivelAtual;
+                nivelAtual = null;
+                this.setClipVolume(alvoVolumeId(), val);
                 TIMELINE_HISTORY.commit();
             };
 
+            volSlider.oninput = () => aplicarAoVivo(cursoParaNivel(volSlider.value));
+            volSlider.onchange = gravarVolume;
+
+            // Teclado (Tab até o controle): setas andam 0,5 dB, com Shift 0,1 dB, e alcançam a
+            // faixa em que o arraste gruda em 0 dB.
+            volSlider.onkeydown = (e) => {
+                if (e.key === "Shift") {
+                    e.stopPropagation(); // o atalho global tiraria o foco do slider
+                    return;
+                }
+                const sentido = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+                if (!sentido || e.ctrlKey || e.altKey || e.metaKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const base = nivelAtual !== null ? nivelAtual
+                    : nivelVolumeClipe((STATE.activeTimelineCuts.find(c => c.id === alvoVolumeId()) || {}).effects);
+                aplicarAoVivo(somarDb(base, sentido * (e.shiftKey ? 0.1 : 0.5)));
+            };
+            volSlider.onkeyup = (e) => {
+                if (nivelAtual === null || !e.key.startsWith("Arrow")) return;
+                gravarVolume();
+                // Gravar redesenha o painel: devolve o foco para a próxima tecla.
+                (container.querySelector("#adj-volume-slider") || volSlider).focus();
+            };
+            volSlider.onblur = gravarVolume;
+
             volSlider.addEventListener("dblclick", () => {
-                const defVal = 100; // 100%
-                volSlider.value = defVal;
-                if (disp) {
-                    disp.textContent = `100% (0.0 dB)`;
-                }
-
-                const isAudioTrack = TIMELINE_STATE.trackKindOf(clip.track) === "audio";
-                let targetClipId = clipId;
-                if (!isAudioTrack && clip.type === "video" && clip.link_id) {
-                    const partner = STATE.activeTimelineCuts.find(c => c.link_id === clip.link_id && TIMELINE_STATE.trackKindOf(c.track) === "audio");
-                    if (partner) {
-                        targetClipId = partner.id;
-                    }
-                }
-
-                this.setClipVolume(targetClipId, 1.0);
+                nivelAtual = null;
+                refletirVolume(1.0);
+                this.setClipVolume(alvoVolumeId(), 1.0);
             });
         }
 

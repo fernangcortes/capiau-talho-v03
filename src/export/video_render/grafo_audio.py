@@ -2,7 +2,7 @@
 
 CONTRATO E2 (src/ui/js/audioCadeia.js, `topologiaCadeia`) - ordem FECHADA:
 
-    fonte -> volume -> hpf -> low -> mid -> high -> gate -> comp -> makeup -> destino
+    fonte -> volume (com reforco) -> hpf -> low -> mid -> high -> gate -> comp -> makeup -> destino
 
 e blocos desligados simplesmente SAEM da lista (nao viram filtro identidade):
 
@@ -23,8 +23,8 @@ AS TRES REGRAS QUE ESTE MODULO EXISTE PARA NAO ERRAR
    `Sequencia.pistas_audio()`.
 
 2. O fade vem ANTES da cadeia de EQ/dinamica, nao depois. Na tela o ganho da
-   entrada do grafo e `el.volume = clamp(pista.volume x volume.do.clipe x fator
-   de fade, 0, 1)` (player.js:2397) e atua ANTES do grafo WebAudio (comentario
+   entrada do grafo e `clamp(pista.volume x volume.do.clipe x fator de fade,
+   0, max(1, volume.do.clipe))` (`el.volume` + no `reforco`) e atua ANTES do grafo WebAudio (comentario
    em player.js:2406: "el.volume atua ANTES do grafo e nao e duplicado"). O
    fade ENTRA no gate e no compressor; po-lo no fim muda como a dinamica reage.
 
@@ -64,6 +64,8 @@ DIVERGENCIAS DE PARIDADE CONHECIDAS (medidas; ver scratch/render_agentes/audio_b
 """
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from src.export.ir_timeline import NIVEL_MAXIMO_CLIPE
 
 from . import automacao
 from . import fade
@@ -263,16 +265,17 @@ def _expressao_fade_combinada(fades: List[Dict[str, Any]], offset_ini_s: float,
 
 
 def _atalhos_afade(fades: List[Dict[str, Any]], produto: float,
-                   offset_ini_s: float, offset_fim_s: float) -> Optional[List[str]]:
+                   offset_ini_s: float, offset_fim_s: float,
+                   teto: float = 1.0) -> Optional[List[str]]:
     """Quando TODOS os fades sao reta pura, devolve [volume?, afade...]; senao None.
 
     afade=curve=tri e matematicamente identico a curva linear sem tensao
     (fade.usa_atalho_linear diz isso) e muito mais barato que eval=frame.
     Condicoes, todas obrigatorias:
 
-    - produto <= 1: com afade o clamp de el.volume cai sobre o ganho fixo ANTES
-      do fade; na tela ele cai sobre o produto COM fade. Com produto <= 1 e
-      fator em [0,1] o clamp nunca age nos dois casos; acima de 1 diverge, e o
+    - produto <= teto: com afade o clamp cai sobre o ganho fixo ANTES do fade;
+      na tela ele cai sobre o produto COM fade. Com produto <= teto e fator
+      em [0,1] o clamp nunca age nos dois casos; acima do teto diverge, e o
       caminho certo e a expressao com clip() envolvendo tudo (_estagio_volume).
     - janelas validas: st >= 0 (afade nao aceita inicio negativo; fade que ja
       estava no meio quando a janela de render abriu precisa de expressao).
@@ -280,7 +283,7 @@ def _atalhos_afade(fades: List[Dict[str, Any]], produto: float,
       min; janelas disjuntas <=> um dos fatores vale exatamente 1 em cada
       instante <=> produto == min.
     """
-    if not fades or produto > 1.0:
+    if not fades or produto > teto:
         return None
     fim_janela_in: Optional[float] = None
     inicio_janela_out: Optional[float] = None
@@ -326,25 +329,34 @@ def _expressoes_transicao(transicoes: List[Dict[str, Any]], t0_s: float) -> List
     return exprs
 
 
+def _nivel_do_clipe(clipe: modelo.Clipe, escopo: modelo.Escopo) -> float:
+    """Volume linear do clipe em [0, NIVEL_MAXIMO_CLIPE] (`nivelVolumeClipe` em audioCadeia.js)."""
+    bloco = _bloco_ativo(clipe, "volume", escopo)
+    if bloco is None:
+        return 1.0
+    valor = bloco.get("level") if bloco.get("level") is not None else bloco.get("gain")
+    return _clamp(_numero(valor, 1.0), 0.0, NIVEL_MAXIMO_CLIPE)
+
+
 def _estagio_volume(clipe: modelo.Clipe, pista: modelo.Pista, escopo: modelo.Escopo,
                     offset_ini_s: float, offset_fim_s: float,
                     extras: Optional[List[str]] = None,
                     dur_stream: Optional[float] = None) -> List[str]:
     """O ganho de ENTRADA do grafo: pista x clipe x fade, com o clamp da tela.
 
-    A tela calcula `el.volume = Math.max(0, Math.min(1.0, vol*clipVol*fadeVol))`
-    (player.js:2397): o clamp em [0,1] cai sobre o PRODUTO, inclusive o fade.
-    Casos, do barato para o caro:
+    Na tela (`_syncSingleAudioElement`, player.js) o clamp cai sobre o PRODUTO,
+    inclusive o fade, e o teto e `max(1, volume do clipe)`: so o reforco do
+    clipe passa de 0 dB (no `reforco` do WebAudio); pista acima de 1 com clipe
+    a 0 dB continua parando em 1. Casos, do barato para o caro:
 
     - sem volume e sem fade: nenhum filtro (transparencia bit-a-bit);
     - sem fade: constante ja clampada;
     - fades lineares simples: volume fixo + afade(s) (_atalhos_afade);
-    - caso geral: UMA expressao `clip(produto*fator,0,1)` avaliada por frame -
-      reproduz o clamp da tela exatamente, inclusive com produto > 1.
+    - caso geral: UMA expressao `clip(produto*fator,0,teto)` avaliada por frame -
+      reproduz o clamp da tela exatamente, inclusive com produto > teto.
     """
-    bloco_volume = _bloco_ativo(clipe, "volume", escopo)
-    vol_val = bloco_volume.get("level") if (bloco_volume is not None and bloco_volume.get("level") is not None) else (bloco_volume.get("gain") if bloco_volume is not None else None)
-    vol_clipe = _numero(vol_val, 1.0) if bloco_volume is not None else 1.0
+    vol_clipe = _nivel_do_clipe(clipe, escopo)
+    teto = max(1.0, vol_clipe)
     vol_pista = _numero(pista.volume, 1.0)
     produto = vol_pista * vol_clipe
 
@@ -367,16 +379,16 @@ def _estagio_volume(clipe: modelo.Clipe, pista: modelo.Pista, escopo: modelo.Esc
     if not fades and not extras:
         if produto == 1.0:
             return []
-        # O player clampa el.volume em [0,1]: pista 2.0 com clipe 1.0 toca a 1.0
+        # O teto e do CLIPE: pista 2.0 com clipe 1.0 toca a 1.0
         # NA TELA, e o arquivo tem de bater com a tela, nao com a intencao.
-        return [f"volume={_num(_clamp(produto, 0.0, 1.0))}"]
+        return [f"volume={_num(_clamp(produto, 0.0, teto))}"]
 
     if not extras:
-        atalho = _atalhos_afade(fades, produto, offset_ini_s, offset_fim_s)
+        atalho = _atalhos_afade(fades, produto, offset_ini_s, offset_fim_s, teto)
         if atalho is not None:
             prefixo: List[str] = []
             if produto != 1.0:
-                prefixo.append(f"volume={_num(_clamp(produto, 0.0, 1.0))}")
+                prefixo.append(f"volume={_num(_clamp(produto, 0.0, teto))}")
             return prefixo + atalho
 
     # O player MULTIPLICA o ganho da transicao (forcedGain) pelo fadeVol dos
@@ -384,7 +396,7 @@ def _estagio_volume(clipe: modelo.Clipe, pista: modelo.Pista, escopo: modelo.Esc
     exprs = ([_expressao_fade_combinada(fades, offset_ini_s, offset_fim_s)] if fades else [])
     exprs += extras
     expr = "*".join(f"({e})" for e in exprs)
-    return [f"volume=volume='clip(({_num(produto)})*({expr}),0,1)':eval=frame"]
+    return [f"volume=volume='clip(({_num(produto)})*({expr}),0,{_num(teto)})':eval=frame"]
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +539,12 @@ def _filtros_volume_com_automacao(clipe: modelo.Clipe, pista: modelo.Pista,
                                   transicoes: Optional[List[Dict[str, Any]]] = None,
                                   t0: float = 0.0,
                                   dur_stream: Optional[float] = None) -> List[str]:
-    """Aplica asetnsamples=n=256:p=0 quando ha rampa de automacao e soma ao estagio de volume."""
+    """Aplica asetnsamples=n=256:p=0 quando ha rampa de automacao e soma ao estagio de volume.
+
+    Com reforco, fades e cruzamentos tambem ganham o passo fino: `eval=frame` faz um
+    degrau por quadro de audio (85 ms num WAV), e acima de 0 dB ele chega a 2 dB. Sem
+    reforco o grafo fica como sempre foi, para projeto antigo exportar igual.
+    """
     auto_exprs, precisa_asetnsamples = _automacao_extras(clipe, escopo, offset_ini_s)
     extras = _expressoes_transicao(transicoes or [], t0) + auto_exprs
     vol_filtros = _estagio_volume(
@@ -535,7 +552,8 @@ def _filtros_volume_com_automacao(clipe: modelo.Clipe, pista: modelo.Pista,
         offset_ini_s, offset_fim_s,
         extras, dur_stream=dur_stream,
     )
-    if precisa_asetnsamples and vol_filtros:
+    com_reforco = ":eval=frame" in "".join(vol_filtros) and _nivel_do_clipe(clipe, escopo) > 1.0
+    if (precisa_asetnsamples or com_reforco) and vol_filtros:
         return ["asetnsamples=n=256:p=0"] + vol_filtros
     return vol_filtros
 
