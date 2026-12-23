@@ -147,6 +147,27 @@ def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Opt
     return PlanoASR(transcricao=transcricao, diarizacao=diarizacao, avisos=avisos)
 
 
+# -- Nomes do projeto ----------------------------------------------------------------
+
+ASSEMBLYAI_MAX_TERMOS = 1000
+DEEPGRAM_MAX_LETRAS = 1000  # o teto é 500 tokens por pedido; nome próprio gasta cerca de 1 a cada 2 letras
+
+
+def vocabulario_do_motor(motor: str, termos: Sequence[str]) -> Optional[List[str]]:
+    """Os nomes que cabem no pedido deste motor; None quando ele não recebe nomes."""
+    if motor == MOTOR_ASSEMBLYAI:
+        return list(termos)[:ASSEMBLYAI_MAX_TERMOS]
+    if motor != MOTOR_DEEPGRAM:
+        return None
+    cabem, letras = [], 0
+    for t in termos:
+        letras += len(t) + 1
+        if letras > DEEPGRAM_MAX_LETRAS:
+            break
+        cabem.append(t)
+    return cabem
+
+
 # -- AssemblyAI ---------------------------------------------------------------------
 
 def montar_config_assemblyai(plano: PlanoASR, idioma: str, separar_falantes: bool,
@@ -169,7 +190,7 @@ def montar_config_assemblyai(plano: PlanoASR, idioma: str, separar_falantes: boo
     if diarizar and max_falantes:
         cfg["speaker_options"] = {"max_speakers_expected": int(max_falantes)}
     if vocabulario:
-        cfg["keyterms_prompt"] = list(vocabulario)[:1000]
+        cfg["keyterms_prompt"] = vocabulario_do_motor(MOTOR_ASSEMBLYAI, vocabulario)
     return cfg
 
 
@@ -219,21 +240,13 @@ def transcrever_assemblyai(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chav
 
 # -- Deepgram -----------------------------------------------------------------------
 
-DEEPGRAM_MAX_LETRAS = 1000  # o teto é 500 tokens por pedido; nome próprio gasta cerca de 1 a cada 2 letras
-
-
 def parametros_deepgram(plano: PlanoASR, opcoes: OpcoesASR) -> Dict[str, Any]:
     # Sem smart_format: ele liga a conversão para numerais, que em português troca o
     # artigo "uma" por "1" ("1 marca chinesa") -- medido em clipe real em 05/10/2026.
     params = {"model": DEEPGRAM_MODELO, "language": opcoes.idioma, "punctuate": "true"}
     if opcoes.diarizar and plano.diarizacao == DIARIZACAO_PROPRIA:
         params["diarize_model"] = "latest"
-    termos, letras = [], 0
-    for t in opcoes.vocabulario:
-        letras += len(t) + 1
-        if letras > DEEPGRAM_MAX_LETRAS:
-            break
-        termos.append(t)
+    termos = vocabulario_do_motor(MOTOR_DEEPGRAM, opcoes.vocabulario)
     if termos:
         params["keyterm"] = termos  # o requests repete o parâmetro, um por termo
     return params

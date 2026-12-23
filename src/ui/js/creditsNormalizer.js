@@ -83,7 +83,7 @@ const IGNORE_LINES_PATTERNS = [
     /^performada por/i
 ];
 
-function isLikelyRole(text) {
+export function isLikelyRole(text) {
     if (!text) return false;
     const lower = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     return ROLE_KEYWORDS.some(kw => {
@@ -124,6 +124,13 @@ function expandNames(rawNamesStr) {
     }
 
     return finalNames;
+}
+
+/** "ELENCO" ou "Direção de fotografia" sozinho numa linha: título de seção sem o "#" do Markdown. */
+function isPlainHeading(line) {
+    const texto = line.replace(/[*_:]/g, "").trim();
+    if (!texto || texto.split(/\s+/).length > 6 || /[—–·•|,\t…]|\s-\s|\s{3,}|\.{3,}|:\s*\S/.test(line)) return false;
+    return /^(elenco|cast|equipe|equipe técnica|ficha técnica|apoio|agradecimentos|realização|patrocínio)$/i.test(texto) || isLikelyRole(texto);
 }
 
 function findCreditSeparator(item) {
@@ -222,8 +229,13 @@ export class CreditsNormalizer {
                     currentSecLines = [];
                 }
                 currentSecTitle = trimmed.replace(/^#+\s*/, '').replace(/[*_]/g, '').trim();
+            } else if (isPlainHeading(trimmed)) {
+                if (currentSecLines.length > 0) sections.push({ title: currentSecTitle, lines: currentSecLines });
+                currentSecLines = [];
+                currentSecTitle = trimmed.replace(/[*_:]/g, "").trim();
             } else {
-                currentSecLines.push(trimmed);
+                // Colunas de PDF e pontilhado ("Karin ........ ATRIZ") separam função e nome
+                currentSecLines.push(/[—–]/.test(trimmed) ? trimmed : trimmed.replace(/\s*(?:\.{3,}|…+|\t+|\s{3,})\s*/, " — "));
             }
         }
         if (currentSecLines.length > 0) {
@@ -255,7 +267,8 @@ export class CreditsNormalizer {
             let subContext = "";
 
             for (let item of rawItems) {
-                item = item.replace(/^[*_~`]+|[*_~`]+$/g, '').trim();
+                // "**Acessibilidade** — Libras: NOME": o negrito é o subtítulo e precisa chegar inteiro lá embaixo
+                if (!/^\*\*[^*]+\*\*\s*\S/.test(item)) item = item.replace(/^[*_~`]+|[*_~`]+$/g, '').trim();
                 if (!item || item.length < 3) continue;
 
                 if (IGNORE_LINES_PATTERNS.some(p => p.test(item))) continue;

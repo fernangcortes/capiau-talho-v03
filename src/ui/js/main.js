@@ -18,6 +18,7 @@ import { initAutosave, triggerAutosave } from "./timelineAutosave.js";
 import { initSequenceTabs } from "./sequenceTabs.js";
 import { initExportVideoPanel } from "./exportVideo.js";
 import { initLotesPainel } from "./lotesPainel.js";
+import { initElencoPainel } from "./elencoPainel.js";
 import { LOG_MANAGER } from "./logManager.js";
 import { initTabsCustomization, setTabVisibility } from "./tabsCustomization.js";
 import { initHeaderMenus } from "./headerMenus.js";
@@ -2027,6 +2028,7 @@ window.addEventListener("DOMContentLoaded", () => {
     // Painel de Exportação de Vídeo: auto-ligado ao #btn-export-video (js/exportVideo.js)
     initExportVideoPanel();
     initLotesPainel();
+    initElencoPainel();
 
     // Botão de Render Cache: In para Out (ou sequência inteira)
     const btnRenderCache = document.getElementById("btn-render-cache-timeline");

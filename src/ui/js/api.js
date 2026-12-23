@@ -190,6 +190,27 @@ export class CapIAuAPI {
     }
 
     // -- Sala de Entidades (E-B): edição de campos e fusão
+    // -- Elenco e equipe antes da transcrição (src/services/elenco.py)
+    static checkCast(projectId, itens = []) {
+        return this.request(`/api/entities/project/${projectId}/elenco/conferir`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ itens })
+        });
+    }
+
+    static saveCast(projectId, pessoas) {
+        return this.request(`/api/entities/project/${projectId}/elenco`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pessoas })
+        });
+    }
+
+    static fetchTranscriberNames(projectId) {
+        return this.request(`/api/entities/project/${projectId}/elenco/transcritor`);
+    }
+
     static updateEntity(entityId, fields) {
         return this.request(`/api/entities/${entityId}`, {
             method: "PATCH",

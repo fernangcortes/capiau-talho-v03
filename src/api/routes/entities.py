@@ -1,12 +1,13 @@
 """Rotas FastAPI para a Camada de Entidades (Pessoas, Objetos, Locações) e Enriquecimento de Descrições."""
 from typing import List, Optional, Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Depends
 
 from src.api.security import require_local_auth
 from src.db.connection import get_db
 from src.db.repositories.entities import EntityRepository, is_identifying_name
-from src.services import nomes_sync
+from src.services import elenco, nomes_sync
+from src.services.settings_service import SettingsService
 from src.nlp.enrichment_engine import (
     enrich_project,
     enrich_photo,
@@ -173,6 +174,57 @@ def merge_entities_endpoint(payload: MergeEntitiesPayload):
             raise HTTPException(status_code=400, detail=str(e))
         conn.commit()
     return {"status": "success", **result}
+
+
+class ItemElenco(BaseModel):
+    nome: str = Field(max_length=200)
+    funcao: str = Field("", max_length=500)
+    personagem: str = Field("", max_length=200)
+
+
+class ConferirElencoPayload(BaseModel):
+    itens: List[ItemElenco] = Field(default_factory=list, max_length=1000)
+
+
+class PessoaElenco(BaseModel):
+    nome: str = Field(min_length=1, max_length=200)
+    eram: List[str] = []  # nomes do cadastro que passam a ser este
+    funcao: Optional[str] = Field(None, max_length=500)  # None = não mexer
+    apelidos: Optional[List[str]] = None  # None = não mexer
+    personagem: str = Field("", max_length=200)
+    personagem_era: Optional[str] = None  # como o roteiro escreve, quando os créditos corrigem
+
+
+class GravarElencoPayload(BaseModel):
+    pessoas: List[PessoaElenco] = Field(max_length=1000)
+
+
+@router.post("/project/{project_id}/elenco/conferir")
+def conferir_elenco(project_id: int, payload: ConferirElencoPayload):
+    """Cruza nomes dos créditos (ou digitados) com o cadastro e aponta grafias diferentes. Não grava nada."""
+    with get_db() as conn:
+        return elenco.conferir(conn, project_id, [i.model_dump() for i in payload.itens])
+
+
+@router.post("/project/{project_id}/elenco")
+def gravar_elenco(project_id: int, payload: GravarElencoPayload):
+    """Grava o elenco e a equipe confirmados na tela "Preparar nomes"."""
+    from src.api.routes.faces import RenameNameRequest, rename_project_name
+
+    def renomear(antigo: str, novo: str) -> None:
+        rename_project_name(project_id, RenameNameRequest(old_name=antigo, new_name=novo))
+
+    feito = elenco.gravar(get_db, project_id, [p.model_dump() for p in payload.pessoas], renomear)
+    with get_db() as conn:
+        feito["nomes"] = elenco.nomes_para_transcrever(conn, project_id, SettingsService.get_settings(project_id))
+    return {"status": "success", **feito}
+
+
+@router.get("/project/{project_id}/elenco/transcritor")
+def nomes_do_transcritor(project_id: int):
+    """Quantos nomes o motor de transcrição escolhido vai receber."""
+    with get_db() as conn:
+        return elenco.nomes_para_transcrever(conn, project_id, SettingsService.get_settings(project_id))
 
 
 @router.post("/project/{project_id}/enrich", dependencies=[Depends(require_local_auth)])
