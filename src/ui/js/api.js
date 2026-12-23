@@ -655,7 +655,7 @@ export class CapIAuAPI {
         });
     }
 
-    static _formImportacao(projectId, file, { nome = null, escolhas = null, edlFps = null } = {}) {
+    static _formImportacao(projectId, file, { nome = null, escolhas = null, edlFps = null, legendas = [] } = {}) {
         // FormData sem header Content-Type: o navegador define o boundary do multipart.
         const fd = new FormData();
         fd.append("project_id", String(projectId));
@@ -663,6 +663,7 @@ export class CapIAuAPI {
         if (escolhas && Object.keys(escolhas).length) fd.append("escolhas", JSON.stringify(escolhas));
         if (edlFps) fd.append("edl_fps", String(edlFps));
         fd.append("file", file);
+        for (const legenda of legendas) fd.append("legendas", legenda);
         return { method: "POST", body: fd };
     }
 

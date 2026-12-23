@@ -17,7 +17,9 @@ from collections import Counter
 from math import floor, log10
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.export import kdenlive_imagem as imagem
 from src.export.ir_timeline import COR_MARCADOR, efeito_de_volume, marcador, titulo
+from src.export.legendas_import import ler_legendas
 
 _MAX_NIVEIS = 8
 _FADES = {"fadein": ("audio", "in"), "fadeout": ("audio", "out"),
@@ -238,9 +240,10 @@ class _Leitor:
                 dura[va if abs(va - vb) < 1e-6 else (va + vb) / 2] += trecho
         return (dura.most_common(1)[0][0] if dura else pontos[0][1]), len(dura) > 1
 
-    def _efeitos(self, entrada: ET.Element, kind: str, ini: int, fim: int) -> Tuple[Dict[str, tuple], Optional[float]]:
-        """(fades {lado: (quadros, transitionType)}, soma do volume em dB) do que o editor sabe fazer."""
+    def _efeitos(self, entrada: ET.Element, kind: str, ini: int, fim: int) -> Tuple[Dict[str, tuple], Optional[float], list]:
+        """(fades {lado: (quadros, transitionType)}, soma do volume em dB, filtros de imagem a converter)."""
         fades: Dict[str, tuple] = {}
+        visuais: List[tuple] = []
         db = None
         for el in entrada.findall("filter"):
             f = _props(el)
@@ -261,9 +264,32 @@ class _Leitor:
                     db = (db or 0.0) + nivel
                     if animado:
                         self.avisos["{n} clipe(s) tinham volume animado; entrou o nível que dura mais em cada um."] += 1
+            elif nome in imagem.EFEITOS and kind == "video" and el.get("in") is None and el.get("out") is None:
+                visuais.append((nome, f))
             else:
                 self.contagem["efeitos_ignorados"] += 1
-        return fades, db
+        return fades, db, visuais
+
+    def _imagem(self, clipe: dict, visuais: List[tuple], p: Dict[str, str], ini: int) -> None:
+        """Posição, zoom, cor e desfoque de um clipe já aparado. `ini` é o 1º quadro dele na mídia."""
+        larg, alt = (_num(p.get(f"meta.media.0.codec.{k}")) or _num(p.get(f"meta.media.{k}")) for k in ("width", "height"))
+        if p.get("meta.media.0.codec.rotate", "0").strip("-") in ("90", "270"):
+            larg, alt = alt, larg
+        pixel = (_num(p.get("meta.media.sample_aspect_num")) or 1.0) / (_num(p.get("meta.media.sample_aspect_den")) or 1.0)
+        tela = (self.p.largura, self.p.altura)
+        efeitos, feitos, avisos = imagem.converter(
+            visuais, ini, ini + clipe["fim"] - clipe["ini"], foto=clipe["still"],
+            proporcao=larg * pixel / alt if larg and alt and not clipe["texto"] else tela[0] / tela[1], tela=tela, quadros=self.p.quadros)
+        if clipe["texto"]:
+            tf = next((e for e in efeitos if e["type"] == "transform"), None)
+            if tf:
+                imagem.mover_titulo(clipe["texto"]["estilo"], tf, tela)
+            feitos -= sum(nome != "qtblend" for nome, _ in visuais)  # título não tem cor nem desfoque
+            efeitos = []
+        clipe["effects"].extend(efeitos)
+        self.contagem["ajustes_de_imagem"] += feitos
+        self.contagem["efeitos_ignorados"] += len(visuais) - feitos
+        self.avisos.update(avisos)
 
     def _efeitos_da_pista(self, el: ET.Element) -> float:
         """Conta os efeitos postos na pista inteira e devolve o volume dela em dB."""
@@ -358,14 +384,19 @@ class _Leitor:
             if kind == "video" and hide not in ("audio", "both") and not sem_som and not base["still"] \
                     and p.get("audio_index", "-1") != "-1":
                 feitos.append({**base, "kind": "audio", "effects": []})
-        ignorados = self.contagem["efeitos_ignorados"]
+        ignorados, filtros = self.contagem["efeitos_ignorados"], []
         for n, clipe in enumerate(feitos):
-            fades, db = self._efeitos(item["el"], "video" if clipe["kind"] == "text" else clipe["kind"], ini, ini + dur)
+            fades, db, visuais = self._efeitos(item["el"], "video" if clipe["kind"] == "text" else clipe["kind"], ini, ini + dur)
             if n == 0:
                 ignorados = self.contagem["efeitos_ignorados"]
+                filtros = visuais
             clipe["fades"], clipe["db"] = fades, (db or 0.0) + db_pista
         self.contagem["efeitos_ignorados"] = ignorados  # o par vídeo + áudio lê os mesmos filtros
-        return [c for c in feitos if self._aparar(c, *janela)]
+        feitos = [c for c in feitos if self._aparar(c, *janela)]
+        for clipe in feitos:
+            if filtros and clipe["kind"] != "audio":
+                self._imagem(clipe, filtros, p, ini + clipe["ini"] - pos)
+        return feitos
 
     def _aparar(self, clipe: dict, ini: int, fim: int) -> bool:
         """Corta o clipe pela janela; False se não sobra nada."""
@@ -380,7 +411,7 @@ class _Leitor:
         clipe["ini"], clipe["fim"] = clipe["ini"] + cabeca, clipe["fim"] - cauda
         for lado, corte in (("in", cabeca), ("out", cauda)):
             if corte:
-                clipe["effects"] = [e for e in clipe["effects"] if e["side"] != lado]
+                clipe["effects"] = [e for e in clipe["effects"] if e.get("side") != lado]
                 if lado in clipe["fades"]:
                     quadros, tipo = clipe["fades"].pop(lado)
                     if quadros > corte:
@@ -389,9 +420,9 @@ class _Leitor:
 
     def _abrir_sequencia(self, item, kind, camada, janela, desligado, db_pista, nivel) -> List[dict]:
         ini, dur, zero = item["in"], item["dur"], item["pos"] - item["in"]
-        _, db = self._efeitos(item["el"], kind, ini, ini + dur)
+        _, db, visuais = self._efeitos(item["el"], kind, ini, ini + dur)
         fades = sum((_props(f).get("kdenlive_id") in _FADES) and _props(f).get("disable") != "1" for f in item["el"].findall("filter"))
-        self.contagem["efeitos_ignorados"] += fades
+        self.contagem["efeitos_ignorados"] += fades + len(visuais)
         if nivel >= _MAX_NIVEIS:
             return []
         dentro = [c for _, c in self.ler_pistas(item["prod"], zero, janela, camada, so=kind, desligado=desligado,
@@ -459,8 +490,7 @@ class _Leitor:
         from src.export.otio_import import _aplicar_transicao
 
         raiz, saida, ordem = self.p.por_id[seq], [], 0
-        if so != "audio":  # composições entre pistas (transformar, wipe...) postas à mão
-            self.contagem["efeitos_ignorados"] += sum("internal_added" not in _props(t) for t in raiz.findall("transition"))
+        por_faixa: Dict[int, List[dict]] = {}
         db += self._efeitos_da_pista(raiz)
         pistas = self.pistas_da_sequencia(seq)
         for pista in reversed(pistas) if so == "audio" else pistas:
@@ -481,9 +511,32 @@ class _Leitor:
                     self._transicao(item, a, b, kind, _aplicar_transicao)
             if pista["muda"] and not nivel and itens:
                 self.pistas_mudas.append(pista["nome"] or pista["id"])
-            saida.extend((pista["n"], c) for i in itens for c in feitos[id(i)])
+            clipes = [c for i in itens for c in feitos[id(i)]]
+            por_faixa[pista["faixa"]] = clipes
+            saida.extend((pista["n"], c) for c in clipes)
             ordem += 1
+        if so != "audio":  # composições entre pistas (dissolver, transformar...) postas à mão
+            for el in raiz.findall("transition"):
+                t = _props(el)
+                if "internal_added" not in t and t.get("disable") != "1":
+                    virou = self._composicao(el, t, zero, por_faixa.get(int(_num(t.get("b_track"), -1)), []))
+                    self.contagem["ajustes_de_imagem" if virou else "efeitos_ignorados"] += 1
         return saida
+
+    def _composicao(self, el: ET.Element, t: Dict[str, str], zero: int, clipes: List[dict]) -> bool:
+        """Composição que só faz a pista de cima surgir ou sumir vira fade do clipe dela."""
+        rects = [r for _, r in imagem.ler_pontos(t.get("geometry", ""), self.p.quadros, (100, 100))]
+        if t.get("mlt_service") != "composite" or t.get("luma") or len(rects) != 2 or any(r[:4] != [0, 0, 100, 100] for r in rects):
+            return False
+        a, b = zero + self.p.quadros(el.get("in")), zero + self.p.quadros(el.get("out"))
+        for (de, para), lado in (((0, 100), "in"), ((100, 0), "out")):
+            if [r[4:5] for r in rects] == [[de], [para]]:
+                for c in clipes:
+                    encosta = abs(c["ini"] - a) <= 1 if lado == "in" else abs(c["fim"] - 1 - b) <= 1
+                    if c["kind"] != "audio" and encosta and lado not in c["fades"]:
+                        c["fades"][lado] = (min(b - a, c["fim"] - c["ini"]), "video_cross_dissolve")
+                        return True
+        return False
 
     def _transicao(self, item, a, b, kind, aplicar) -> None:
         textos = [c for c in (a, b) if c and c["texto"]]
@@ -503,7 +556,7 @@ class _Leitor:
     def pistas_da_sequencia(self, seq: str) -> List[Dict[str, Any]]:
         """Pistas de baixo para cima, já com o número do Kdenlive (A1 é a colada no vídeo)."""
         pistas = []
-        for t in self.p.por_id[seq].findall("track"):
+        for faixa, t in enumerate(self.p.por_id[seq].findall("track")):
             ident = t.get("producer", "")
             el, p = self.p.por_id.get(ident), self.p.props(ident)
             if el is None or el.tag not in ("tractor", "playlist") or ident.startswith("black"):
@@ -514,7 +567,7 @@ class _Leitor:
             hide = "both" if "both" in esconde or {"video", "audio"} <= esconde else max(esconde)
             audio = p.get("kdenlive:audio_track") == "1" or any(_props(x).get("kdenlive:audio_track") == "1" for x in listas) \
                 or (el.tag == "playlist" and hide == "video")
-            pistas.append({"n": len(pistas), "el": el, "playlists": listas, "kind": "audio" if audio else "video", "hide": hide,
+            pistas.append({"n": len(pistas), "faixa": faixa, "el": el, "playlists": listas, "kind": "audio" if audio else "video", "hide": hide,
                            "muda": hide in ("both", "audio" if audio else "video"), "nome": p.get("kdenlive:track_name", "").strip()})
         for kind, letra, lista in (("audio", "A", reversed(pistas)), ("video", "V", pistas)):
             for numero, pista in enumerate((q for q in lista if q["kind"] == kind), start=1):
@@ -580,6 +633,7 @@ def _finalizar(c: dict, fps: float, contagem: Counter) -> Dict[str, Any]:
         t = c["texto"]
         clipe = titulo(t["texto"], c["track"], inicio, dur, t["subtexto"], **t["estilo"])
         clipe["source_name"] = c["nome"]
+        clipe["semQuebra"] = True  # o título do Kdenlive só muda de linha onde a pessoa mandou
         if t.get("vazio"):
             clipe["conferir"] = True
         if fades:
@@ -629,8 +683,54 @@ def _guias(proj: _Projeto, seq: str) -> List[Dict[str, Any]]:
     return sorted(saida, key=lambda m: m["tempo_s"])
 
 
-def parse_kdenlive_text(texto: str) -> Dict[str, Any]:
-    """Converte o texto de um .kdenlive na IR do importador (mesma forma do OTIO)."""
+def _legendas(proj: _Projeto, p: Dict[str, str], arquivos: List[Tuple[str, str]], pistas: List[dict],
+              clipes: List[dict], avisos: List[str]) -> int:
+    """Põe os arquivos de legenda em pistas de texto no topo; devolve quantas legendas entraram.
+
+    O projeto só guarda o nome do arquivo. Havendo mais de um, o que não estava em uso entra desligado.
+    """
+    lista = {posixpath.basename(str(i.get("file", "")).replace("\\", "/")): i for i in _json(p.get("kdenlive:sequenceproperties.subtitlesList"))}
+    if not arquivos:
+        if lista:
+            avisos.append(f"As legendas ficam em outro arquivo ({', '.join(lista)}), na pasta do projeto. Para trazê-las, solte esse arquivo aqui.")
+        return 0
+    deste = [a for a in arquivos if a[0] in lista] or arquivos
+    ativo = int(_num(p.get("kdenlive:sequenceproperties.kdenlive:activeSubtitleIndex")))
+    em_uso = next((n for n, _ in deste if n in lista and int(_num(lista[n].get("id"))) == ativo), deste[0][0])
+    novas, total, perderam = [], 0, 0
+    for nome, texto in deste:
+        lidas, sem_formato = ler_legendas(nome, texto, proj.altura, proj.fps)
+        perderam += sem_formato
+        if not lidas:
+            avisos.append(f"O arquivo de legenda {nome} não tem nenhuma fala.")
+        fileiras: List[float] = []  # onde termina cada pista; falas ao mesmo tempo vão para outra
+        ids: List[str] = []
+        for c in lidas:
+            n = next((i for i, fim in enumerate(fileiras) if fim <= c["timeline_start"] + 1e-6), len(fileiras))
+            if n == len(fileiras):
+                fileiras.append(0.0)
+                ids.append(f"T{sum(q['id'][0] == 'T' for q in pistas) + len(novas) + 1}")
+                titulo_pista = "Legendas" if len(deste) == 1 else f"Legendas · {lista.get(nome, {}).get('name') or nome}"
+                novas.append({"id": ids[n], "kind": "text", "name": titulo_pista + (f" {n + 1}" if n else "")})
+            fileiras[n] = c["timeline_start"] + c["out"]
+            c["track"] = ids[n]
+            if nome != em_uso:
+                c["disabled"] = True
+        clipes.extend(lidas)
+        total += len(lidas)
+    if perderam:
+        avisos.append(f"{perderam} legenda(s) tinham itálico, cor ou posição dentro do texto; entrou o texto com o estilo geral.")
+    pistas[:0] = novas
+    for ordem, pista in enumerate(pistas, start=1):
+        pista["order"] = ordem
+    return total
+
+
+def parse_kdenlive_text(texto: str, legendas: Optional[List[Tuple[str, str]]] = None) -> Dict[str, Any]:
+    """Converte o texto de um .kdenlive na IR do importador (mesma forma do OTIO).
+
+    `legendas`: (nome, texto) dos arquivos .ass/.srt que ficam ao lado do projeto.
+    """
     if "<!ENTITY" in texto.upper():
         raise ValueError("Este .kdenlive declara entidades externas e não será lido.")
     try:
@@ -664,8 +764,7 @@ def parse_kdenlive_text(texto: str) -> Dict[str, Any]:
                          f"Fora: {', '.join(outras[:6])}{'…' if len(outras) > 6 else ''}.")
     if leitor.pistas_mudas:
         avisos.append(f"Pistas mudas ou ocultas no Kdenlive entram com os clipes desativados: {', '.join(leitor.pistas_mudas)}.")
-    if _json(p.get("kdenlive:sequenceproperties.subtitlesList")):
-        avisos.append("As legendas do Kdenlive ficam num arquivo .ass ou .srt ao lado do projeto e não vêm junto.")
+    leitor.contagem["legendas"] = _legendas(proj, p, legendas or [], pistas, prontos, avisos)
     return {
         # Com uma sequência só o nome dela é genérico ("Sequence 1"): vale o do arquivo
         "name": nome if outras and nome else "Timeline Importada",
