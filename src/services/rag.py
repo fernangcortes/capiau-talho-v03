@@ -448,6 +448,9 @@ class RAGService:
                                 payload["proxy_path"] = f"/proxies/{proxy_relative}"
                             else:
                                 payload["proxy_path"] = None
+                elif m_type == "doc":
+                    doc_row = cursor.execute("SELECT doc_type FROM production_doc WHERE id = ?", (payload.get("doc_id"),)).fetchone()
+                    payload["doc_type"] = doc_row["doc_type"] if doc_row else None
                 elif m_type == "broll" or m_type == "video":
                     video_id = payload.get("video_id")
                     timestamp = payload.get("start_time")

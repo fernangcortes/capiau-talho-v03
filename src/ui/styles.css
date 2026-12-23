@@ -5918,6 +5918,10 @@ mark.search-highlight {
 .search-result-card.type-photo {
     border-left: 4px solid #f59e0b; /* Laranja/Amber para Fotos */
 }
+.search-result-card.type-doc {
+    border-left: 4px solid var(--text-muted);
+    cursor: default; /* documento não toca */
+}
 
 .search-result-layout {
     display: flex;

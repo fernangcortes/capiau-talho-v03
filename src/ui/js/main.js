@@ -546,6 +546,15 @@ function destacarResultado(item) {
         : highlightTerms(item.text || "", SEARCH_STATE.query);
 }
 
+/** Rótulo e ícone de cada tipo de documento do projeto (mesmos valores do seletor de importação). */
+const TIPOS_DE_DOCUMENTO = {
+    script: ["Roteiro", "fa-scroll"],
+    outline: ["Pauta", "fa-list-ol"],
+    credits: ["Ficha técnica", "fa-file-lines"],
+    notes: ["Notas de produção", "fa-clipboard"],
+    other: ["Documento", "fa-file-lines"],
+};
+
 /** Instante da fala no resultado: a busca exata começa o trecho um pouco antes das palavras. */
 function tempoDaFala(item) {
     return item.fala_em ?? item.start_time;
@@ -671,6 +680,22 @@ function applyFiltersAndRenderCards() {
         
         // Match highlights
         const highlightedText = destacarResultado(r.payload);
+
+        if (mediaType === "doc") {
+            // Trecho de documento: não toca, então fica fora da playlist e não tem prévia
+            const [rotulo, icone] = TIPOS_DE_DOCUMENTO[r.payload.doc_type] || TIPOS_DE_DOCUMENTO.other;
+            const arquivo = escapeHtml(r.payload.filename || "");
+            card.innerHTML = `
+                <div class="bubble-meta" style="margin-bottom: var(--sp-4); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6);">
+                    <span class="speaker-name" style="color:var(--text-secondary); font-weight:600; font-size:var(--fs-10);"><i class="fa-solid ${icone}"></i> ${rotulo}</span>
+                    ${scoreBadge}
+                </div>
+                <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
+                <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Documento: ${arquivo}">Documento: ${arquivo}</div>
+            `;
+            resultsList.appendChild(card);
+            return;
+        }
         
         if (isPhoto) {
             const photoId = r.payload.photo_id;

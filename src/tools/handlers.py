@@ -719,6 +719,9 @@ def handle_search_media(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
     for h in search_meta["results"]:
         p = h.get("payload", {})
         m = p.get("media_type", "video")
+        if m == "doc":  # trecho de roteiro ou nota: não é mídia, não tem tempo nem vai para a timeline
+            simplified.append({"media_type": m, "doc_id": p.get("doc_id"), "filename": p.get("filename"), "text": p.get("text", "")[:120]})
+            continue
         mid = p.get("photo_id") or p.get("video_id") or 0
         simplified.append(
             {
