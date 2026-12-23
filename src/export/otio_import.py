@@ -649,7 +649,11 @@ def read_timeline_file_to_ir(path: Path, edl_fps: Optional[float] = None) -> Dic
 
     if OTIO_AVAILABLE:
         extras = {"rate": float(edl_fps)} if suffix == ".edl" and edl_fps else {}
-        timeline = otio.adapters.read_from_file(str(path), **extras)
+        if suffix == ".xml":
+            from src.export.fcp7_aninhadas import ler_xml_fcp7
+            timeline = ler_xml_fcp7(path)
+        else:
+            timeline = otio.adapters.read_from_file(str(path), **extras)
         raw_json = otio.adapters.write_to_string(timeline, adapter_name="otio_json")
         return parse_otio_text(raw_json)
 
