@@ -122,7 +122,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | Edição por texto e assistente de diarização com waveform e desambiguação facial | Beta |
 | Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
-| Transcrição | **Nomes certos na fala**: o elenco do projeto é ensinado ao transcritor e a grafia é conferida depois, sem IA; apelidos cadastráveis | Beta |
+| Transcrição | **Nomes certos na fala**: os créditos colados viram o elenco do projeto, que é ensinado ao transcritor; a grafia é conferida depois, sem IA; apelidos cadastráveis | Beta |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Gemini direto no Google (chave do AI Studio, com volta à OpenRouter se falhar) e fotos em lote pela metade do preço | Beta |
 | Visão e rostos | **Refazer em lote**: corrige só os quadros que citam um termo errado, ou refaz os resumos, com custo estimado antes do envio | Beta |
@@ -257,7 +257,7 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
   MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
   múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A); **Parakeet TDT 0.6B v3 local, alinhamento forçado PT-BR, `dialogue_utterance` e selo `FALA SOBREPOSTA` no Índice (4C)**; **legendas profissionais, karaokê, auditoria/refino de voz, 8 formatos server-side, 24 configs `legendas.*`, 3 tools MCP e revisão clicável `4B-idx` (4B — Trem 2 encerrado)**.
 - **Em andamento:** a calibração da triagem automática.
-- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); o restante do vocabulário do projeto (4G: tela de sugestões, desfazer, importar créditos e aviso nas legendas) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
+- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); o restante do vocabulário do projeto (4G: tela de sugestões, desfazer e aviso nas legendas) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
 
 <a id="testes"></a>
 ## Testes
