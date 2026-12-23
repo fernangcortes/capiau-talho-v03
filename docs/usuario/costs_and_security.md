@@ -33,6 +33,7 @@ Abaixo estão as diretrizes fundamentais de segurança e economia recomendadas p
 O CapIAu-Talho foi desenhado para processar 20 horas de vídeo por **menos de R$ 30,00** (estimativa do autor). Para manter o consumo no limite de economia máxima, siga as regras abaixo:
 
 ### 🎙️ Transcrição Otimizada (AssemblyAI)
+- **Transcrição pronta não é paga de novo:** o lote pula todo clipe que já tem fala gravada, mesmo que a imagem tenha sido analisada depois. Para refazer de propósito, transcreva o clipe sozinho ou use `--force` no terminal.
 - **Extração Monofônica Local:** O sistema extrai e converte o áudio dos vídeos para arquivos MP3 Mono de 16kHz locais antes de enviá-los à API. Isso diminui o arquivo de áudio enviado em mais de 99% em relação ao vídeo original em 4K, economizando sua banda de internet e reduzindo o tempo de transmissão para poucos segundos.
 - **Ignorar B-Rolls sem fala:** A rota de transcrição em lote (`/api/project/{id}/transcribe-all`) inclui clipes de **B-Roll** e de tipo desconhecido, mas antes de chamar a API a transcrição verifica localmente, por VAD, se há voz; sem fala, o clipe é marcado como transcrito e nada é enviado à API. Certifique-se de marcar o metadado do vídeo como B-roll caso ele não possua falas.
 

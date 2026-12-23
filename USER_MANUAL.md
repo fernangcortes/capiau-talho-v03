@@ -33,6 +33,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Lotes sem repetição e aviso do que vai para a nuvem** | **Tudo**, na transcrição, pula o que já tem fala, e a análise de imagem inclui o B-roll que foi transcrito antes. A tela inicial diz o que fica no computador e o que sai, conforme os motores escolhidos. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **Importar timeline do Kdenlive, Premiere, Resolve e Final Cut** | O projeto `.kdenlive` abre direto. Você confere mídias, títulos, marcadores e legendas antes de gravar, e o que faltar entra como offline, no lugar certo. | [8.3](#83-importação-de-timelines-o-caminho-inverso) |
 | **Volume do clipe até +15 dB** | Um clipe gravado baixo pode passar de 0 dB, com o mesmo som no player e no vídeo exportado. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
 | **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
