@@ -47,7 +47,7 @@ Todas as frentes do Trem 2 abaixo foram concluídas e todos os hotspots **`H1–
 | `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**
-> - **Trem 2 encerrado (`9785ae5`):** `H1`, `H2`, `H3`, `H4`, `H5` e `H6` estão **todos livres** para retomar as pendências `T4` pós-`4B` de `2B` (`H1`/`H2`) e `4C` (`H4`/`H5`), iniciar **`4G` (Vocabulário do Projeto, Fase 0 ✅)** ou abrir o **Trem 3** (`3B + 3B-idx`, `2B-idx`, `4D`, `5A + 5A-idx`).
+> - **Trem 2 encerrado (`9785ae5`):** `H1`, `H2`, `H3`, `H4`, `H5` e `H6` estão **todos livres** para retomar as pendências `T4` pós-`4B` de `2B` (`H1`/`H2`) e `4C` (`H4`/`H5`), terminar o **`4G` (Vocabulário do Projeto, primeira parte na `main`)** ou abrir o **Trem 3** (`3B + 3B-idx`, `2B-idx`, `4D`, `5A + 5A-idx`).
 > - **Revisão cruzada entre harnesses (regra de cota):** código feito no **Antigravity** (só Gemini: `Neon`, `Carbon`, `Helium`) deve ser revisado no **Claude Code** (`cross-reviewer`) ou `dsh`; código feito no **Claude Code** deve ser revisado no **Antigravity (`Gemini 4 Neon xhigh / Carbon High`)** ou `dsh`. Toda entrega deve parar antes do commit com **Relatório Conciso de Evidências** (vídeo `.mp4` + prints + métricas conforme o caso) para permitir fast-track humano.
 
 ---
