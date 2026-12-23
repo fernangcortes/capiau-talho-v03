@@ -296,8 +296,8 @@ class ArquivosReaisTest(unittest.TestCase):
             "OTIO_SCHEMA": "MissingReference.1", "metadata": {"Resolve_OTIO": {"Media Url": "/HD/A001.mov"}}})))
         self.assertEqual((ir["clips"][0]["media_path"], ir["clips"][0]["media_name"]), ("/HD/A001.mov", "A001.mov"))
 
-    def test_titulo_do_resolve_nao_vira_midia_faltando(self):
-        ir = _otio_real(_pista_real("Video", _clipe_real("Text+", 0, 5, media_reference={"OTIO_SCHEMA": "MissingReference.1"},
+    def test_gerador_do_resolve_nao_vira_midia_faltando(self):
+        ir = _otio_real(_pista_real("Video", _clipe_real("Solid Color", 0, 5, media_reference={"OTIO_SCHEMA": "MissingReference.1"},
                                                          metadata={"Resolve_OTIO": {}}), _clipe_real("v", 0, 1)))
         self.assertEqual(([c["timeline_start"] for c in ir["clips"]], ir["contagem"]), ([5], {"titulos_ignorados": 1}))
 

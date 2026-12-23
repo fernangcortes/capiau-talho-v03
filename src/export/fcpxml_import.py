@@ -13,7 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.export.ir_timeline import efeito_de_volume
+from src.export.ir_timeline import efeito_de_volume, titulo
+from src.export.marcadores_titulos import aplicar_fade, marcador_do_fcpxml, sem_repetidos, texto_do_fcpxml
 
 _CLIPES = {"asset-clip", "clip", "video", "audio", "ref-clip", "sync-clip", "mc-clip", "title", "gap", "audition"}
 _MAX_NIVEIS = 12
@@ -47,6 +48,8 @@ def _inicio_da_sequencia(sequencia: ET.Element) -> float:
 
 class _Leitor:
     def __init__(self, raiz: ET.Element):
+        self.quadro = (1920, 1080)
+        self.marcadores: List[Dict[str, Any]] = []
         self.recursos: Dict[str, ET.Element] = {
             r.get("id", ""): r for bloco in raiz.iter("resources") for r in bloco}
         self.clipes: List[Dict[str, Any]] = []
@@ -115,6 +118,30 @@ class _Leitor:
         self.clipes.append(clipe)
         return clipe
 
+    def _titulo(self, el, lane, inicio, dur, janela, desligado) -> bool:
+        """Emite um `title` que tenha texto; False se ele vier vazio."""
+        modelo = self.recursos.get(el.get("ref") or "")
+        lido = texto_do_fcpxml(el, (modelo.get("name") or "") if modelo is not None else "", self.quadro)
+        if lido is None:
+            return False
+        ini, fim = max(inicio, janela[0]), min(inicio + dur, janela[1])
+        if fim - ini > 1e-4:
+            texto, subtexto, estilo = lido
+            clipe = {**titulo(texto, "", ini, fim - ini, subtexto, **estilo), "source_name": el.get("name") or ""}
+            if desligado:
+                clipe["disabled"] = True
+            self.clipes.append({"kind": "text", "lane": lane, "timeline_start": ini, "dur": fim - ini, "titulo": clipe})
+        return True
+
+    def _marcar(self, el, inicio, dur, local, janela) -> None:
+        """Marcadores do clipe, no tempo local dele (já com a velocidade aplicada, como `start`)."""
+        for m in el:
+            if m.tag not in ("marker", "chapter-marker"):
+                continue
+            na_timeline = inicio + _seg(m.get("start")) - local
+            if inicio - 1e-6 <= na_timeline < inicio + dur - 1e-6 and janela[0] - 1e-6 <= na_timeline < janela[1] - 1e-6:
+                self.marcadores.append(marcador_do_fcpxml(m, na_timeline))
+
     # ── estrutura ────────────────────────────────────────────────────────────
     def andar(self, pai: ET.Element, zero: float, janela, lane: int, *, so=None, desligado=False, nivel=0):
         """Percorre os filhos de um contêiner em sequência (spine, mc-angle...).
@@ -159,6 +186,12 @@ class _Leitor:
             so_som: Counter = Counter()
             for kind, conta in (("video", self.contagem), ("audio", so_som)):
                 _aplicar_transicao(item, vizinho(i - 1, kind, -1), vizinho(i + 1, kind, 0), kind, conta)
+            textos = [(vizinho(i - 1, "text", -1), "out"), (vizinho(i + 1, "text", 0), "in")]
+            for texto, lado in textos:
+                if texto is not None:
+                    aplicar_fade(texto["titulo"], lado, _seg(el.get("duration")))
+            if any(t for t, _ in textos) and not (vizinho(i - 1, "video", -1) or vizinho(i + 1, "video", 0)):
+                self.contagem["transicoes"] += 1
 
     def clipe(self, el, inicio, janela, lane, *, so=None, desligado=False, nivel=0) -> List[dict]:
         """Emite um clipe e os conectados a ele; devolve só os da própria lane."""
@@ -181,7 +214,8 @@ class _Leitor:
         if el.tag == "gap":
             pass
         elif el.tag == "title" or (el.tag == "video" and asset is None):
-            self.contagem["titulos_ignorados"] += 1
+            if so != "audio" and not (el.tag == "title" and self._titulo(el, lane, inicio, dur, janela, desligado)):
+                self.contagem["titulos_ignorados"] += 1
         elif el.tag in ("asset-clip", "video", "audio") and asset is not None:
             if conteudo is None:
                 local = _seg(asset.get("start"))
@@ -214,6 +248,8 @@ class _Leitor:
             self._multicam(el, inicio - local, dentro, lane, so, desligado, nivel)
 
         proprios = self.clipes[antes:]
+        self._marcar(el, inicio, dur, local, janela)
+        self.contagem["legendas_ignoradas"] += len(el.findall("caption"))
         # Sem spine própria, o que está preso ao clipe sincronizado é conteúdo dele: acaba junto
         conteudo_solto = el.tag == "sync-clip" and el.find("spine") is None
         self._conectados(el, inicio, local, dentro if conteudo_solto else janela, lane, desligado, nivel)
@@ -245,9 +281,15 @@ class _Leitor:
 
 
 def _distribuir_em_pistas(clipes: List[dict]) -> List[Dict[str, Any]]:
-    """Dá uma pista a cada lane; trecho que colidir vai para uma pista extra."""
+    """Dá uma pista a cada lane; trecho que colidir vai para uma pista extra.
+
+    Título fica sempre acima da imagem no Talho, então a lane dele não importa: uma pista basta.
+    """
     pistas: List[Dict[str, Any]] = []
-    for kind, letra, nome in (("video", "V", "Vídeo"), ("audio", "A", "Áudio")):
+    for c in clipes:
+        if c["kind"] == "text":
+            c["lane"] = 0
+    for kind, letra, nome in (("text", "T", "Títulos"), ("video", "V", "Vídeo"), ("audio", "A", "Áudio")):
         lanes = sorted({c["lane"] for c in clipes if c["kind"] == kind},
                        key=(lambda n: n) if kind == "video" else (lambda n: (n != 0, abs(n), n)))
         numero = 0
@@ -291,6 +333,14 @@ def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
     sequencia = projetos[0].find("sequence")
     formato = leitor.recursos.get(sequencia.get("format") or "")
     atributos = formato.attrib if formato is not None else {}
+
+    def _lado(chave: str, padrao: int) -> int:
+        try:
+            return int(atributos.get(chave) or 0) or padrao
+        except ValueError:
+            return padrao
+
+    largura, altura = leitor.quadro = _lado("width", 1920), _lado("height", 1080)
     quadro = _seg(atributos.get("frameDuration"))
     espinha = sequencia.find("spine")
     if espinha is not None:
@@ -300,11 +350,15 @@ def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
 
     pistas = _distribuir_em_pistas(leitor.clipes)
     videos = [p for p in pistas if p["kind"] == "video"]
-    for ordem, pista in enumerate([*reversed(videos), *(p for p in pistas if p["kind"] == "audio")], start=1):
+    textos = [p for p in pistas if p["kind"] == "text"]
+    for ordem, pista in enumerate([*textos, *reversed(videos), *(p for p in pistas if p["kind"] == "audio")], start=1):
         pista["order"] = ordem
 
     clipes = []
     for c in leitor.clipes:
+        if c["kind"] == "text":
+            clipes.append({**c["titulo"], "track": c["track"]})
+            continue
         caminho = _target_url_to_path(c["url"])
         clipe = {
             "media_path": caminho, "media_name": (Path(caminho).name if caminho else c["nome"]) or "Clipe sem nome",
@@ -319,16 +373,10 @@ def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
                 clipe[chave] = True
         clipes.append(clipe)
 
-    def _lado(chave: str, padrao: int) -> int:
-        try:
-            return int(atributos.get(chave) or 0) or padrao
-        except ValueError:
-            return padrao
-
+    fps = round(1.0 / quadro, 3) if quadro > 0 else 24.0
     return {
         "name": projetos[0].get("name") or "Timeline Importada",
-        "fps": round(1.0 / quadro, 3) if quadro > 0 else 24.0,
-        "width": _lado("width", 1920), "height": _lado("height", 1080),
+        "fps": fps, "width": largura, "height": altura, "markers": sem_repetidos(leitor.marcadores, fps),
         "tracks": pistas and sorted(pistas, key=lambda p: p["order"]), "clips": clipes,
         "warnings": leitor.avisos, "contagem": {k: v for k, v in leitor.contagem.items() if v},
     }

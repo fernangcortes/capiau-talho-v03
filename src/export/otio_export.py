@@ -23,6 +23,7 @@ except ImportError:
 
 from src.config import CONFIG
 from src.db.connection import get_db
+from src.export.ir_timeline import ESTILO_TITULO
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_WORKER_PYTHON = _REPO_ROOT / "data" / "venv312" / "Scripts" / "python.exe"
@@ -206,7 +207,8 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
                         "subtext": cut.get("subtext", ""),
                         "fontFamily": cut.get("fontFamily", "Outfit"),
                         "textCategory": cut.get("textCategory", "lower_third"),
-                        "keyframes": cut.get("keyframes") or {}
+                        "keyframes": cut.get("keyframes") or {},
+                        **{k: cut[k] for k in ESTILO_TITULO if cut.get(k) is not None},
                     }
                     if isinstance(cut.get("legenda"), dict):
                         clip.metadata["capiau"]["legenda"] = cut["legenda"]

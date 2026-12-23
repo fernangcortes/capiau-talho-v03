@@ -32,7 +32,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.export.ir_timeline import efeito_de_volume
+from src.export.ir_timeline import efeito_de_volume, marcadores_do_editor
+from src.export.marcadores_titulos import (
+    aplicar_fade, marcador_do_otio, sem_repetidos, separar_titulos, titulos_do_gerador,
+)
 
 # Import opcional — mesma estratégia do export: sem o pacote, .otio continua
 # funcionando (parse nativo) e xml/edl passam a usar o worker do venv 3.12.
@@ -50,8 +53,8 @@ _MAX_ANINHAMENTO = 8
 SUPPORTED_EXTENSIONS = [".otio", ".xml", ".edl", ".fcpxml"]
 
 # Rótulos de pista gravados pelo nosso export ("{track_id} {name}") e usados
-# pelos NLEs que preservam nomes. "V1", "A2" e "AI" viram IDs; o resto vira nome.
-_TRACK_LABEL_RE = re.compile(r"^((?:V|A)\d{1,2}|AI)(?:\s+(.*))?$")
+# pelos NLEs que preservam nomes. "V1", "A2", "T1" e "AI" viram IDs; o resto vira nome.
+_TRACK_LABEL_RE = re.compile(r"^((?:V|A|T)\d{1,2}|AI)(?:\s+(.*))?$")
 
 _DEFAULT_FPS = 24.0
 _DEFAULT_WIDTH = 1920
@@ -142,6 +145,7 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
       "tracks": [{id, name, kind, order}],   # order alto = mais abaixo na tela
       "clips":  [{media_path, media_name, in, out, track, timeline_start,
                   still, effects, source_name}],
+      "markers": [...],                      # ver ir_timeline.marcador
       "warnings": [...]
     }
     """
@@ -172,6 +176,8 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
 
     rates_counter: Counter = Counter()
     contagem: Counter = Counter()  # transicoes, efeitos_ignorados, titulos_ignorados
+    marcadores: List[Dict[str, Any]] = []
+    width, height = _dimensoes(metadata, capiau_meta)
 
     stack = data.get("tracks") or {}
     raw_tracks = stack.get("children") or []
@@ -231,6 +237,9 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
         kind = "audio" if track_kind_raw.lower() == "audio" else "video"
 
         match = _TRACK_LABEL_RE.match(track_label)
+        if match and match.group(1).startswith("T") and not any(
+                ((i.get("metadata") or {}).get("capiau") or {}).get("type") == "text" for i in items):
+            match = None  # "T1" só é pista de texto quando o arquivo é do Talho
         if match:
             tid = match.group(1)
             tname = (match.group(2) or "").strip() or tid
@@ -249,9 +258,13 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
 
         # Camada 0 é a própria pista; as demais só existem se houver sequência aninhada.
         camadas: List[List[Dict[str, Any]]] = [[]]
-        _ler_itens(items, kind, tid, 0.0, (0.0, float("inf")), 0, camadas, rates_counter, warnings, contagem)
+        _ler_itens(items, kind, tid, 0.0, (0.0, float("inf")), 0, camadas, rates_counter, warnings, contagem,
+                   marcadores, (width, height))
+        _ler_marcadores(child, marcadores)
         if kind == "video" and camadas[0] and all(c.get("type") == "text" for c in camadas[0]):
             ir_tracks[-1]["kind"] = "text"
+            if tname.startswith("Vídeo ") and not track_label.startswith("Vídeo"):
+                ir_tracks[-1]["name"] = tname.replace("Vídeo", "Títulos", 1)
         ir_clips.extend(camadas[0])
         extras.append((len(ir_tracks) - 1, kind, tname, camadas[1:]))
 
@@ -274,7 +287,14 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
     elif _rt_rate(global_start):
         fps = _rt_rate(global_start)
 
-    width, height = _dimensoes(metadata, capiau_meta)
+    # Marcador da timeline conta do início dela; quem grava o timecode (01:00:00:00) é descontado.
+    tc_inicial = _rt_seconds(global_start) or 0.0
+    fim = max((c["timeline_start"] + (c["out"] - c["in"]) / (c.get("speed") or 1.0) for c in ir_clips), default=0.0)
+    da_timeline: List[Dict[str, Any]] = []
+    _ler_marcadores(stack, da_timeline)
+    for m in da_timeline:
+        if tc_inicial > 0 and m["tempo_s"] >= tc_inicial - 1e-6 and m["tempo_s"] > fim:
+            m["tempo_s"] = round(max(0.0, m["tempo_s"] - tc_inicial), 6)
 
     return {
         "name": name,
@@ -283,15 +303,46 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
         "height": height,
         "tracks": sorted(ir_tracks, key=lambda t: t["order"]),
         "clips": ir_clips,
+        "markers": sem_repetidos([*da_timeline, *marcadores], fps),
         "warnings": warnings,
         "contagem": dict(contagem),
     }
 
 
+def _ler_marcadores(
+    item: Dict[str, Any], destino: List[Dict[str, Any]], inicio: float = 0.0, dur: float = float("inf"),
+    janela: Tuple[float, float] = (0.0, float("inf")), fonte: Tuple[float, float] = (0.0, 0.0),
+    velocidade: float = 1.0, reverso: bool = False,
+) -> None:
+    """Converte os marcadores de um item para o tempo da timeline e junta em `destino`.
+
+    No clipe, o marcador está no tempo da MÍDIA. `fonte` é (início do trecho usado, timecode
+    do 1º quadro do arquivo). O que ficou fora do trecho ou da `janela` também não aparece no
+    editor de origem e é descartado.
+    """
+    comeco, base = fonte
+    for m in item.get("markers") or []:
+        faixa = (m or {}).get("marked_range") or {}
+        tempo = _rt_seconds(faixa.get("start_time"))
+        if tempo is None:
+            continue
+        # O XML do Premiere já conta do 1º quadro do arquivo; o OTIO usa o timecode.
+        if base and "fcp_xml" not in (m.get("metadata") or {}):
+            tempo -= base
+        local = (tempo - comeco) / velocidade
+        if not -1e-6 <= local < dur - 1e-6:
+            continue
+        if reverso:
+            local = min(dur - local, dur - 1.0 / (_rt_rate(faixa.get("start_time")) or _DEFAULT_FPS))
+        if janela[0] - 1e-6 <= inicio + local < janela[1] - 1e-6:
+            destino.append(marcador_do_otio(m, inicio + local))
+
+
 def _ler_itens(
     items: List[Dict[str, Any]], kind: str, track_id: str, inicio: float, janela: Tuple[float, float],
     camada: int, camadas: List[List[Dict[str, Any]]],
-    rates_counter: Counter, warnings: List[str], contagem: Counter, nivel: int = 0,
+    rates_counter: Counter, warnings: List[str], contagem: Counter,
+    marcadores: List[Dict[str, Any]], quadro: Tuple[int, int], nivel: int = 0,
 ) -> float:
     """Lê os itens de uma pista em sequência e devolve onde ela termina.
 
@@ -302,6 +353,7 @@ def _ler_itens(
     """
     playhead_s = inicio
     entradas: Dict[int, Dict[str, Any]] = {}  # índice do item -> clipe da IR
+    titulos: Dict[int, List[Dict[str, Any]]] = {}  # idem, para os clipes de texto (um por camada)
     transicoes: List[int] = []
     for pos, item in enumerate(items):
         item_schema = str(item.get("OTIO_SCHEMA", ""))
@@ -311,7 +363,9 @@ def _ler_itens(
             rate = _range_start_rate(faixa)
             if rate:
                 rates_counter[rate] += 1
-            playhead_s += _range_duration(faixa) or 0.0
+            dur = _range_duration(faixa) or 0.0
+            _ler_marcadores(item, marcadores, playhead_s, dur, janela, (_rt_seconds((faixa or {}).get("start_time")) or 0.0, 0.0))
+            playhead_s += dur
         elif item_schema.startswith("Transition"):
             transicoes.append(pos)
         elif item_schema.startswith(("Stack", "Track", "Sequence")):
@@ -331,23 +385,41 @@ def _ler_itens(
                         camadas.append([])
                     termino = max(termino, _ler_itens(
                         interna.get("children") or [], kind, track_id, playhead_s - comeco, visivel,
-                        camada + n, camadas, rates_counter, warnings, contagem, nivel + 1))
+                        camada + n, camadas, rates_counter, warnings, contagem, marcadores, quadro, nivel + 1))
+                    _ler_marcadores(interna, marcadores, playhead_s, dur if dur is not None else float("inf"),
+                                    visivel, (comeco, 0.0))
+            if item_schema.startswith("Stack"):
+                _ler_marcadores(item, marcadores, playhead_s, dur if dur is not None else float("inf"), visivel, (comeco, 0.0))
             contagem["sequencias_abertas" if sum(map(len, camadas)) > antes else "sequencias_vazias"] += 1
             if _velocidade(item, Counter())[0] != 1.0:
                 warnings.append(f"'{item.get('name') or 'Sequência aninhada'}' tinha velocidade alterada; entrou em 1x.")
             playhead_s = fim if dur is not None else termino
         elif item_schema.startswith("Clip"):
-            clip_entry = _clip_from_otio(item, track_id, playhead_s, rates_counter, warnings, contagem, kind)
+            clip_entry = _clip_from_otio(item, track_id, playhead_s, rates_counter, warnings, contagem, kind, quadro)
             if clip_entry is None:
                 continue
-            playhead_s += clip_entry.pop("_duracao_s")
-            if clip_entry.pop("_fora", False) or not _aparar(clip_entry, janela):
+            dur = clip_entry.pop("_duracao_s")
+            _ler_marcadores(item, marcadores, playhead_s, dur, janela, clip_entry.pop("_fonte"),
+                            clip_entry.get("speed") or 1.0, bool(clip_entry.get("reverse")))
+            playhead_s += dur
+            lidos = clip_entry.pop("_titulos", None) or [clip_entry]
+            if clip_entry.pop("_fora", False):
                 continue
-            entradas[pos] = clip_entry
-            camadas[camada].append(clip_entry)
+            lidos = [c for c in lidos if _aparar(c, janela)]
+            camadas[camada].extend(lidos)
+            if lidos and lidos[0].get("type") == "text":
+                titulos[pos] = lidos
+            elif lidos:
+                entradas[pos] = lidos[0]
 
     for pos in transicoes:
         _aplicar_transicao(items[pos], entradas.get(pos - 1), entradas.get(pos + 1), kind, contagem)
+        duracao = (_rt_seconds(items[pos].get("in_offset")) or 0.0) + (_rt_seconds(items[pos].get("out_offset")) or 0.0)
+        for vizinho, lado in ((pos - 1, "out"), (pos + 1, "in")):
+            for clipe in titulos.get(vizinho, []) if duracao > 0 else []:
+                aplicar_fade(clipe, lado, duracao)
+        if duracao > 0 and pos - 1 not in entradas and pos + 1 not in entradas and (pos - 1 in titulos or pos + 1 in titulos):
+            contagem["transicoes"] += 1
     return playhead_s
 
 
@@ -365,6 +437,8 @@ def _aparar(clipe: Dict[str, Any], janela: Tuple[float, float]) -> bool:
             cabeca, cauda = cauda, cabeca
         clipe["in"], clipe["out"] = round(clipe["in"] + cabeca, 6), round(clipe["out"] - cauda, 6)
         clipe["timeline_start"] = round(a, 6)
+        if clipe.get("type") == "text":  # texto não tem mídia: o trecho começa sempre em zero
+            clipe["in"], clipe["out"] = 0.0, round(clipe["out"] - clipe["in"], 6)
     return True
 
 
@@ -504,11 +578,13 @@ def _clip_from_otio(
     warnings: List[str],
     contagem: Counter,
     kind: str = "video",
+    quadro: Tuple[int, int] = (_DEFAULT_WIDTH, _DEFAULT_HEIGHT),
 ) -> Optional[Dict[str, Any]]:
     """Extrai um clipe da IR a partir de um item Clip do JSON OTIO.
 
-    Sempre traz `_duracao_s` (quanto o item ocupa na timeline). `_fora` marca o que
-    não vira clipe (gerador de outro editor) mas ainda ocupa a posição. Referência
+    Sempre traz `_duracao_s` (quanto o item ocupa na timeline) e `_fonte` (ver
+    `_ler_marcadores`). `_fora` marca o que não vira clipe (gerador de outro editor) mas
+    ainda ocupa a posição; `_titulos`, os clipes de texto de um título. Referência
     ausente vira clipe só com `media_name`: é o caso normal do EDL.
     """
     source_range = clip.get("source_range")
@@ -562,8 +638,10 @@ def _clip_from_otio(
     # `in` do CapIAu conta do primeiro quadro do arquivo. Premiere e Resolve gravam o
     # timecode da câmera (10:15:20:00), e o início do arquivo vem em available_range.
     inicio_midia = _rt_seconds((media_reference.get("available_range") or {}).get("start_time"))
+    base = 0.0
     if inicio_midia and in_s >= inicio_midia - 1e-6:
-        in_s = max(0.0, in_s - inicio_midia)
+        in_s, base = max(0.0, in_s - inicio_midia), inicio_midia
+    fonte = (in_s, base)
     tc_absoluto = inicio_midia is None and in_s > 0
 
     for rt_src in (source_range, media_reference.get("available_range")):
@@ -580,15 +658,18 @@ def _clip_from_otio(
             **texto, "type": "text", "media_path": "", "media_name": "",
             "in": 0.0, "out": round(duration_s, 6), "track": track_id,
             "timeline_start": round(playhead_s, 6), "still": False, "effects": [],
-            "source_name": str(clip.get("name") or ""), "_duracao_s": duration_s,
+            "source_name": str(clip.get("name") or ""), "_duracao_s": duration_s, "_fonte": fonte,
         }
     # Text+, sólido e camada de ajuste do Resolve: sem mídia e sem o caminho que ela teria.
     gerador_resolve = (ref_schema.startswith("MissingReference") and not media_path
                        and "Resolve_OTIO" in (clip.get("metadata") or {})
                        and not Path(str(clip.get("name") or "")).suffix)
     if ref_schema.startswith("GeneratorReference") or gerador_resolve:
+        titulos = titulos_do_gerador(clip, media_reference, quadro, track_id, playhead_s, duration_s) if kind == "video" else []
+        if titulos:
+            return {"_duracao_s": duration_s, "_fonte": fonte, "_titulos": titulos}
         contagem["titulos_ignorados"] += 1
-        return {"_duracao_s": duration_s, "_fora": True}
+        return {"_duracao_s": duration_s, "_fonte": fonte, "_fora": True}
 
     efeitos = [dict(e) for e in capiau_clip_meta.get("effects") or [] if isinstance(e, dict)]
     velocidade, reverso = _velocidade(clip, contagem, kind, efeitos)
@@ -605,6 +686,7 @@ def _clip_from_otio(
         "effects": efeitos,
         "source_name": str(clip.get("name") or ""),
         "_duracao_s": duration_s,
+        "_fonte": fonte,
     }
     if tc_absoluto:
         entrada["tc_absoluto"] = True
@@ -894,7 +976,9 @@ def _resolver_ir(
 
     `escolhas` vem da tela de conferência: {chave: {"tipo": "video"|"photo", "id": n}}
     troca a mídia; {chave: null} deixa os clipes offline. Devolve a lista de mídias.
+    Também põe os títulos em pista de texto: vale para qualquer leitor de formato.
     """
+    separar_titulos(ir)
     media_index = _load_project_media(conn, project_id)
     midias: Dict[str, Dict[str, Any]] = {}
     tc_cache: Dict[int, Any] = {}
@@ -948,9 +1032,13 @@ def analisar_timeline_file(
     ordem = {"ausente": 0, "ambiguo": 0, "outro_projeto": 1, "nome": 1, "exato": 2}
     midias.sort(key=lambda m: (1 if m["fora_da_duracao"] and ordem.get(m["estado"], 2) == 2
                                else ordem.get(m["estado"], 2), m["nome"].lower()))
+    textos = [c for c in ir["clips"] if c.get("type") == "text"]
+    sem_texto = sum(1 for c in textos if c.get("conferir"))
+    contagem = {**(ir.get("contagem") or {}), "marcadores": len(ir.get("markers") or []),
+                "titulos": len(textos) - sem_texto, "titulos_sem_texto": sem_texto}
     for clip in ir["clips"]:
         clip["offline"] = clip.get("type") != "text" and clip.get("_midia") is None
-        clip["conferir"] = clip.get("_estado") in ("nome", "outro_projeto") or bool(clip.get("_fora_da_duracao"))
+        clip["conferir"] = bool(clip.get("conferir")) or clip.get("_estado") in ("nome", "outro_projeto") or bool(clip.get("_fora_da_duracao"))
     nome = str(ir.get("name") or "").strip()
     if not nome or nome == "Timeline Importada":
         nome = Path(source_filename or path.name).stem
@@ -960,7 +1048,7 @@ def analisar_timeline_file(
         "fps": ir["fps"], "width": ir["width"], "height": ir["height"],
         "pistas": len(ir["tracks"]), "clipes": len(ir["clips"]),
         "midias": midias,
-        "contagem": ir.get("contagem") or {},
+        "contagem": {k: v for k, v in contagem.items() if v},
         "avisos": ir.get("warnings") or [],
         **resumir_sequencia(ir),
     }
@@ -1044,10 +1132,9 @@ def import_timeline_from_ir(
     """
     from src.db.repositories.projects import ProjectRepository
 
+    midias = _resolver_ir(conn, project_id, ir, escolhas)
     clips_ir = ir.get("clips") or []
     tracks_ir = ir.get("tracks") or []
-
-    midias = _resolver_ir(conn, project_id, ir, escolhas)
     ausentes = [m for m in midias if m["destino"] is None]
     missing_media = [{"path": m["caminho"], "name": m["nome"]} for m in ausentes]
     matched_exact = sum(1 for m in midias if m["destino"] and m["estado"] != "nome")
@@ -1057,7 +1144,7 @@ def import_timeline_from_ir(
     offline = 0
     for clip in clips_ir:
         if clip.get("type") == "text":
-            fixos = ("media_path", "media_name", "still", "source_name")
+            fixos = ("media_path", "media_name", "still", "source_name", "conferir")
             cuts.append({
                 **{k: v for k, v in clip.items() if k not in fixos and not k.startswith("_")},
                 "video_id": None, "photo_id": None, "link_id": None, "alternatives": [], "origin": "user",
@@ -1119,6 +1206,8 @@ def import_timeline_from_ir(
     origin_bits = [b for b in (source_filename or "", source_format) if b]
     description = f"Importada de {' · '.join(origin_bits)} em {stamp}" if origin_bits else f"Importada em {stamp}"
 
+    fps = float(ir.get("fps") or _DEFAULT_FPS)
+    marcadores = marcadores_do_editor(ir.get("markers") or [], fps)
     timeline_id = ProjectRepository.save_timeline(
         conn,
         project_id,
@@ -1126,9 +1215,11 @@ def import_timeline_from_ir(
         description,
         cuts,
         tracks=tracks_out,
-        fps=float(ir.get("fps") or _DEFAULT_FPS),
+        fps=fps,
         width=int(ir.get("width") or _DEFAULT_WIDTH),
         height=int(ir.get("height") or _DEFAULT_HEIGHT),
+        # É onde o editor guarda e relê os marcadores (buildUiStatePayload em timelineState.js)
+        ui_state_json=json.dumps({"markers": marcadores}) if marcadores else None,
     )
 
     warnings = list(ir.get("warnings") or [])
@@ -1142,7 +1233,8 @@ def import_timeline_from_ir(
         "status": "success",
         "timeline_id": timeline_id,
         "name": final_name,
-        "fps": float(ir.get("fps") or _DEFAULT_FPS),
+        "fps": fps,
+        "markers": len(marcadores),
         "tracks": len(tracks_out) - 1,  # sem contar a pista de IA
         "clips_imported": len(cuts),
         "clips_offline": offline,
