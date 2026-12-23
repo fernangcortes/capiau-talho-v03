@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.export.ir_timeline import efeito_de_volume, titulo
-from src.export.marcadores_titulos import aplicar_fade, marcador_do_fcpxml, sem_repetidos, texto_do_fcpxml
+from src.export.marcadores_titulos import (
+    aplicar_fade, legenda_do_fcpxml, marcador_do_fcpxml, sem_repetidos, texto_do_fcpxml,
+)
 
 _CLIPES = {"asset-clip", "clip", "video", "audio", "ref-clip", "sync-clip", "mc-clip", "title", "gap", "audition"}
 _MAX_NIVEIS = 12
@@ -133,6 +135,20 @@ class _Leitor:
             self.clipes.append({"kind": "text", "lane": lane, "timeline_start": ini, "dur": fim - ini, "titulo": clipe})
         return True
 
+    def _legenda(self, el, lane, inicio, janela, desligado) -> None:
+        """Emite um `caption`. O clipe composto separado em imagem e som traz a mesma legenda nos dois."""
+        ini, fim = max(inicio, janela[0]), min(inicio + _seg(el.get("duration")), janela[1])
+        clipe = legenda_do_fcpxml(el, ini, fim - ini, self.quadro) if fim - ini > 1e-4 else None
+        if clipe is None:
+            return
+        if desligado or el.get("enabled") == "0":
+            clipe["disabled"] = True
+        idioma = clipe["legenda"]["idioma"]
+        if not any(c.get("idioma") == idioma and abs(c["timeline_start"] - ini) < 1e-3 and c["titulo"]["text"] == clipe["text"]
+                   for c in self.clipes):
+            self.clipes.append({"kind": "text", "lane": lane, "timeline_start": ini, "dur": fim - ini,
+                                "titulo": clipe, "idioma": idioma})
+
     def _marcar(self, el, inicio, dur, local, janela) -> None:
         """Marcadores do clipe, no tempo local dele (já com a velocidade aplicada, como `start`)."""
         for m in el:
@@ -249,7 +265,6 @@ class _Leitor:
 
         proprios = self.clipes[antes:]
         self._marcar(el, inicio, dur, local, janela)
-        self.contagem["legendas_ignoradas"] += len(el.findall("caption"))
         # Sem spine própria, o que está preso ao clipe sincronizado é conteúdo dele: acaba junto
         conteudo_solto = el.tag == "sync-clip" and el.find("spine") is None
         self._conectados(el, inicio, local, dentro if conteudo_solto else janela, lane, desligado, nivel)
@@ -276,6 +291,8 @@ class _Leitor:
             instante = inicio + _seg(f.get("offset"), local) - local
             if f.tag == "spine":
                 self.andar(f, instante, janela, destino, desligado=desligado, nivel=nivel + 1)
+            elif f.tag == "caption":
+                self._legenda(f, destino, instante, janela, desligado)
             elif f.tag in _CLIPES:
                 self.clipe(f, instante, janela, destino, desligado=desligado, nivel=nivel + 1)
 
@@ -284,14 +301,17 @@ def _distribuir_em_pistas(clipes: List[dict]) -> List[Dict[str, Any]]:
     """Dá uma pista a cada lane; trecho que colidir vai para uma pista extra.
 
     Título fica sempre acima da imagem no Talho, então a lane dele não importa: uma pista basta.
+    A legenda ganha uma pista por idioma. Só a do idioma com mais legendas fica visível, como no
+    Final Cut, que mostra um por vez; ela se chama "Legendas", a pista que o Talho usa ao gerar.
     """
     pistas: List[Dict[str, Any]] = []
+    idiomas = [i for i, _ in Counter(c["idioma"] for c in clipes if "idioma" in c).most_common()]
     for c in clipes:
         if c["kind"] == "text":
-            c["lane"] = 0
+            c["lane"] = idiomas.index(c["idioma"]) - len(idiomas) if "idioma" in c else 0
     for kind, letra, nome in (("text", "T", "Títulos"), ("video", "V", "Vídeo"), ("audio", "A", "Áudio")):
         lanes = sorted({c["lane"] for c in clipes if c["kind"] == kind},
-                       key=(lambda n: n) if kind == "video" else (lambda n: (n != 0, abs(n), n)))
+                       key=(lambda n: (n != 0, abs(n), n)) if kind == "audio" else (lambda n: n))
         numero = 0
         for lane in lanes:
             ocupadas: List[Tuple[str, float]] = []
@@ -300,7 +320,13 @@ def _distribuir_em_pistas(clipes: List[dict]) -> List[Dict[str, Any]]:
                 if vaga is None:
                     numero += 1
                     ocupadas.append((f"{letra}{numero}", 0.0))
-                    pistas.append({"id": f"{letra}{numero}", "name": f"{nome} {numero}", "kind": kind})
+                    do_tipo = sum(1 for p in pistas if p["name"].startswith(nome)) + 1
+                    pistas.append({"id": f"{letra}{numero}", "name": f"{nome} {do_tipo}", "kind": kind})
+                    if "idioma" in c:
+                        ordem, repetida = idiomas.index(c["idioma"]), f" {len(ocupadas)}" if len(ocupadas) > 1 else ""
+                        pistas[-1]["name"] = "Legendas" + (f" ({c['idioma'] or 'sem idioma'})" if ordem else "") + repetida
+                        if ordem:
+                            pistas[-1]["hidden"] = True
                     vaga = len(ocupadas) - 1
                 c["track"] = ocupadas[vaga][0]
                 ocupadas[vaga] = (c["track"], c["timeline_start"] + c["dur"])
@@ -349,6 +375,10 @@ def parse_fcpxml_text(texto: str) -> Dict[str, Any]:
         leitor.avisos.append("Velocidade variável virou velocidade constante (a média do clipe).")
 
     pistas = _distribuir_em_pistas(leitor.clipes)
+    idiomas_ocultos = sorted({c["idioma"] or "sem idioma" for c in leitor.clipes
+                              if "idioma" in c and any(p["id"] == c["track"] and p.get("hidden") for p in pistas)})
+    if idiomas_ocultos:
+        leitor.avisos.append(f"Há legendas em mais de um idioma: as de {', '.join(idiomas_ocultos)} entram em pista oculta.")
     videos = [p for p in pistas if p["kind"] == "video"]
     textos = [p for p in pistas if p["kind"] == "text"]
     for ordem, pista in enumerate([*textos, *reversed(videos), *(p for p in pistas if p["kind"] == "audio")], start=1):

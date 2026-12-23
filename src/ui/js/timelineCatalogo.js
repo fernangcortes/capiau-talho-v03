@@ -115,6 +115,7 @@ export function frasesDoConteudo(contagem = {}) {
     if (contagem.transicoes) vem.push(plural(contagem.transicoes, "transição", "transições"));
     if (contagem.efeitos_convertidos) vem.push(plural(contagem.efeitos_convertidos, "fade ou volume", "fades e volumes"));
     if (contagem.titulos) vem.push(plural(contagem.titulos, "título", "títulos"));
+    if (contagem.legendas) vem.push(plural(contagem.legendas, "legenda", "legendas"));
     if (contagem.marcadores) vem.push(plural(contagem.marcadores, "marcador", "marcadores"));
     if (contagem.sequencias_abertas) vem.push(plural(contagem.sequencias_abertas, "sequência aninhada aberta em clipes", "sequências aninhadas abertas em clipes"));
     if (contagem.sequencias_vazias) fora.push(plural(contagem.sequencias_vazias, "sequência aninhada veio vazia e fica como espaço", "sequências aninhadas vieram vazias e ficam como espaço"));
@@ -126,7 +127,6 @@ export function frasesDoConteudo(contagem = {}) {
         "títulos vieram sem o texto: entram desligados, no lugar certo, para você escrever"));
     if (contagem.titulos_ignorados) fora.push(plural(contagem.titulos_ignorados,
         "fundo, ajuste ou gerador sem texto fica de fora", "fundos, ajustes ou geradores sem texto ficam de fora"));
-    if (contagem.legendas_ignoradas) fora.push(plural(contagem.legendas_ignoradas, "legenda fica de fora", "legendas ficam de fora"));
     return { vem, fora };
 }
 

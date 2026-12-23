@@ -18,6 +18,7 @@ from src.export import marcadores_titulos as mt
 from src.export import otio_export, otio_import
 from src.export.fcpxml_import import parse_fcpxml_text
 from src.export.ir_timeline import COR_MARCADOR, ESTILO_TITULO, marcador, titulo
+from src.export.subtitles_export import generate_srt
 
 _WORKER = Path(os.getenv("CAPIAU_TEST_WORKER_PYTHON") or otio_export._DEFAULT_WORKER_PYTHON)
 RAIZ = Path(__file__).resolve().parents[1]
@@ -261,9 +262,40 @@ class FinalCutTest(unittest.TestCase):
         self.assertEqual([(p["time_offset_s"], p["value"]) for p in ir["clips"][0]["keyframes"]["opacity"]], [(0, 0), (1, 1)])
         self.assertEqual(ir["contagem"], {"transicoes": 1})
 
-    def test_titulo_vazio_e_legenda_contam_como_perda(self):
-        ir = parse_fcpxml_text(_fcpxml('<title offset="0s" duration="1s"/><asset-clip ref="a" offset="1s" duration="5s"><caption lane="1" offset="0s" duration="2s"/></asset-clip>'))
-        self.assertEqual(ir["contagem"], {"titulos_ignorados": 1, "legendas_ignoradas": 1})
+    def test_titulo_vazio_conta_como_perda_e_legenda_vazia_nao(self):
+        ir = parse_fcpxml_text(_fcpxml('<title offset="0s" duration="1s"/><asset-clip ref="a" offset="1s" duration="5s"><caption lane="1" offset="3600s" duration="2s"/></asset-clip>'))
+        self.assertEqual(ir["contagem"], {"titulos_ignorados": 1})
+        self.assertFalse([c for c in ir["clips"] if c.get("type") == "text"])
+
+    @staticmethod
+    def _caption(texto, ini, dur=2, idioma="en", lugar="bottom", attrs=""):
+        return (f'<caption lane="1" offset="{ini}s" start="3600s" duration="{dur}s" role="iTT?captionFormat=ITT.{idioma}" {attrs}>'
+                f'<text placement="{lugar}"><text-style ref="s">{texto}</text-style></text></caption>')
+
+    def test_legenda_no_tempo_da_timeline_e_no_formato_do_editor(self):
+        ir = parse_fcpxml_text(_fcpxml(
+            '<asset-clip ref="a" offset="5s" start="3610s" duration="9s">' + self._caption("Olá", 3611, idioma="pt-BR")
+            + self._caption("Em cima", 3614, idioma="pt-BR", lugar="top", attrs='enabled="0"') + '</asset-clip>' + _title("Karin")))
+        a, b = [c for c in ir["clips"] if c.get("legenda")]
+        self.assertEqual([a[k] for k in ("text", "timeline_start", "out", "track", "textCategory", "posY", "fontSize", "strokeWidth")],
+                         ["Olá", 6, 2, "T1", "subtitle", 42, 44, 3])
+        self.assertEqual((a["legenda"]["idioma"], a["legenda"]["origem"], a["legenda"]["fonte"]), ("pt-BR", "importada", None))
+        self.assertEqual((b["timeline_start"], b["posY"], b["legenda"]["posicao"], b["disabled"]), (9, -42, "topo", True))
+        self.assertEqual([(p["id"], p["name"]) for p in ir["tracks"] if p["kind"] == "text"], [("T1", "Legendas"), ("T2", "Títulos 1")])
+
+    def test_uma_pista_por_idioma_e_so_a_maior_visivel(self):
+        ir = parse_fcpxml_text(_fcpxml('<asset-clip ref="a" offset="0s" duration="30s">' + self._caption("Hi", 3601)
+                                       + "".join(self._caption(f"Oi {i}", 3601 + 3 * i, idioma="pt-BR") for i in range(2)) + '</asset-clip>'))
+        self.assertEqual([(p["name"], p.get("hidden", False)) for p in ir["tracks"] if p["kind"] == "text"],
+                         [("Legendas", False), ("Legendas (en)", True)])
+        self.assertIn("en entram em pista oculta", " ".join(ir["warnings"]))
+
+    def test_legenda_dentro_de_composto_e_cortada_e_nao_duplica(self):
+        comp = ('<media id="c"><sequence format="r1"><spine><asset-clip ref="a" offset="0s" duration="20s">'
+                + self._caption("fora", 3600, 1) + self._caption("dentro", 3603, 4) + '</asset-clip></spine></sequence></media>')
+        ref = '<ref-clip ref="c" lane="{}" offset="0s" start="2s" duration="3s" srcEnable="{}"/>'
+        ir = parse_fcpxml_text(_fcpxml('<gap offset="0s" duration="9s">' + ref.format(1, "video") + ref.format(-1, "audio") + '</gap>', comp))
+        self.assertEqual([(c["text"], c["timeline_start"], c["out"]) for c in ir["clips"] if c.get("legenda")], [("dentro", 1, 2)])
 
 
 class GravacaoTest(unittest.TestCase):
@@ -272,7 +304,7 @@ class GravacaoTest(unittest.TestCase):
         self.db_antigo, CONFIG.DB_PATH = CONFIG.DB_PATH, self.dir / "t.db"
         init_db(CONFIG.DB_PATH)
         self.proj = add_project("P", "", "")
-        add_video(project_id=self.proj, filename="v.mp4", filepath="/m/v.mp4", file_hash="h", video_type="broll", duration=100.0, fps=25.0)
+        add_video(project_id=self.proj, filename="v.mp4", filepath=str(self.dir / "v.mp4"), file_hash="h", video_type="broll", duration=100.0, fps=25.0)
 
     def tearDown(self):
         CONFIG.DB_PATH = self.db_antigo
@@ -327,7 +359,93 @@ class GravacaoTest(unittest.TestCase):
         depois = [c for c in volta["clips"] if c.get("type") == "text"]
         chaves = ["text", "subtext", "track", "timeline_start", "out", *ESTILO_TITULO]
         self.assertEqual([[c[k] for k in chaves] for c in depois], [[c[k] for k in chaves] for c in antes])
-        self.assertEqual((len(volta["clips"]), volta["markers"]), (2, []))
+        self.assertEqual(len(volta["clips"]), 2)
+
+    def _exportar(self, timeline_id, formato):
+        with mock.patch.object(otio_export, "_resolve_worker_python", return_value=_WORKER), \
+                mock.patch.object(CONFIG, "EXPORTS_DIR", self.dir):
+            return otio_export.export_timeline_file(timeline_id, formato)
+
+    @unittest.skipUnless(_WORKER.exists(), "venv de exportação ausente")
+    def test_marcadores_saem_no_otio_e_no_xml_e_voltam_iguais(self):
+        ir = self._ir()
+        ir["markers"] = [marcador(1.52, "cor própria", "nota <1> & ação", "#123456"), marcador(4, "feito", "", "#22c55e", True, True)]
+        r, _ = self._importar(ir)
+        arq = self._exportar(r["timeline_id"], "otio")
+        cru = json.loads(arq.read_text(encoding="utf-8"))["tracks"]["markers"]
+        self.assertEqual([(m["name"], m["comment"], m["marked_range"]["start_time"]["value"]) for m in cru],
+                         [("cor própria", "nota <1> & ação", 38), ("feito", "", 100)])
+        self.assertEqual(cru[1]["color"], "GREEN")
+        with get_db() as conn:  # os dois sentidos completos: arquivo → banco → arquivo → banco
+            r2 = otio_import.import_timeline_file(conn, self.proj, arq)
+        campos = ("frame", "label", "comment", "color", "kind", "completed")
+        with get_db() as conn:
+            antes, depois = [[[m[k] for k in campos] for m in json.loads(ProjectRepository.get_timeline(conn, i)["ui_state_json"])["markers"]]
+                             for i in (r["timeline_id"], r2["timeline_id"])]
+        self.assertEqual(depois, antes)
+        # O .xml não tem marcador de tarefa; nome, comentário, cor e quadro vão
+        with mock.patch.object(otio_export, "_resolve_worker_python", return_value=_WORKER):
+            xml = otio_import.read_timeline_file_to_ir(self._exportar(r["timeline_id"], "xml"))
+        self.assertEqual([(m["tempo_s"], m["label"], m["comment"], m["color"]) for m in xml["markers"]],
+                         [(1.52, "cor própria", "nota <1> & ação", "#123456"), (4, "feito", "", "#22c55e")])
+        t = next(c for c in xml["clips"] if c.get("type") == "text")  # antes, um título impedia a exportação do .xml
+        self.assertEqual([t[k] for k in ("text", "timeline_start", "out", "posX", "posY", "fontSize", "fontFamily", "fontWeight", "color")],
+                         ["Cartela", 5, 3, 0, 10, 36, "Outfit", "700", "#ffffff"])
+
+    @unittest.skipUnless(_WORKER.exists(), "venv de exportação ausente")
+    def test_xml_exportado_traz_o_par_inteiro(self):
+        """O par vídeo + áudio, igual no trecho e na mídia, saía com um dos dois vazio."""
+        ir = self._ir()
+        ir["tracks"].append({"id": "A1", "name": "Áudio 1", "kind": "audio", "order": 2})
+        ir["clips"] = [{**ir["clips"][0], "track": p, "timeline_start": t} for p in ("V1", "A1") for t in (0.0, 5.0)]
+        with mock.patch.object(otio_export, "_resolve_worker_python", return_value=_WORKER):
+            volta = otio_import.read_timeline_file_to_ir(self._exportar(self._importar(ir)[0]["timeline_id"], "xml"))
+        self.assertEqual(sorted((c["track"], c["timeline_start"], c["in"], c["out"]) for c in volta["clips"]),
+                         [("A1", 0, 0, 5), ("A1", 5, 0, 5), ("V1", 0, 0, 5), ("V1", 5, 0, 5)])
+
+    @unittest.skipUnless(_WORKER.exists(), "venv de exportação ausente")
+    def test_espacos_nao_acumulam_atraso_no_otio(self):
+        """Cada espaço era truncado: em 24 qps, dez legendas já saíam vários quadros antes da hora."""
+        ir = {**self._ir(), "fps": 24.0}
+        ir["clips"] = [titulo(f"t{i}", "V1", (7 + 50 * i) / 24, 31 / 24) for i in range(10)]
+        volta = otio_import.read_timeline_file_to_ir(self._exportar(self._importar(ir)[0]["timeline_id"], "otio"))
+        self.assertEqual([(round(c["timeline_start"] * 24, 3), round(c["out"] * 24, 3)) for c in volta["clips"]], [(7 + 50 * i, 31) for i in range(10)])
+
+    @unittest.skipUnless(_WORKER.exists(), "venv de exportação ausente")
+    def test_texto_por_cima_nao_apaga_o_video_no_edl(self):
+        ir = self._ir()
+        ir["clips"][1] = titulo("Por cima", "V1", 1, 2)
+        edl = self._exportar(self._importar(ir)[0]["timeline_id"], "edl").read_text(encoding="utf-8")
+        self.assertIn("00:00:00:00 00:00:05:00 00:00:00:00 00:00:05:00", edl)
+        self.assertNotIn("Por cima", edl)
+
+    def test_marcador_preso_acompanha_o_clipe_e_estado_estranho_nao_quebra(self):
+        estado = json.dumps({"markers": [{"frame": 10, "label": "m", "clipId": "c1", "offsetFrame": 5, "color": "rgb(1,2,3)"}, None]})
+        m, = mt.marcadores_para_otio(estado, [{"id": "c1", "timeline_start": 4.0}], 25)
+        self.assertEqual((m["quadro"], m["cor"], m["comentario"]), (105, "CYAN", ""))
+        self.assertEqual(mt.marcadores_para_otio(estado, [], 25)[0]["quadro"], 10)
+        for vazio in (None, "", "{", "[]", "{}"):
+            self.assertEqual(mt.marcadores_para_otio(vazio, [], 25), [])
+
+    @unittest.skipUnless(_WORKER.exists(), "venv de exportação ausente")
+    def test_legenda_importada_salva_reabre_e_volta_pelo_otio(self):
+        ir = parse_fcpxml_text(_fcpxml('<asset-clip ref="a" offset="0s" duration="9s">' + FinalCutTest._caption("Oi\nvocê", 3601, idioma="pt")
+                                       + FinalCutTest._caption("Olá", 3604, idioma="pt") + FinalCutTest._caption("Hi", 3601) + '</asset-clip>'))
+        r, linha = self._importar(ir)
+        def textos(clipes):
+            return [[c[k] for k in ("text", "track", "timeline_start", "out", "posY", "strokeWidth", "legenda")] for c in clipes if c["type"] == "text"]
+        original = textos(linha["sequence"]["clips"])
+        self.assertEqual([t["id"] for t in linha["sequence"]["tracks"] if t.get("hidden")], ["T2"])
+        (self.dir / "linha.json").write_text(json.dumps(linha), encoding="utf-8")
+        saida = subprocess.run(["node", str(RAIZ / "tests" / "apoio_reabrir_timeline.mjs"), str(self.dir / "linha.json")],
+                               capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(textos(json.loads(saida.stdout.strip().splitlines()[-1])["textos"]), original)
+        srt = generate_srt(linha["sequence"], 25.0)
+        self.assertIn("00:00:01,000 --> 00:00:03,000\nOi\nvocê", srt)
+        self.assertNotIn("Hi", srt)  # o idioma oculto não se mistura no arquivo
+        volta = otio_import.read_timeline_file_to_ir(self._exportar(r["timeline_id"], "otio"))
+        self.assertEqual(sorted(textos([{"type": "", **c} for c in volta["clips"]]), key=str), sorted(original, key=str))
+        self.assertEqual([t["id"] for t in volta["tracks"] if t.get("hidden")], ["T2"])
 
     def test_sem_marcador_nao_grava_estado_de_tela(self):
         self.assertIsNone(self._importar({**self._ir(), "markers": []})[1]["ui_state_json"])

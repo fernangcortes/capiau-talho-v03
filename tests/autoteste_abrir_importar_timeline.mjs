@@ -54,10 +54,10 @@ assert.deepEqual([sit("ausente"), sit("ambiguo"), sit("nome"), sit("outro_projet
     ["falta", "falta", "conferir", "conferir", "ok", "ok", "conferir"]);
 ok("situação de cada mídia na conferência");
 assert.deepEqual(frasesDoConteudo({ transicoes: 1, efeitos_ignorados: 2 }), { vem: ["Cortes e pistas", "1 transição"], fora: ["2 efeitos ficam de fora"] });
-const comTitulos = frasesDoConteudo({ marcadores: 7, titulos: 1, titulos_sem_texto: 2, titulos_ignorados: 1, legendas_ignoradas: 6 });
-assert.deepEqual(comTitulos.vem, ["Cortes e pistas", "1 título", "7 marcadores"]);
-assert.equal(comTitulos.fora.length, 3);
-assert.ok(comTitulos.fora[0].startsWith("2 títulos vieram sem o texto") && comTitulos.fora[2] === "6 legendas ficam de fora");
+const comTitulos = frasesDoConteudo({ marcadores: 7, titulos: 1, titulos_sem_texto: 2, titulos_ignorados: 1, legendas: 6 });
+assert.deepEqual(comTitulos.vem, ["Cortes e pistas", "1 título", "6 legendas", "7 marcadores"]);
+assert.equal(comTitulos.fora.length, 2);
+assert.ok(comTitulos.fora[0].startsWith("2 títulos vieram sem o texto"));
 ok("diz o que vem e o que se perde");
 
 const acervo = [{ nome: "IMG_2367.MOV" }, { nome: "C0127_proxy.mp4" }, { nome: "C0128.MP4" }];

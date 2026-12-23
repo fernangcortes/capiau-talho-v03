@@ -255,6 +255,8 @@ def parse_otio_dict_to_ir(data: Dict[str, Any]) -> Dict[str, Any]:
         # Espelho do export: filhos do OTIO vão do fundo (order alto) pro topo.
         order = n_tracks - idx
         ir_tracks.append({"id": tid, "name": tname, "kind": kind, "order": order})
+        if ((child.get("metadata") or {}).get("capiau") or {}).get("hidden"):
+            ir_tracks[-1]["hidden"] = True
 
         # Camada 0 é a própria pista; as demais só existem se houver sequência aninhada.
         camadas: List[List[Dict[str, Any]]] = [[]]
@@ -1032,10 +1034,11 @@ def analisar_timeline_file(
     ordem = {"ausente": 0, "ambiguo": 0, "outro_projeto": 1, "nome": 1, "exato": 2}
     midias.sort(key=lambda m: (1 if m["fora_da_duracao"] and ordem.get(m["estado"], 2) == 2
                                else ordem.get(m["estado"], 2), m["nome"].lower()))
-    textos = [c for c in ir["clips"] if c.get("type") == "text"]
+    textos = [c for c in ir["clips"] if c.get("type") == "text" and not c.get("legenda")]
+    legendas = sum(1 for c in ir["clips"] if c.get("legenda"))
     sem_texto = sum(1 for c in textos if c.get("conferir"))
     contagem = {**(ir.get("contagem") or {}), "marcadores": len(ir.get("markers") or []),
-                "titulos": len(textos) - sem_texto, "titulos_sem_texto": sem_texto}
+                "titulos": len(textos) - sem_texto, "titulos_sem_texto": sem_texto, "legendas": legendas}
     for clip in ir["clips"]:
         clip["offline"] = clip.get("type") != "text" and clip.get("_midia") is None
         clip["conferir"] = bool(clip.get("conferir")) or clip.get("_estado") in ("nome", "outro_projeto") or bool(clip.get("_fora_da_duracao"))
@@ -1199,6 +1202,7 @@ def import_timeline_from_ir(
             "kind": t.get("kind") if t.get("kind") in ("video", "audio", "text") else "video",
             "order": next_order,
             "volume": 1.0, "muted": False, "locked": False, "magnetic": False,
+            **({"hidden": True} if t.get("hidden") else {}),
         })
 
     final_name = (name_override or "").strip() or str(ir.get("name") or "").strip() or "Timeline Importada"

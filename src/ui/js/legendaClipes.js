@@ -183,26 +183,45 @@ export function legendaNoEscopo(c, escopo = null) {
  * - No modo `"preservar_editadas"`, mantém clipes `editada === true`, descarta novos clipes
  *   com a mesma `chave` (ou que sobreponham o mesmo intervalo), e marca `orfa = true` quando
  *   a fonte original não gerou mais nenhuma legenda correspondente.
+ * - Legenda importada de outro editor (`legenda.origem === "importada"`) nunca sai, nem no modo
+ *   `"substituir"`: não vem de uma fala, então não há como refazê-la. A nova do mesmo idioma que
+ *   cairia em cima dela não entra e conta em `barradasPorImportada`.
  *
- * @returns {{ manter: Array, removerIds: string[], adicionar: Array, orfasIds: string[], naoOrfasIds: string[] }}
+ * @returns {{ manter: Array, removerIds: string[], adicionar: Array, orfasIds: string[], naoOrfasIds: string[], barradasPorImportada: number }}
  */
 export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_editadas", escopo = null) {
     const todasLeg = (clipesAtuais || []).filter(c => c && c.type === "text" && c.legenda);
     const atuaisLeg = todasLeg.filter(c => legendaNoEscopo(c, escopo));
     const novasChaves = new Set((novosClipes || []).map(c => c.legenda?.chave).filter(Boolean));
 
+    const ehImportada = c => c.legenda.origem === "importada";
+    const importadas = todasLeg.filter(ehImportada);
+    const idiomaBase = c => String(c?.legenda?.idioma || "").split("-")[0].toLowerCase();
+    const outroIdioma = (a, b) => Boolean(idiomaBase(a) && idiomaBase(b) && idiomaBase(a) !== idiomaBase(b));
+    const sobrepoeImportada = (novo) => {
+        const [nIni, nFim] = _intervaloTimeline(novo);
+        return importadas.some(imp => {
+            if (outroIdioma(imp, novo) || novo?.legenda?.tipo === "som") return false;
+            const [iIni, iFim] = _intervaloTimeline(imp);
+            return Math.min(nFim, iFim) - Math.max(nIni, iIni) > 0.08;
+        });
+    };
+    const livres = (novosClipes || []).filter(novo => !sobrepoeImportada(novo));
+    const barradasPorImportada = (novosClipes || []).length - livres.length;
+
     if (modo === "substituir") {
         return {
-            manter: [],
-            removerIds: atuaisLeg.map(c => String(c.id)),
-            adicionar: [...(novosClipes || [])],
+            manter: atuaisLeg.filter(ehImportada),
+            removerIds: atuaisLeg.filter(c => !ehImportada(c)).map(c => String(c.id)),
+            adicionar: livres,
             orfasIds: [],
             naoOrfasIds: [],
+            barradasPorImportada,
         };
     }
 
-    const editadas = atuaisLeg.filter(c => c.legenda.editada === true);
-    const naoEditadas = atuaisLeg.filter(c => c.legenda.editada !== true);
+    const editadas = atuaisLeg.filter(c => c.legenda.editada === true || ehImportada(c));
+    const naoEditadas = atuaisLeg.filter(c => !editadas.includes(c));
     const chavesEditadas = new Set(editadas.map(c => c.legenda.chave).filter(Boolean));
     const orfasIds = [];
     const naoOrfasIds = [];
@@ -236,7 +255,7 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         }
         return (novo?.pistaIndice || 0) !== 1;
     };
-    const todasEditadas = todasLeg.filter(c => c.legenda.editada === true);
+    const todasEditadas = todasLeg.filter(c => c.legenda.editada === true && !ehImportada(c));
     const sobrepoeEditada = (novo) => {
         const [nIni, nFim] = _intervaloTimeline(novo);
         return todasEditadas.some(ed => {
@@ -247,7 +266,7 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         });
     };
 
-    const adicionar = (novosClipes || []).filter(novo => {
+    const adicionar = livres.filter(novo => {
         if (novo.legenda?.chave && chavesEditadas.has(novo.legenda.chave)) return false;
         return !sobrepoeEditada(novo);
     });
@@ -258,5 +277,6 @@ export function mesclarRegeneracao(clipesAtuais, novosClipes, modo = "preservar_
         adicionar,
         orfasIds,
         naoOrfasIds,
+        barradasPorImportada,
     };
 }

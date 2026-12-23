@@ -50,9 +50,55 @@ def _cor_do_marcador(m: Dict[str, Any], fcp: Optional[Dict[str, Any]]) -> str:
 def marcador_do_otio(m: Dict[str, Any], tempo_s: float) -> Dict[str, Any]:
     """Marker do OTIO, já com o tempo da timeline, no formato da IR."""
     meta = m.get("metadata") or {}
+    do_talho = meta.get("capiau")
+    if isinstance(do_talho, dict):  # cor exata e tarefa, que o OTIO não representa
+        return marcador(tempo_s, _limpo(m.get("name")), _limpo(m.get("comment")), do_talho.get("color") or COR_MARCADOR,
+                        do_talho.get("kind") == "todo", bool(do_talho.get("completed")))
     fcp = meta.get("fcp_xml") if isinstance(meta.get("fcp_xml"), dict) else None
     comentario = m.get("comment") or (fcp or {}).get("comment") or (meta.get("Resolve_OTIO") or {}).get("Note")
     return marcador(tempo_s, _limpo(m.get("name")), _limpo(comentario), _cor_do_marcador(m, fcp))
+
+
+# As cores que o OTIO aceita num marcador.
+_CORES_OTIO = ("PINK", "RED", "ORANGE", "YELLOW", "GREEN", "CYAN", "BLUE", "PURPLE", "MAGENTA", "BLACK", "WHITE")
+
+
+def _rgb(cor: Any) -> Tuple[int, int, int]:
+    achado = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(cor or "").strip())
+    n = int(achado[1] if achado else COR_MARCADOR[1:], 16)
+    return n >> 16, n >> 8 & 255, n & 255
+
+
+def marcadores_para_otio(ui_state_json: Any, clipes: List[Dict[str, Any]], fps: float) -> List[Dict[str, Any]]:
+    """Marcadores salvos pelo editor, prontos para virar `Marker` do OTIO: quadro, nome, comentário, cor e metadados.
+
+    O marcador preso a um clipe acompanha o clipe, como em `getMarkersSorted` (timelineState.js).
+    """
+    try:
+        estado = json.loads(ui_state_json or "{}")
+    except (TypeError, ValueError):
+        return []
+    inicios = {str(c.get("id")): _numero(c.get("timeline_start")) for c in clipes if c.get("id")}
+    saida = []
+    for m in (estado.get("markers") if isinstance(estado, dict) else None) or []:
+        if not isinstance(m, dict):
+            continue
+        quadro = _numero(m.get("frame"))
+        if m.get("clipId") and str(m["clipId"]) in inicios:
+            quadro = round(inicios[str(m["clipId"])] * fps) + _numero(m.get("offsetFrame"))
+        r, g, b = _rgb(m.get("color"))
+        comentario = str(m.get("comment") or "")
+        saida.append({
+            "quadro": max(0, round(quadro)), "nome": str(m.get("label") or ""), "comentario": comentario,
+            "cor": min(_CORES_OTIO, key=lambda n: sum((x - y) ** 2 for x, y in zip(_rgb(CORES_MARCADOR[n]), (r, g, b)))),
+            "metadados": {
+                "capiau": {"color": f"#{r:02x}{g:02x}{b:02x}", "kind": m.get("kind") or "standard",
+                           "completed": bool(m.get("completed"))},
+                # Só chegam ao .xml por aqui: o adaptador do Premiere grava nome e tempo, mais este bloco.
+                "fcp_xml": {"comment": comentario, "pproColor": str(255 << 24 | b << 16 | g << 8 | r)},
+            },
+        })
+    return sorted(saida, key=lambda m: m["quadro"])
 
 
 def marcador_do_fcpxml(el: Any, tempo_s: float) -> Dict[str, Any]:
@@ -222,6 +268,21 @@ def _texto_do_gerador(meta: Any) -> Optional[Texto]:
     return textos[0], "\n".join(textos[1:]), estilo
 
 
+def gerador_fcp7(clipe: Dict[str, Any]) -> Dict[str, Any]:
+    """O inverso de `_texto_do_gerador`: texto do Talho como gerador "Text", para o .xml exportado."""
+    r, g, b = _rgb(clipe.get("color") or "#ffffff")
+    texto = "\n".join(t for t in (str(clipe.get("text") or ""), str(clipe.get("subtext") or "")) if t)
+    parametros = {
+        "str": texto, "fontname": str(clipe.get("fontFamily") or "Arial"), "fontsize": f"{_numero(clipe.get('fontSize'), 36):g}",
+        "fontstyle": str(1 + (_numero(clipe.get("fontWeight"), 400) >= 600) + 2 * (clipe.get("fontStyle") == "italic")),
+        "fontalign": {"left": "1", "right": "3"}.get(str(clipe.get("alignment")), "2"),
+        "fontcolor": {"alpha": "255", "red": str(r), "green": str(g), "blue": str(b)},
+        "origin": {"horiz": f"{_numero(clipe.get('posX')) / 100:g}", "vert": f"{_numero(clipe.get('posY')) / 100:g}"},
+    }
+    return {"effecttype": "generator", "mediatype": "video", "effectcategory": "Text",
+            "parameter": [{"parameterid": k, "name": k, "value": v} for k, v in parametros.items()]}
+
+
 # ── Gerador do OTIO → título ─────────────────────────────────────────────────
 
 _RE_TITULO = re.compile(r"(?<![a-zà-ú])(text|texto|title|t[íi]tulo|lower.?third|scroll|caption|legenda|cr[ée]ditos|credits)s?(?![a-zà-ú])", re.I)
@@ -329,6 +390,36 @@ def texto_do_fcpxml(el: Any, modelo: str, quadro: Quadro) -> Optional[Texto]:
         estilo["opacity"] = round(estilo.get("opacity", 1.0) * _numero(opacidade.get("amount"), 1.0), 3)
     estilo["posX"], estilo["posY"] = round(estilo["posX"], 2) + 0.0, round(estilo["posY"], 2) + 0.0  # +0.0 tira o "-0.0"
     return textos[0], "\n".join(textos[1:]), estilo
+
+
+# ── Legendas do Final Cut ────────────────────────────────────────────────────
+
+def legenda_do_fcpxml(el: Any, inicio: float, duracao: float, quadro: Quadro) -> Optional[Dict[str, Any]]:
+    """Clipe de legenda de um `caption`; None se ele não tem texto.
+
+    Usa o visual padrão das legendas do Talho ("subtitle_documentario" em textPresets.js), não o
+    do arquivo. `origem` "importada" impede que gerar legendas de novo a apague: ela não vem de
+    uma fala do projeto, então não teria como ser refeita (ver `mesclarRegeneracao`).
+    """
+    blocos = el.findall("text")
+    texto = "\n".join(t for t in (_limpo("".join(b.itertext())) for b in blocos) if t)
+    if not texto:
+        return None
+    topo = blocos[0].get("placement") == "top"
+    # role="iTT?captionFormat=ITT.pt-BR": o idioma é o que vem depois do formato
+    idioma = re.search(r"captionFormat=[^.]+\.([\w-]+)", el.get("role") or "")
+    fator = min(quadro) / 1080.0
+    return {
+        **titulo(texto, "", inicio, duracao, textCategory="subtitle", fontFamily="Inter", fontSize=round(44 * fator, 1),
+                 fontWeight="600", boxPadding=0, boxBorderRadius=0, posX=0, posY=-42 if topo else 42),
+        "presetId": "subtitle_documentario", "strokeWidth": round(3 * fator, 1), "strokeColor": "#000000",
+        "legenda": {
+            "v": 1, "modo": "classica", "tipo": "fala", "ancora": "topo" if topo else "baixo",
+            "posicao": "topo" if topo else "centro", "idioma": idioma[1] if idioma else "", "falante_tag": "",
+            "fonte": None, "chave": "", "editada": True, "orfa": False, "origem": "importada",
+            "revisao": {"status": "pendente", "tag": "", "nota": ""},
+        },
+    }
 
 
 # ── Título na timeline ───────────────────────────────────────────────────────
