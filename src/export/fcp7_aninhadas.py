@@ -1,8 +1,9 @@
-"""Leitura do .xml do Premiere (FCP7) com o conteúdo das sequências aninhadas.
+"""Leitura do .xml do Premiere (FCP7) com as sequências aninhadas e o que está desligado.
 
 O adaptador `otio_fcp_adapter` lê as pistas da sequência principal dentro de `<media>`,
 mas nas aninhadas procura direto no `<sequence>`: não acha nenhuma e devolve um Stack
-vazio. Aqui o leitor dele é estendido, sem alterar o pacote instalado.
+vazio. Ele também guarda o `<enabled>` de clipe e pista só como metadado, e tudo entrava
+ligado. Aqui o leitor dele é estendido, sem alterar o pacote instalado.
 
 Só é importado onde o `opentimelineio` existe (worker do venv 3.12 ou o próprio processo).
 """
@@ -65,7 +66,7 @@ class _Leitor(_fcp_xml.FCP7XMLParser):
                 pista[posicao] = schema.Gap(source_range=item.source_range)
                 continue
             # O que está desligado na origem não pode aparecer por cima do resto.
-            if (aninhada or len(self._abertas) > 1) and (_desligado(track_element) or _desligado(elemento)):
+            if _desligado(track_element) or _desligado(elemento):
                 for clipe in item.find_clips() if aninhada else [item]:
                     if isinstance(clipe, schema.Clip):
                         clipe.enabled = False

@@ -115,6 +115,13 @@ class SequenciasAninhadas(unittest.TestCase):
                          [("a.mov", 0, True), ("a.mov", 100, False), ("b.mov", 0, False), ("b.mov", 100, False),
                           ("c.mov", 0, False), ("c.mov", 100, False)])
 
+    def test_desligado_na_sequencia_principal_entra_desligado(self):
+        ir = self._ler(_seq("s1", [_pista(_item(1, _midia("a.mov"), 0, 50), _item(2, _midia("b.mov"), 50, 90, extra="<enabled>FALSE</enabled>")),
+                                   _pista(_item(3, _midia("c.mov"), 0, 50, extra="<enabled>TRUE</enabled>"), ligada=False)],
+                            [_pista(_item(4, _midia("a.mov"), 0, 50, extra="<enabled>FALSE</enabled>"))]))
+        self.assertEqual([(c[0], c[1], c[5]) for c in self._clipes(ir)],
+                         [("audio", "a.mov", False), ("video", "a.mov", True), ("video", "b.mov", False), ("video", "c.mov", False)])
+
 
 if __name__ == "__main__":
     unittest.main()
