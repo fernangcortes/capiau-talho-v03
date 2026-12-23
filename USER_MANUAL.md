@@ -34,6 +34,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
 | **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| **Nomes certos na fala e apelidos** | O Talho ensina os nomes do elenco ao transcritor e corrige a grafia que sair errada. Você pode cadastrar apelidos para a busca. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco) |
 | **Busca por pessoa** | O filtro **Pessoas** mostra onde alguém aparece, fala ou é citado, pelo nome, apelido ou personagem. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
@@ -151,6 +152,7 @@ Para a IA classificar seus clipes logo na ingestão:
 6. **Inspetor de Balão (waveform).** Clique com o botão direito sobre o nome de um falante em um balão de transcrição. Uma gaveta lateral mostra o **Inspetor de Fala**, com uma forma de onda interativa:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
+7. **Nomes certos na fala.** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI ou o Deepgram, que passam a reconhecê-los. Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo: "Rada" vira "Radha" se é assim que está no elenco. Por isso, vale nomear o elenco **antes** de transcrever. Veja [4.3](#43-nomes-e-apelidos-do-elenco).
 
 > **Atenção:** a transcrição local conta agora com o **NVIDIA Parakeet TDT 0.6B v3** (`nvidia_parakeet`, 670 MB em *Configurações > Modelos locais*, ~13–15× tempo real na CPU em entrevistas limpas, sem separar falantes por conta própria). Para bastidor muito ruidoso ou com vozes sobrepostas, a **AssemblyAI** (nuvem, padrão) e o Whisper `large-v3-turbo` têm menor taxa de perda. Ao editar uma fala no texto, o Talho preserva os tempos das palavras inalteradas e refina bordas pela energia do áudio (com opção neural PT-BR sob demanda em Modelos locais).
 
@@ -274,6 +276,21 @@ Na aba **Grupos de Rostos**, clique em **Desambiguação Rápida** para abrir o 
 - **Contexto ao passar o mouse.** Se uma miniatura estiver desfocada ou muito próxima, deixe o mouse sobre o cartão: um popover mostra a foto original completa ou um trecho de vídeo de 5 s em loop ao redor daquele quadro.
 - **Marcar como objeto ou rejeitar.** Clique no ícone vermelho de banir no canto do cartão. O diálogo pergunta se o elemento é um objeto relevante do cenário. Se for (ex.: câmera), digite o nome. Se for só ruído visual, deixe em branco e confirme: o elemento fica como *Não Relevante* e é ignorado pelas descrições da IA.
 - **Seleção em massa.** Selecione vários cartões e, na barra inferior, digite um nome e clique em **Aplicar** para nomear todos de uma vez. Se o nome já pertencer a outro grupo, os grupos são mesclados em segundo plano. **Descartar** rejeita todas as marcações selecionadas.
+
+### 4.3 Nomes e apelidos do elenco
+
+Na aba **Docs**, clique em **Entidades do Projeto** para ver as pessoas, os objetos e as locações do projeto. O lápis de cada linha abre a edição.
+
+- **Nome.** É a grafia oficial. Ao corrigir o nome de uma pessoa, a troca vale para os rostos, as falas dela e as descrições.
+- **Apelidos.** Escreva os outros nomes da pessoa, separados por vírgula (ex.: *Suzy, Su*). A busca por pessoa passa a achar as falas que usam o apelido. Na fala, o apelido fica como foi dito; nos resumos escritos pela IA, ele é trocado pelo nome do cadastro.
+
+**O que o Talho corrige sozinho na fala.** Só a palavra que soa igual a um nome do elenco e está escrita de outro jeito. Ele não mexe quando:
+
+- o nome tem menos de 4 letras, ou só o acento é diferente;
+- duas pessoas do projeto têm nomes que soam iguais (*Luis* e *Luiz*);
+- o sobrenome indica outra pessoa (*Tiago Leifert* não vira *Thiago*).
+
+A conferência das falas já transcritas roda sozinha pouco depois de você nomear alguém ou mudar um apelido, e também em **Sincronizar Nomes nas Descrições**. As trocas aparecem na aba **Tarefas**. Quando a troca mudaria o nome, e não só a grafia, ela fica listada ali como dúvida e nada é alterado. O texto original de cada palavra corrigida fica guardado no projeto, mas ainda não há botão para desfazer.
 
 ---
 
