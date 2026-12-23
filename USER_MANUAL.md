@@ -216,6 +216,7 @@ O campo do topo procura de três jeitos. Digite, aperte `Enter`, e os resultados
 O que vale para todas:
 
 - **Agrupamento por arquivo.** Os resultados são deduplicados por mídia. Ocorrências adicionais do mesmo vídeo ficam numa seção expansível sob o cartão principal (**Ver mais ocorrências**).
+- **Roteiro e outros documentos.** Na busca por significado, um trecho de roteiro, pauta, ficha técnica ou notas aparece com o tipo e o nome do arquivo. É só para leitura: o cartão não abre o documento nem toca, e o Autoplay e o Avançar pulam esse resultado.
 - **Pré-visualização ao passar o mouse.** Após 400 ms sobre um resultado, aparece um popover com um loop mudo de 5 segundos do trecho (ou a foto).
 - **Playlist e autoplay.** No topo dos resultados há os botões Retroceder, Autoplay e Avançar. Clicar em um cartão o destaca e ativa a playlist. No Autoplay, os vídeos tocam nos pontos certos e passam sozinhos ao próximo; as fotos ficam 4 segundos dentro da área do player.
 - **Abrir fotos no player.** Marque **Abrir fotos no player de vídeo** (na aba de fotos da biblioteca ou na barra de opções da busca; as duas caixas ficam sincronizadas) para que o clique em uma foto abra no player, e não no visualizador.

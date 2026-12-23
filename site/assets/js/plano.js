@@ -4,7 +4,7 @@
    - Seletor de lente global (Completa · Montador · Programador)
    - Mapa interativo de dependências em 4 pistas estilo timeline NLE
    - Diário de obra (Planejado × Realizado × Mudanças pelo caminho em 0A–2A e 3A)
-   - Raio-X completo das 40 frentes (0A–7D) com esquemas SVG e código com tooltips
+   - Raio-X completo das 44 frentes (0A–7D) com esquemas SVG e código com tooltips
    - Tradutor de tecniquês filtrável
    ========================================================================== */
 (() => {
@@ -182,8 +182,8 @@
             id: "4C",
             title: "Estágio 4C — Parakeet TDT v3 Local, Alinhamento Forçado PT-BR e 4C-idx",
             status: "done",
-            statusLabel: "✅ Concluído na main · rev. T4 8f76089 · M5/M9 6df44f0 · H4 0808d66 (branch)",
-            commits: "470bc9e · merge ea752a2 · docs d178af0 · rev. T4 8f76089 · M5/M9 6df44f0 · H4 0808d66 (branch)",
+            statusLabel: "✅ Concluído na main · rev. T4 8f76089 · M5/M9 6df44f0 · H4 0808d66",
+            commits: "470bc9e · merge ea752a2 · docs d178af0 · rev. T4 8f76089 · M5/M9 6df44f0 · H4 0808d66",
             planned: "Entregar motor local nvidia_parakeet em subprocesso isolado (sherpa_worker.py), revisão fixa com SHA-256 e créditos CC-BY-4.0, gate PT-BR M1..M14, alinhamento forçado PT-BR em 2 níveis (Opção A), destino único transcript × dialogue_utterance e badge FALA SOBREPOSTA no Índice (4C-idx).",
             delivered: "sherpa_worker.py + sherpa_palavras.py (janelas 25 s ±4 s + remendo de lacunas), catálogo com revisão/SHA-256/CC-BY-4.0 (modelos_locais.py + modelosLocais.js + CREDITOS_TERCEIROS.md), alinhamento.py (Nível 1 lcs_energia −96,1% erro médio na edição; Nível 2 wav2vec2_ctc_ptbr opcional sob demanda), rota POST /api/video/{id}/transcript/realign, sync_dialogue_utterances com is_overlapping (sem duplicar dialogue_word e sem mexer no schema), badge âmbar FALA SOBREPOSTA em sequenceIndex.js, extensão de asr_comparar.py (S/D/I, LCS tempo, --gabarito, --silencio) e docs/MEDICAO_PARAKEET.md. Na revisão T4 (8f76089, lote sem conflito + tests/test_revisao_4c_t4.py): corrigido TypeError em pontuação após duration=0, partição de emendar_trecho, validação de arquivos/API privada no worker, returncode/pico_ram_mb, revisão estrita/pesos em modelos_locais.py, quebra de dialogue_utterance por is_overlapping + sweep-line e edit_dialogue_segment preservando outros falantes, Viterbi vetorizado/repetições/anti-OOM e cache CTC. Bancada HTML interativa (scripts/gerar_teste_humano_4c.py, 6df44f0) + M5/M9 oficiais: bastidor 24 kbps fez 17/30 limpas (acima de whisper_turbo 14/30) e 3 entrevistas limpas 128 kbps (#8/#16/#18) marcaram 6,6% / 11,8% / 15,2% vs AssemblyAI.",
             changed: "A sonda no sherpa-onnx 1.13.8 revelou que OfflineRecognizer.from_transducer fixa feature_dim=80 e normalize_samples=True, zerando áudios [-1, 1]; resolvido montando OfflineRecognizerConfig com feature_dim=128 e normalize_samples=False. Janelas ajustadas para 25 s (mitigando bug #4509 do encoder int8) com remendo leve de lacunas já incluído. Como fa-models exige sherpa-onnx v2.0.3+ (quebrando o pin do denoise) e não tem pacote PT-BR pronto, adotamos a Opção A em src/transcription/alinhamento.py. Pendências H4/H5 da revisão T4 (narrative.py, sequenceIndex.js, settings_registry.py, api.js, library.js) aguardam merge do 4B.",
@@ -231,12 +231,62 @@
         {
             id: "VOLUME",
             title: "Adiantado fora do plano — Volume do clipe até +15 dB (22/12/2026)",
-            status: "wip",
-            statusLabel: "🟡 Pronto na branch · aguarda merge na main e teste manual",
-            commits: "eecb4b0 (branch)",
+            status: "done",
+            statusLabel: "✅ Na main · falta o teste de ouvido do autor",
+            commits: "eecb4b0 · merge 3424769",
             planned: "Veio da lista de ferramentas que a importação de timelines mostrou faltar: arquivos de outros editores traziam clipes a +13 dB, e o volume do clipe parava em 0 dB. A ideia era deixar o clipe passar de 0 dB com o mesmo som no player e no vídeo exportado.",
             delivered: "O controle Nível mostra dB, vai até +15, gruda no 0 e volta a ele com duplo clique; o clipe reforçado ganha etiqueta na timeline. O teto é o mesmo em JS e Python, garantido por teste. Com ruído constante, player e MP4 ficaram a no máximo 0,10 dB um do outro em −6, 0, +6 e +13 dB, com fade, automação e cruzamento. O player ganhou um limitador igual ao do export (audioLimitadorWorklet.js), ligado só quando há clipe acima de 0 dB. Projeto sem reforço exporta áudio idêntico ao de antes.",
             changed: "O FFmpeg fazia degraus de até 2 dB em fades e cruzamentos com reforço; o passo ficou mais fino só nesse caso. Rascunhos de agosto salvos em 200% subiriam 6 dB: o autor mandou apagá-los, junto com as timelines de menos de 6 clipes (33 no total, com backup). Ficaram anotados, sem corrigir: num cruzamento com fala real, meio segundo divergiu 5,8 dB, provavelmente por atraso do segundo clipe no player; e timelines antigas podem tocar corte seco no player e cruzar só no export.",
+        },
+        {
+            id: "IMPORTAR",
+            title: "Adiantado fora do plano — Abrir e importar timeline de outros editores (22/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "bb0792b · 2c89165 · f1a85dd · 82aa2e1 · d690b4a · 192b560 · f188087 · 45eb372 · merge 3424769",
+            planned: "Não estava no plano. O Talho já levava a timeline para outros editores, mas o caminho de volta era frágil, e o diálogo de abrir pedia o ID digitado. A ideia era trazer cortes prontos do Kdenlive, Premiere, Resolve e Final Cut, conferindo tudo antes de gravar.",
+            delivered: "O painel Importar timeline lê .kdenlive direto, .otio, .xml, .fcpxml e .edl. Antes de gravar, mostra a miniatura das pistas, o que vem, o que fica de fora e a situação de cada mídia; o que falta entra como bloco offline, no lugar certo, e pode ser religado depois. Vêm cortes, pistas, transições, velocidade, volume, títulos, marcadores e legendas, conforme o que cada arquivo guarda; do .kdenlive vêm também posição, tamanho, brilho, contraste, desfoque e o zoom animado das fotos. O painel Abrir timeline ganhou busca, miniatura, renomear, duplicar e excluir, com as cópias de exportação em aba própria. Marcadores passaram a sair no .otio e no .xml.",
+            changed: "Testar com 25 exportações públicas de outros editores mudou o trabalho: sequências aninhadas do Premiere chegavam vazias, clipes desligados voltavam ligados e o .xml exportado deixava vazio o clipe repetido. Tudo corrigido. O que os arquivos usam e o Talho não tem virou lista de ferramentas candidatas no plano: sequência dentro de sequência, multicam, zoom animado em vídeo e balanço de cor. O 'Text+' do Resolve chega sem o texto e entra desligado. Falta abrir no Premiere ou no Resolve um arquivo exportado com marcadores.",
+        },
+        {
+            id: "NOMES",
+            title: "Primeira parte do 4G — Nomes certos na fala, elenco antes de transcrever e ficha técnica (22/12/2026)",
+            status: "wip",
+            statusLabel: "🟡 Parte do 4G na main",
+            commits: "88b8d17 · 6abad4a · e129a53 · b6a10e5",
+            planned: "Do plano 4G: ensinar os nomes do projeto ao transcritor, corrigir sem retranscrever e importar os créditos. No Making of Monstro, a personagem Karin saía certa 1 vez e errada 85.",
+            delivered: "Os nomes do cadastro vão junto com o áudio para a AssemblyAI e o Deepgram, e a fala transcrita é corrigida quando a palavra soa igual a um nome do elenco; troca que mudaria o nome fica como dúvida, sem alterar nada. A tela Preparar nomes para transcrever lê os créditos colados no próprio computador, compara com o cadastro e só grava depois da conferência. A Ficha Técnica passou a ler o cadastro do projeto. Nomear um rosto troca 'Pessoa Desconhecida' nas descrições, nos resumos e na busca.",
+            changed: "A Ficha Técnica guardava a lista só na memória do navegador: sumia ao recarregar e passava de um projeto para outro. A correção de GCs mexia também em legendas e capítulos, e agora só troca palavra inteira. Uma regra antiga trocava 'Wambier', o nome certo, por 'Zambier'. Faltam do 4G: o aviso de nome suspeito nas legendas, as regras de estilo, o botão para desfazer uma correção e os nomes no Whisper e no Parakeet.",
+        },
+        {
+            id: "BUSCA",
+            title: "Adiantado fora do plano — Palavras exatas, busca por pessoa e falas longas inteiras no índice (22/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "60da390 · fa2534f · 1193280 · 62bacfc · 25f8d52 · 8da192e · 7e3d9da",
+            planned: "Não estava no plano: a busca por significado não achava falas que o autor sabia existir. A ideia era descobrir por quê e oferecer um jeito de reunir todas as vezes em que algo foi dito.",
+            delivered: "Frases entre aspas listam todos os trechos em que aquilo foi dito, com o total, sem IA e sem depender do índice. O filtro Pessoas reúne rosto, falas da pessoa e falas que a citam. O modelo de busca só lê 128 tokens por vez, e nas entrevistas do Making of Monstro 54,7% do texto ficava de fora; agora as falas longas são fatiadas em pedaços que cabem inteiros. Em 200 perguntas sobre falas, o trecho certo entre os 10 primeiros subiu de 42% para 56%.",
+            changed: "A fala dos B-rolls era gravada no índice com a mesma etiqueta dos quadros, e a limpeza de um apagava o outro; agora ficam separados. Trechos de roteiro apareciam como se fossem vídeo e hoje têm cartão de documento, ainda sem abrir o texto: isso virou o bloco 5J. Acervo indexado antes de 22/12 precisa rodar scripts/reindexar_falas.py uma vez.",
+        },
+        {
+            id: "LOTE",
+            title: "Adiantado fora do plano — Gemini direto no Google e trabalhos em lote (22/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "2fa696b · 4b1cea5 · 6abad4a · a8ea7ed",
+            planned: "Pedido do autor em 21/12, anotado no 6A: usar o crédito do Google AI Studio e pagar metade do preço nas análises sem pressa.",
+            delivered: "Com a chave do Google cadastrada, visão, resumos e reescritas com modelos Gemini vão direto ao Google; se falhar, voltam para a OpenRouter. As fotos podem ir em lote, pela metade do preço, com resposta em até 24 h, e nada muda no projeto até você aplicar. Refazer em lote corrige um engano repetido da IA: você escreve o termo e só os quadros que o citam são refeitos. Os resumos dos vídeos também podem ir em lote.",
+            changed: "O limite de fala lido por um resumo subiu de 25 mil para 200 mil letras; acima disso vai uma amostra do vídeo inteiro, e não só o começo. A primeira análise de um vídeo ainda não vai em lote. O lote da OpenRouter só aceita imagem por link público, então os quadros e as fotos usam o do Google.",
+        },
+        {
+            id: "TEMAS-2",
+            title: "Adiantado fora do plano — Temas com espaço para entrevistas e protegidos de falha (22/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "a88ad7f · 99b5ef6 · b22f9f3 · 92f33d1",
+            planned: "Não estava no plano: com um teto único de 40 grupos, quadros e fotos ocupavam quase todas as vagas, e as entrevistas ficavam sem tema.",
+            delivered: "Cada origem ganhou o seu limite: 40 grupos de imagem, 20 de fala de entrevista e 10 da conversa gravada nos B-rolls, ajustáveis nas Configurações. Se a IA não der nome a algum grupo, o Talho pede de novo só os que faltaram, em até 3 rodadas; se ainda faltar, o recálculo para, os temas atuais ficam como estavam e o motivo aparece na aba Tarefas.",
+            changed: "A proteção nasceu de um susto: com a chave da OpenRouter no limite de gasto, o recálculo apagava os trechos e gravava 'Tema 1', 'Tema 2' por cima dos nomes bons.",
         },
     ];
 
@@ -502,7 +552,7 @@
             journey: "Decisões aprovadas (out - 1 no reverso e slider 0–100% até o Estágio 2B). Validado por 4 prints reais diretamente na UI do editor, 5/5 cenários no autoteste 2C, 48/48 unitários e 58 passed / 1 xfailed em tests/render_regressao (xfail REVERSO_UM_QUADRO removido) + fix de _pendingSeekTarget no reverso e guia de evidência visual.",
         },
         {
-            id: "2D", stage: 2, track: "v1", status: "done", statusLabel: "✅ Concluído na main · T4 aguardando merge",
+            id: "2D", stage: 2, track: "v1", status: "done", statusLabel: "✅ Concluído na main · T4 integrada",
             meta: "merge 8afde06 · 23e464d..4fc8ecf · T4 cd6e9a2 / e19ff33 / ba7ad7d",
             origin: "PLANO_SUITE_NLE_CLASSICO.md (Task 25)",
             title: "Task 25: Múltiplas Timelines em Abas",
@@ -526,7 +576,7 @@
                 ],
             },
             files: ["src/ui/js/timelineState.js", "src/ui/js/renderCache.js", "src/ui/js/player.js", "src/db/schema.py"],
-            journey: "Garantir que todas as trocas de aba preservem a regra de fechamento atômico de ImageBitmap (bitmap.close()) em VRAM. A revisão T4 de 18/12/2026 corrigiu saves concorrentes e rascunhos, clipboard/transições/pistas e autenticação/sincronização da API; commits cd6e9a2, e19ff33 e ba7ad7d publicados em branches separadas, validados por 10/10 + 6/6 (abas), 8/8 + 6/6 (clipboard) e 6 testes da API, aguardando merge.",
+            journey: "Garantir que todas as trocas de aba preservem a regra de fechamento atômico de ImageBitmap (bitmap.close()) em VRAM. A revisão T4 de 18/12/2026 corrigiu saves concorrentes e rascunhos, clipboard/transições/pistas e autenticação/sincronização da API; commits cd6e9a2, e19ff33 e ba7ad7d integrados na main em 19/12/2026, validados por 10/10 + 6/6 (abas), 8/8 + 6/6 (clipboard) e 6 testes da API.",
         },
         {
             id: "2E", stage: 2, track: "v1", status: "plan", statusLabel: "⏳ Opcional pós-decisão",
@@ -747,7 +797,7 @@
                 ],
             },
             files: ["src/transcription/sherpa_worker.py", "src/transcription/sherpa_palavras.py", "src/transcription/alinhamento.py", "src/ui/js/sequenceIndex.js"],
-            journey: "Concluído na main (ea752a2; docs d178af0; revisão T4 lote sem conflito 8f76089; medição M5/M9 e bancada HTML 6df44f0; pendência H4 de narrative.py resolvida em 0808d66 — edit-dialogue com token local, realign com rollback/erro legível e fallback para energia sem torch/transformers ou com trecho > 120 s —, aguardando revisão cruzada e merge; H5 e UI pendentes). transcript segue fonte única, dialogue_utterance é sincronizada por trecho com is_overlapping (sem duplicar dialogue_word) e badge FALA SOBREPOSTA acende no Índice (4C-idx). M9 bastidor: 17/30 limpas (vs Whisper 14/30); entrevistas limpas 128 kbps (#8/#16/#18): 6,6% / 11,8% / 15,2% vs AssemblyAI. AssemblyAI segue padrão global.",
+            journey: "Concluído na main (ea752a2; docs d178af0; revisão T4 lote sem conflito 8f76089; medição M5/M9 e bancada HTML 6df44f0; pendência H4 de narrative.py resolvida em 0808d66 — edit-dialogue com token local, realign com rollback/erro legível e fallback para energia sem torch/transformers ou com trecho > 120 s —, já na main; H5 e UI pendentes). transcript segue fonte única, dialogue_utterance é sincronizada por trecho com is_overlapping (sem duplicar dialogue_word) e badge FALA SOBREPOSTA acende no Índice (4C-idx). M9 bastidor: 17/30 limpas (vs Whisper 14/30); entrevistas limpas 128 kbps (#8/#16/#18): 6,6% / 11,8% / 15,2% vs AssemblyAI. AssemblyAI segue padrão global.",
         },
         {
             id: "4D", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Planejado",
@@ -832,8 +882,8 @@
             journey: "Fase 0 obrigatória: pesquisar Forscene/Blackbird, ScriptSync, Text-Based Editing do Premiere, Descript, Reduct e Trint, e perguntar onde o roteiro mora, se mistura notas de B-roll, granularidade e folgas. Guardar como tipo de sequência exige Gate H3 (timeline.kind só aceita 'sequence' e 'ai_clone').",
         },
         {
-            id: "4G", stage: 4, track: "a2", status: "plan", statusLabel: "⏳ Fase 0 ✅ · destravado pós-4B",
-            meta: "Estimativa: ~1–1,5 sem · Fase 0 concluída em 21/12/2026",
+            id: "4G", stage: 4, track: "a2", status: "wip", statusLabel: "🟡 Primeira parte na main",
+            meta: "Commits 6abad4a, e129a53, b6a10e5 · Fase 0 concluída em 21/12/2026",
             origin: "PLANO_4G_VOCABULARIO_DO_PROJETO.md (4G.1–4G.5) · teste AssemblyAI keyterms_prompt (5f6e43d)",
             title: "Vocabulário do Projeto: nomes certos na transcrição e nas legendas",
             deps: ["4B", "4C"], unlocks: [],
@@ -856,7 +906,7 @@
                 ],
             },
             files: ["src/nlp/name_fixer.py", "src/transcription/motores.py", "src/db/schema.py", "src/ui/js/legendasUI.js"],
-            journey: "Fase 0 concluída em 21/12/2026 com teste de vocabulário na AssemblyAI (5f6e43d). Com o merge do 4B (9785ae5), a camada 4G.3 está destravada para o Trem 3; a gravação de transcript_correcao passa pelo Gate H3.",
+            journey: "Fase 0 concluída em 21/12/2026 com teste de vocabulário na AssemblyAI (5f6e43d). Em 22/12/2026 entraram na main: nomes enviados à AssemblyAI e ao Deepgram e correção da grafia com a palavra original guardada em transcript_correcao (6abad4a), créditos conferidos contra o cadastro antes de transcrever (e129a53) e ficha técnica ligada ao cadastro (b6a10e5). Faltam: aviso de nome suspeito nas legendas (4G.3), regras de estilo (4G.5), botão para desfazer, nomes no Whisper e no Parakeet e o tipo de documento credits, que espera o Gate H3.",
         },
         {
             id: "4H", stage: 4, track: "v2", status: "plan", statusLabel: "⏳ Decisões UX ✅ · bancada 4H.0",
@@ -910,6 +960,32 @@
             },
             files: ["src/export/"],
             journey: "Criado em 22/12/2026 a partir da decisão #5 do 4H: o Talho não bloqueia o uso de IA; registra tudo para o jurídico e para o relatório final de trabalho. Fase 0 obrigatória antes de codar.",
+        },
+        {
+            id: "4J", stage: 4, track: "a1", status: "plan", statusLabel: "⏳ Fase 0: medição + perguntas",
+            meta: "Novo em 22/12/2026 · ~1 sem",
+            origin: "Pedido do usuário (22/12/2026) · GRANDE_PLANO_UNIFICADO_2026-11.md, Estágio 4J",
+            title: "Limpeza Automática com Quarentena",
+            deps: ["2D"], unlocks: [],
+            whyOrder: "Parte da aba de cópias de exportação do painel Abrir timeline, que já reconhece o que é cópia. Guardar a quarentena no banco pede um Gate H3.",
+            whatBreaks: "Apagar sem prazo e sem conferência pode levar o único arquivo utilizável: com o HD dos originais desligado, o proxy é a única cópia que toca.",
+            metaphor: "A lixeira da ilha com etiqueta de data: o que sobra vai para uma caixa, fica lá um tempo e só depois é jogado fora.",
+            practical: "Cópias de exportação, temporários, proxies inativos e caches viram candidatos, saem das listas e esperam em quarentena. Dá para restaurar até o prazo vencer, ver quanto espaço cada tipo ocupa e liberar na hora, com confirmação.",
+            importance: "Recupera espaço em disco sem risco: o padrão é desligado, e mídia original nunca entra na limpeza.",
+            diagram: [
+                { t: "Candidato", s: "sobra reconhecida", c: "amber" },
+                { t: "Quarentena", s: "fora da lista · restaurável", c: "cyan" },
+                { t: "Apagado", s: "só com prazo vencido", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Regra de segurança dos proxies (esboço da Fase 0)",
+                lines: [
+                    "def proxy_pode_sair(proxy):",
+                    "    return {{original_acessivel_agora(proxy)::Os brutos vivem em HD externo: com ele desligado, o proxy fica.}} and not {{em_uso(proxy)::Usado por timeline, aba aberta ou tarefa em andamento.}}",
+                ],
+            },
+            files: ["src/ui/js/timelineCatalogo.js", "src/worker_audio.py"],
+            journey: "Fase 0 obrigatória: medir, só lendo, quanto cada tipo ocupa e perguntar os prazos, o que nasce ligado e onde aparece o aviso. Nada é apagado antes disso.",
         },
         {
             id: "5A", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
@@ -1100,6 +1176,32 @@
             journey: "Fase 0 obrigatória: conferir o XSD oficial do PBCore e o que instituições brasileiras pedem (se ninguém pedir PBCore, o CSV vem primeiro), e perguntar para quem é a primeira entrega, um arquivo por mídia ou por projeto e o que nunca deve sair.",
         },
         {
+            id: "5H", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Fase 0: pesquisa + perguntas",
+            meta: "Novo em 11/12/2026 · teste offline em 07–08/10/2026",
+            origin: "08_plano_sequencia.md · GRANDE_PLANO_UNIFICADO_2026-11.md, Estágio 5H",
+            title: "Planos-sequência por Trechos",
+            deps: [], unlocks: ["6D"],
+            whyOrder: "Pesquisar e medir não dependem de nada; só gravar os trechos no banco principal espera o Gate H3 e a conciliação do 6D.",
+            whatBreaks: "Um rótulo só para um take de dez minutos esconde o que muda dentro dele: estável, depois pan, depois zoom.",
+            metaphor: "Em vez de uma etiqueta na lata inteira, uma anotação para cada mudança dentro do mesmo plano.",
+            practical: "Takes contínuos longos divididos em trechos, cada um com escala, movimento e descrição, mais um relatório para revisar com o vídeo na tela e sinais na timeline.",
+            importance: "Making of e documentário vivem de planos longos; achar o trecho certo dentro deles economiza horas.",
+            diagram: [
+                { t: "Take contínuo", s: "detector 10/10 no teste", c: "cyan" },
+                { t: "Trechos", s: "escala · movimento · texto", c: "amber" },
+                { t: "Revisão humana", s: "gabarito de 133 trechos", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Medida contra o gabarito (esboço da Fase 0)",
+                lines: [
+                    "gabarito = {{carregar_gabarito()::133 trechos marcados pelo autor em 08/10/2026.}}",
+                    "acerto = {{medir(metodo, gabarito)::Toda mudança de método é medida aqui antes de valer.}}",
+                ],
+            },
+            files: ["scripts/plano_sequencia_teste_relatorio.py", "src/vision/segmentation.py"],
+            journey: "No teste de outubro, o modelo de visão acertou 98% das escalas e 72% dos movimentos, e o zoom ficou como ponto cego (3 de 26). A Fase 0 será refeita do zero numa máquina com RTX A4000. A base do movimento de câmera já foi recalibrada em 21/12 (f4b3fd7).",
+        },
+        {
             id: "5I", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Fase 0: bancada",
             meta: "Fase 0 só-leitura a qualquer momento · Fase 1 depois do 5A",
             origin: "PLANO_EMBEDDINGGEMMA2.md (revisto em 11/12/2026) · NOVOS_PLANOS_IAS_2026-11.md (§10)",
@@ -1131,6 +1233,32 @@
             },
             files: ["scripts/embeddings_comparar.py", "src/search/motores_embedding.py", "src/search/semantic.py", "src/search/image_semantic.py"],
             journey: "Plano de 06/10 revisto em 11/12/2026: separado do 5E, jinqiu193/trace trocado pelo ONNX comunitário, máquina de testes com 64 GB de RAM e A4000 16 GB, e bancada ampliada com WeMM, Jina v5 Omni, Qwen3-VL-Embedding e Granite R2. Motor global × por projeto e indexação durante a análise × noturna ficaram para depois. Zero código até aqui.",
+        },
+        {
+            id: "5J", stage: 5, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
+            meta: "Novo em 22/12/2026 · ~3–5 d",
+            origin: "Pedido do usuário (22/12/2026) · GRANDE_PLANO_UNIFICADO_2026-11.md, Estágio 5J",
+            title: "Leitor de Documentos: roteiro aberto no trecho achado",
+            deps: ["5A"], unlocks: ["6E"],
+            whyOrder: "Mexe na mesma pasta de busca do 5A, então vem depois dele. O trecho escolhido no leitor serve de fonte para as animações do 6E.",
+            whatBreaks: "Hoje a busca acha o trecho do roteiro, mas o cartão termina ali: para ler o que vem antes e depois, é preciso abrir o arquivo fora do Talho.",
+            metaphor: "O assistente que não só diz que está no roteiro, mas abre o caderno na página e põe o dedo na linha.",
+            practical: "Clicar no cartão de roteiro abre o documento num painel, rolado até o trecho e com ele destacado; dá para buscar dentro do texto e copiar um pedaço. Vale também para pauta, ficha técnica e notas.",
+            importance: "Liga o que foi escrito ao que foi filmado, sem sair do editor.",
+            diagram: [
+                { t: "Busca", s: "trecho do roteiro", c: "cyan" },
+                { t: "Posição no texto", s: "gravada no índice", c: "amber" },
+                { t: "Leitor", s: "rolado e destacado", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "O que falta gravar em index_production_doc (esboço)",
+                lines: [
+                    "payload = {'doc_id': doc_id, 'filename': nome, 'text': trecho,",
+                    "           {{'inicio': posicao::Posição do trecho no documento; hoje não é gravada.}}}",
+                ],
+            },
+            files: ["src/search/semantic.py", "src/ui/js/main.js"],
+            journey: "O roteiro já está no índice (622 trechos no Making of Monstro) e aparece na busca como documento (7e3d9da). Reindexar os documentos com a posição é local e não usa IA.",
         },
         {
             id: "6A", stage: 6, track: "a2", status: "plan", statusLabel: "⏳ Planejado",
@@ -1239,6 +1367,31 @@
             },
             files: ["src/api/sync.py", "docs/agentes/proximos_chats/06_gabaritos_avaliacao.md", "scripts/triagem_rodada.py", "scripts/jev_verificar.py", "docs/planos/REVISAO_CATEGORIAS.md"],
             journey: "Depende da disponibilidade do banco de casa e definição de orçamento de APIs pagas (DINO-X / Jev). Em 10/2026 os pilotos de 20 clipes custaram US$ 0,02 cada e o verificador do Jev apontou os 3 clipes instáveis entre rodadas; a revisão humana do piloto decide se ele vira a regra da fila de revisão.",
+        },
+        {
+            id: "6E", stage: 6, track: "v2", status: "plan", statusLabel: "⏳ Fase 0: pesquisa + perguntas",
+            meta: "Novo em 22/12/2026",
+            origin: "Pedido do usuário (22/12/2026) · PESQUISA_HYPERFRAMES.md · D2_composicoes_html.md",
+            title: "Motores de Animação & Animações com Documentos",
+            deps: ["5J", "6C"], unlocks: [],
+            whyOrder: "O 6C define como uma composição animada vira clipe; o 5J fornece o trecho do documento. O 6E abre essa porta para motores externos.",
+            whatBreaks: "Embutir um motor sem conferir a licença pode chocar com a GPL do Talho, e exigir Node de todo mundo pesaria para quem não usa.",
+            metaphor: "Contratar um estúdio de animação que recebe o roteiro grifado e devolve o plano pronto para a ilha.",
+            practical: "Página do roteiro com a fala grifada enquanto o ator a diz, zoom num trecho de carta ou jornal, versões do roteiro lado a lado, tudo feito com o material do projeto.",
+            importance: "Documentos, fotos e dados viram imagem de filme sem sair do Talho.",
+            diagram: [
+                { t: "Material", s: "texto · fotos · dados", c: "cyan" },
+                { t: "Motor externo", s: "HyperFrames, Remotion…", c: "violet" },
+                { t: "Clipe", s: "com transparência", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Contrato a decidir na Fase 0 (esboço)",
+                lines: [
+                    "clipe = {{renderizar_composicao(motor, composicao, variaveis)::O motor roda à parte e devolve um arquivo; se ele continua editável na timeline é pergunta da Fase 0.}}",
+                ],
+            },
+            files: ["src/navegador/"],
+            journey: "Fase 0 obrigatória: comparar motores, licenças, tempo de render na CPU e transparência, e perguntar quais animações vêm primeiro e quem escreve a composição.",
         },
         {
             id: "7A", stage: 7, track: "a1", status: "plan", statusLabel: "⏳ Sob demanda",
@@ -1367,6 +1520,9 @@
         { term: "WebMCP (navigator.modelContext)", aka: "Sub-bloco 3A-web · Chrome Dev", def: "Ponte leve dentro da própria aba do navegador: enxerga agulha, VU meter, seleção e ImageBitmaps em VRAM sem gastar tokens lendo HTML/DOM, deixando a cena pronta na tela para conferência." },
         { term: "Vitrine de Render & Relatório Conciso (2A-evid)", aka: "Concluído (bc834ec) · Fast-track pré-commit · 0 tokens de DOM", def: "Entregue em 19_vitrine_ampla_integrada.json e scripts/gerar_evidencia_entrega.py: roda um teste integrado combinando a ferramenta nova com as que já existem e entrega link do vídeo .mp4 + prints PNG + waveform/LUFS + métricas sob medida." },
         { term: "Room Tone / Production Fill & Phoneme Harvester (4H)", aka: "Estágio 4H · CPU-first + Estação GPU/Foley", def: "Production Fill colhe o silêncio real das pausas da própria cena (sem o 'efeito helicóptero' de loops curtos e sem somar +3 dB sobre a fala). Phoneme Harvester busca rabichos reais ('-s', '-r', '-t') do mesmo falante sob demanda (clipe, IN–OUT ou timeline inteira) — zero alucinação." },
+        { term: "Mídia offline & Religar", aka: "Importar timeline (22/12/2026)", def: "Clipe que veio de outro editor, mas cujo arquivo ainda não está no projeto. Ele ocupa o lugar certo na timeline e, depois que você ingere a mídia, Religar offline liga um ao outro." },
+        { term: "Busca exata × por significado", aka: "Aspas no campo de busca", def: "Por significado, a busca entende a ideia e ordena por semelhança, sem garantir que mostrou tudo. Exata, entre aspas, conta: ou a frase foi dita, ou não foi." },
+        { term: "Processamento em lote (batch)", aka: "Fotos em lote · Refazer em lote", def: "Mandar muitos pedidos de uma vez à IA e aceitar a resposta em até 24 h, por metade do preço. Nada muda no projeto até você clicar em Aplicar." },
         { term: "Relatório de Proveniência e Uso de IA (4I)", aka: "Estágio 4I · Jurídico + Memória de Trabalho", def: "Sem bloquear o editor/diretor/produtor sobre usar IA, o Talho registra cada intervenção (áudio 4H, nomes 4G, cortes 3B, GPU 7C e licenças dos modelos) e exporta um dossiê completo em PDF/MD/JSON/CSV pela Central de Exportação (4E)." },
     ];
 

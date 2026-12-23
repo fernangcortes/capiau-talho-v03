@@ -175,6 +175,8 @@
                             <li data-reveal><strong>Cortes reais, não um relógio fixo.</strong> O PySceneDetect encontra os cortes; planos longos viram <em>beats</em> quando a imagem muda de verdade.</li>
                             <li data-reveal><strong>Movimento de câmera rotulado:</strong> estável, na mão, andando ou caótico (o provável REC sem querer). As regras foram calibradas com 70 trechos marcados à mão: 79% de acerto em vídeos novos, contra 24% da versão anterior.</li>
                             <li data-reveal><strong>Títulos executivos</strong> de 3 a 6 palavras, sem aberturas genéricas como “Vídeo de…”. Saem em micro-lotes de 20 e se corrigem com duplo clique.</li>
+                            <li data-reveal><strong>Temas com espaço para todos:</strong> imagens, entrevistas e a conversa gravada nos B-rolls têm limites próprios, e um acervo cheio de fotos não deixa as entrevistas sem tema.</li>
+                            <li data-reveal><strong>Em lote, pela metade do preço:</strong> com a chave do Google, fotos e resumos podem esperar até 24 h pela resposta. <strong>Refazer em lote</strong> corrige só os quadros que citam um engano da IA.</li>
                             <li data-reveal><strong>Cenas cromáticas e paletas globais:</strong> planos vizinhos de cor parecida viram uma cena, e o acervo inteiro se agrupa por família de cor.</li>
                             <li data-reveal><strong>Perfil de cor lido do arquivo</strong> via FFprobe: sRGB, Rec.709, V-Log, S-Log, D-Log, HLG e outros.</li>
                         </ul>
@@ -311,7 +313,8 @@
                             <li data-reveal><strong>Sincronia palavra a palavra:</strong> cada palavra guarda início e fim em milissegundos; na reprodução, a palavra falada acende.</li>
                             <li data-reveal><strong>Corte direto de fala:</strong> selecione frases ou parágrafos e pressione <kbd>Shift</kbd> + <kbd>E</kbd> (perfil CapIAu) — o trecho entra na timeline.</li>
                             <li data-reveal><strong>Assistente de diarização:</strong> pistas de silêncios longos, perguntas e discrepâncias de rosto, e uma waveform da fala para dividir depoimentos em dois cliques.</li>
-                            <li data-reveal><strong>Econômico:</strong> só entrevistas vão para a transcrição; o B-roll é pulado.</li>
+                            <li data-reveal><strong>Nomes certos:</strong> cole os créditos do filme antes de transcrever. O Talho ensina os nomes à AssemblyAI ou ao Deepgram e, com qualquer motor, corrige a palavra que soa igual a um nome do elenco.</li>
+                            <li data-reveal><strong>Econômico:</strong> um detector local descarta o vídeo sem fala, sem custo. Só o que tem conversa chega ao motor.</li>
                         </ul>
                         <div class="cluster rc-where" data-reveal>
                             <span class="chip chip--violet">Nuvem opcional: AssemblyAI ou Deepgram, com a sua chave</span>
@@ -827,6 +830,7 @@
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
                             <li data-reveal><strong>Roda na CPU:</strong> no módulo local, nenhum recorte nem vetor facial sai da máquina.</li>
                             <li data-reveal><strong>Tela de elenco e equipe:</strong> reatribuir, fundir grupos, rejeitar artefatos e selecionar em lote com <kbd>Shift</kbd> + clique.</li>
+                            <li data-reveal><strong>Um nome, em todo lugar:</strong> nomeie um rosto e o nome entra nas descrições, nos resumos e na busca. A ficha técnica do projeto sai do mesmo cadastro.</li>
                             <li data-reveal><strong>Autocura:</strong> as decisões manuais ficam protegidas contra reagrupamentos automáticos.</li>
                             <li data-reveal><strong>Alternativas:</strong> backend InsightFace (ONNX) no mesmo módulo local; Azure Face, em nuvem, só se você configurar.</li>
                         </ul>
@@ -863,6 +867,7 @@
                             <li data-reveal><strong>Recuperação de áudio com IA local (DPDFNet 48 kHz):</strong> limpa gravações estouradas ou ruidosas <strong>100% offline</strong> via <code class="inline">sherpa-onnx</code> (<code class="inline">resgate_ia</code> e <code class="inline">voz_limpa_ia</code>), com sliders de <strong>Força (6–18 dB / Remover limite)</strong>, <strong>Mistura Original ↔ IA (0–100%)</strong> e prévia de 15 s antes de aplicar no trecho inteiro.</li>
                             <li data-reveal><strong>Ao vivo × renderizado em paridade:</strong> EQ, gate, compressor, ganho em borracha NLE e auto-ducking rodam ao vivo e no WAV tratado (48 kHz, 24 bits) — com alvo configurável (-24 a -12 LUFS com atalhos TV/Web/YT) e teto (-3 a -0,5 dBTP) sem tocar no original.</li>
                                 <li data-reveal><strong>Mixagem na própria timeline:</strong> desenhe o volume direto na forma de onda com a borracha (<kbd>Ctrl</kbd> para ajuste fino, <kbd>Shift</kbd> trava o eixo, <kbd>Alt</kbd> desenha contínuo), marque cada pista como <strong>Voz</strong>, <strong>Música</strong> ou <strong>SFX</strong> e, no botão direito do clipe de música, use <em>Abaixar sob a voz</em> para o auto-ducking. <em>Nivelar falas</em> iguala o volume frase a frase.</li>
+                                <li data-reveal><strong>Volume do clipe até +15 dB:</strong> levante uma fala gravada baixa, com o mesmo som no player e no vídeo exportado. Um limitador segura os picos.</li>
                                 <li data-reveal><strong>Medidor estéreo no Program:</strong> VU e pico de -60 a 0 dBFS, retenção de pico e LED CLIP acima de -0,1 dB. Recolhe numa linha fina quando você precisa de espaço.</li>
                             <li data-reveal><strong>Explicações sob controle:</strong> botão <em>Explicações</em> no painel liga ou desliga na hora todas as descrições dos sliders (e 40 verbetes ⓘ no glossário explicam cada métrica na prática).</li>
                         </ul>
@@ -986,10 +991,12 @@
             <div class="container">
                 <div class="split split--reverse rc-split">
                     <div class="rc-copy">
-                        <p class="eyebrow eyebrow--amber" data-reveal>10 — Exportação e interoperabilidade</p>
+                        <p class="eyebrow eyebrow--amber" data-reveal>10 — Importação, exportação e interoperabilidade</p>
                         <h2 class="section-title" id="exportacao-titulo" data-reveal>Comece aqui, termine no editor que quiser</h2>
-                        <p class="lead" data-reveal>Faça a triagem e o primeiro corte no Talho e leve a timeline, com precisão de quadro, para o programa em que você finaliza. Sem prisão a nenhum editor.</p>
+                        <p class="lead" data-reveal>Faça a triagem e o primeiro corte no Talho e leve a timeline, com precisão de quadro, para o programa em que você finaliza. O caminho de volta também existe: um corte feito em outro editor abre no Talho.</p>
                         <ul class="rc-points" role="list" data-reveal-stagger="70">
+                            <li data-reveal><strong>Importar timeline:</strong> abra o projeto <code class="inline">.kdenlive</code> direto, ou o <code class="inline">.xml</code>, <code class="inline">.fcpxml</code>, <code class="inline">.otio</code> e <code class="inline">.edl</code> que o Premiere, o Resolve e o Final Cut exportam. Vêm cortes, transições, velocidade, volume, títulos, marcadores e legendas, conforme o que cada arquivo guarda.</li>
+                            <li data-reveal><strong>Conferência antes de gravar:</strong> a janela mostra o que vem, o que fica de fora e a situação de cada mídia. O que falta entra <strong>offline</strong>, no lugar certo, e você religa depois.</li>
                             <li data-reveal><strong>OpenTimelineIO (<code class="inline">.otio</code>):</strong> o Kdenlive 25.04+ abre nativamente; a wiki do projeto lista também o DaVinci Resolve.</li>
                             <li data-reveal><strong>XML do Final Cut Pro 7 (<code class="inline">.xml</code>):</strong> Premiere, Resolve e Final Cut importam.</li>
                             <li data-reveal><strong>EDL</strong> para suítes de pós e de cor mais antigas (pista única), <strong>MP4</strong> renderizado pelo FFmpeg, <strong>8 formatos de legenda pelo servidor</strong> (<strong>SRT</strong>, <strong>VTT</strong> com <code class="inline">por_palavra</code>, <strong>ASS</strong>, <strong>SRV3</strong> YouTube, <strong>DCP</strong> <code class="inline">_DCP.srt</code>/<code class="inline">_SMPTE.xml</code>/<code class="inline">_Interop.xml</code>, acessibilidade <strong>CC/LSE</strong> e relatório <code class="inline">_REVISAO.md</code>, com <code class="inline">.srt</code> automático ao lado de <code class="inline">.otio</code>/<code class="inline">.xml</code>) e relatório do <a class="inline-link" href="#indice-sequencia">Índice de Sequência</a> em <strong>CSV</strong>.</li>
