@@ -65,9 +65,21 @@ preferencial: preserva mais informação que XML ou EDL e não depende de adapta
 > ⚠️ O EDL é achatado em **pista única** na exportação. Timelines multipista (V1/V2, A1/A2) perdem
 > a separação de trilhas nesse formato — use `.otio` ou `.xml` quando a estrutura importar.
 
+### O caminho inverso: abrir o projeto do Kdenlive no Talho
+
+O Talho lê o `.kdenlive` direto, sem exportar nada antes:
+
+1.  Na barra da timeline, clique em **Importar timeline** e solte o arquivo `.kdenlive`.
+2.  Se o projeto tem legendas, solte junto o arquivo `.ass` que o Kdenlive grava na mesma pasta.
+3.  Confira as mídias e clique em **Importar e abrir**.
+
+Entra a sequência que estava aberta no Kdenlive. Pistas mudas ou ocultas entram com os clipes desativados, e o
+volume animado vira um volume fixo, o que dura mais tempo no clipe. Detalhes no
+[Manual, seção 8.3](../../USER_MANUAL.md#83-importação-de-timelines-o-caminho-inverso).
+
 ## 3. Sobre a geração direta de arquivos .kdenlive
 
-**Decisão (18/08/2026): não será implementada.** Esta seção descrevia antes um plano de gerar
+**Decisão (18/08/2026): não será implementada** (ler o `.kdenlive` já funciona; esta seção trata de **gravar** o formato). Esta seção descrevia antes um plano de gerar
 arquivos `.kdenlive` (XML MLT) diretamente. O plano foi descartado, e o motivo é bom: **o problema
 que ele resolveria deixou de existir.**
 

@@ -145,12 +145,13 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Legendas | Refino de tempos pela voz respeitando falante (`speaker_id`), filtro anti-alucinação em decodificação única PCM, `24` configurações `legendas.*` e revisão clicável no Índice (`4B-idx`) | Estável |
 | Legendas | Exportação no servidor em **8 formatos** (`.srt`, `.vtt` com `por_palavra`, `.ass`, `.srv3` YouTube, DCP SRT/SMPTE/Interop, CC/LSE e `_REVISAO.md`, mais `.srt` ao lado de `.otio`/`.xml`) e **3 tools MCP** (`get/update/export_sequence_subtitles`) | Estável |
 | Áudio | Diagnóstico (LUFS, pico, clipping, ruído) e presets de tratamento renderizados em WAV derivado | Beta |
-| Áudio | Medidor estéreo ao vivo, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
+| Áudio | Medidor estéreo ao vivo, volume do clipe até +15 dB, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
 | Áudio | Recuperação de voz por IA local (DPDFNet via sherpa-onnx) com intensidade, loudness e teto; Auphonic na nuvem (opcional) | Beta |
 | Cor | Detecção de perfis, HDR (`HLG`/`PQ`) → SDR Rec.709 no proxy e no master, fotos RAW (`.CR2`) sem auto-brilho, checagem FFmpeg e selos no Índice | Estável |
 | Cor | Ajustes por clipe, camada de ajuste, color matte e transições de vídeo | Beta |
 | Cor | Cor criativa (LUTs `.cube`, curvas e OpenColorIO — Estágio 6B) | Planejado |
 | Exportação | Exportação `.otio`, `.xml` (FCP 7) e `.edl`, inclusive apontando para proxies | Estável |
+| Importação | Timeline do Kdenlive (`.kdenlive` direto), Premiere, Resolve e Final Cut (`.otio`, `.xml`, `.fcpxml`, `.edl`), com conferência antes de gravar, mídia offline religável, títulos, marcadores e legendas | Beta |
 | Exportação | Render de MP4 (rascunho e master) com preflight, fila, títulos, stems de áudio e **recibo JSON** de cada exportação; legendas em 8 formatos pelo servidor (`.srt`, `.vtt`, `.ass`, `.srv3`, DCP, CC/LSE, `_REVISAO.md`) | Beta |
 | Agente IA | Agente editor por chat com ghost clips para aprovação e seletor de alternativas (`Alt+A`) | Beta |
 | Agente IA | Servidor MCP (`/mcp`, Streamable HTTP + ponte `stdio` com configurações prontas para vários clientes), WebMCP e ponte ao vivo com a interface | Beta |

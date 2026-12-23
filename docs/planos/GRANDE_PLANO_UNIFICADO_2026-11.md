@@ -272,17 +272,17 @@
 
    #### Incompatibilidade na importação = sinal de ferramenta que falta (22/12/2026)
 
-   Critério do usuário: o que um arquivo real usa e o Talho não consegue receber é candidato a ferramenta nova. Levantamento em 25 arquivos públicos (Kdenlive, Premiere, Resolve, Final Cut e EDL) e no projeto `makingof/mkof-26082026-2.kdenlive`. Nada aqui está aprovado: é a lista para decidir prioridade.
+   Critério do usuário: o que um arquivo real usa e o Talho não consegue receber é candidato a ferramenta nova. Levantamento em 25 arquivos públicos (Kdenlive, Premiere, Resolve, Final Cut e EDL) e no projeto `makingof/mkof-26082026-2.kdenlive`. Os três primeiros pedidos do usuário (`.kdenlive` direto, volume acima de 0 dB, marcadores e títulos) entraram na `main` em 22/12/2026 (`3424769`). O resto não está aprovado: é a lista para decidir prioridade.
 
    | Recurso encontrado | Onde apareceu | No Talho hoje | O que falta |
    | :--- | :--- | :--- | :--- |
-   | **Reforço de volume acima de 0 dB** | 33 clipes a +13 dB num `.fcpxml`, 2 no Resolve | 🟡 Pronto na branch (`eecb4b0`, 22/12/2026): volume do clipe até +15 dB, igual no player e no FFmpeg | Teste manual, merge na `main` e documentação de uso |
-   | **Sequência aninhada / clipe composto** | Premiere, Resolve e Final Cut | Não existe: a importação abre em clipes soltos | Ferramenta nova: sequência dentro de sequência (base: abas do `2D`) |
+   | **Reforço de volume acima de 0 dB** | 33 clipes a +13 dB num `.fcpxml`, 2 no Resolve | ✅ Na `main` (`eecb4b0`, 22/12/2026): volume do clipe até +15 dB, igual no player e no FFmpeg | Teste de ouvido do usuário; isolar a causa do meio segundo com 5,8 dB de diferença num cruzamento entre duas falas |
+   | **Sequência aninhada / clipe composto** | Premiere, Resolve e Final Cut | Não existe: a importação abre em clipes soltos, inclusive as do Premiere (`f188087`) | Ferramenta nova: sequência dentro de sequência (base: abas do `2D`) |
    | **Multicam** | 1 arquivo do Final Cut | Não existe: entra só o ângulo ativo | Ferramenta nova |
    | **Zoom e posição animados** (*keyframes*) | Resolve, Premiere e Final Cut | Há Transform/Crop fixos (`2C`) | Animar Transform/Crop; trazer primeiro os valores fixos |
    | **Transições além da dissolução** | Final Cut (*Gaussian*, *Black Hole*) | Dissolução e passagem por preto/branco | Ampliar o catálogo |
-   | **Marcadores e guias** | 6 arquivos; 51 guias no projeto do Monstro | Marcadores existem | Só ligar na importação |
-   | **Legendas e títulos** | Final Cut, Resolve, Premiere; 19 no Monstro | Títulos e legendas existem | Só ligar na importação |
+   | **Marcadores e guias** | 6 arquivos; 51 guias no projeto do Monstro | ✅ Entram na importação (`82aa2e1`) e saem no `.otio` e no `.xml` (`192b560`) | Abrir um arquivo exportado no Premiere ou no Resolve para conferir |
+   | **Legendas e títulos** | Final Cut, Resolve, Premiere; 19 no Monstro | ✅ Entram na importação (`82aa2e1`, `192b560`, `d690b4a`) | O "Text+" do Resolve chega sem o texto e entra desligado |
    | **Projeto `.kdenlive` direto** | Formato do próprio usuário | Existe (`f1a85dd`, 22/12/2026) | Nada: o painel lê o projeto direto |
    | **Legenda em arquivo à parte** | Todo projeto do Kdenlive (`.ass` ao lado do `.kdenlive`) | Entra junto do `.kdenlive` (`legendas_import.py`) | Importar um `.ass`/`.srt` sozinho para a timeline aberta |
 

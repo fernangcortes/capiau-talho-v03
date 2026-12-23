@@ -33,6 +33,8 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Importar timeline do Kdenlive, Premiere, Resolve e Final Cut** | O projeto `.kdenlive` abre direto. Você confere mídias, títulos, marcadores e legendas antes de gravar, e o que faltar entra como offline, no lugar certo. | [8.3](#83-importação-de-timelines-o-caminho-inverso) |
+| **Volume do clipe até +15 dB** | Um clipe gravado baixo pode passar de 0 dB, com o mesmo som no player e no vídeo exportado. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
 | **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Nomes certos na fala e apelidos** | O Talho ensina os nomes do elenco ao transcritor e corrige a grafia que sair errada. Você pode cadastrar apelidos para a busca. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco) |
 | **Preparar nomes antes de transcrever** | Cole os créditos do filme, confira a lista e grave: o transcritor já começa sabendo os nomes do elenco, da equipe e das personagens. | [4.3](#43-nomes-e-apelidos-do-elenco) |
@@ -664,6 +666,7 @@ Em **Ajustes da nuvem** você vê o que a medição decidiu campo a campo e pode
 ### 6.9 Medidor, volume por pontos e Auto-Ducking
 
 - **Medidor estéreo.** No player, o medidor mostra VU e pico de -60 a 0 dBFS, com retenção de pico. O LED **CLIP** acende acima de -0,1 dB; clique nele para limpar. O medidor pode ser recolhido.
+- **Volume do clipe.** Na aba **Ajustes**, seção **Áudio / Volume**, o controle **Nível** vai do silêncio a **+15 dB**. O arraste gruda em 0 dB, e o duplo clique volta para ele. Acima de 0 dB, o número fica âmbar e o clipe ganha uma etiqueta na timeline, como `[+13.0 dB]`. Se o som estourar, um limitador segura os picos no player e na exportação.
 - **Volume por pontos (keyframes).** A linha de volume da faixa aceita pontos (até 256 por faixa), com interpolação linear ou "hold". Ao arrastar a linha: `Ctrl` dá passo fino de 0,1 dB, `Shift` trava no eixo dominante (só dB ou só tempo) e `Alt` solta o encaixe.
 - **Papel da pista.** O cabeçalho de cada pista de áudio mostra o papel: **Voz**, **Música**, **SFX** ou **Automático**. Clique no selo para alternar; o botão direito abre a escolha direta.
 - **Auto-Ducking.** Marque a pista da fala como **Voz** e a da trilha como **Música**. Clique com o botão direito no clipe de música e escolha **Abaixar … sob …** (ou use **Abaixar sob a voz** no painel do clipe). O Talho cria pontos de volume que baixam a música 12 dB nos trechos de fala. Com transcrição, usa as palavras (preciso); sem ela, usa detecção de silêncio (aproximado, com aviso).
@@ -724,15 +727,35 @@ Você não precisa salvar a cada modificação. Um mecanismo em segundo plano gr
 
 ### 8.3 Importação de timelines (o caminho inverso)
 
-O CapIAu também importa timelines criadas em editores externos (Kdenlive, Premiere, Resolve, Final Cut) ou exportadas por ele mesmo:
+O Talho abre timelines feitas em outros editores ou exportadas por ele mesmo. Nada é gravado antes de você conferir.
 
-1. Na barra de ferramentas da timeline, clique em **Importar Timeline** (ao lado do Exportar).
-2. Escolha o arquivo: `.otio`, `.xml` ou `.edl`. O nome da nova timeline vem do arquivo; ajuste se quiser.
-3. Clique em **Importar**. Cada clipe é **religado à mídia já ingerida**, pelo caminho do arquivo (se mudou, o sistema tenta casar pelo nome único). Nada é copiado nem re-ingerido.
-4. Se algum arquivo não existir no acervo, o clipe vira um **gap na posição original** e o diálogo lista o que ficou ausente, para você religar depois.
-5. Com **Carregar na tela após importar** marcado, a timeline abre direto, com pistas, posições e gaps preservados.
+1. Na barra da timeline, clique em **Importar timeline**. Também dá para usar **Importar arquivo**, dentro do painel **Abrir timeline**.
+2. Solte o arquivo na janela ou clique para escolher:
 
-> **Dica:** `.otio` abre sem dependências extras. `.xml` e `.edl` dependem do pacote `opentimelineio` do ambiente do servidor; se o importador reclamar, converta a timeline para `.otio` no editor de origem. Para mais detalhes, veja a [Instalação e Configuração](https://github.com/fernangcortes/capiau-talho-v03/wiki/02.-Instalacao-e-Configuracao).
+| Seu editor | Arquivo |
+| :--- | :--- |
+| Kdenlive | O próprio projeto `.kdenlive`. Se houver legendas, solte junto o `.ass` que fica na pasta do projeto. O `.otio` também serve. |
+| Premiere | `.xml` (exporte a sequência como Final Cut Pro XML) |
+| DaVinci Resolve | `.otio`, `.fcpxml`, `.xml` ou `.edl` |
+| Final Cut Pro | `.fcpxml` (se vier uma pasta `.fcpxmld`, escolha o `Info.fcpxml` de dentro dela) |
+
+3. **Confira.** A janela mostra uma miniatura das pistas, o que vem, o que fica de fora e a situação de cada mídia. Em **Localizar** ou **Trocar**, você aponta a mídia certa do projeto. No `.edl`, escolha também o frame rate, que o arquivo não informa.
+4. Ajuste o nome e clique em **Importar e abrir**, ou em **Só importar** para salvar sem trocar de aba.
+
+**O que vem:** cortes, pistas, transições, velocidade, volume, títulos, marcadores e legendas, conforme o que cada arquivo guarda. Do `.kdenlive` vêm também posição, tamanho, brilho, contraste, desfoque e o zoom animado das fotos. Sequências aninhadas são abertas em clipes soltos.
+
+**O que muda ou fica de fora:**
+
+- **Mídia que não está no projeto:** o clipe entra como bloco **offline**, na posição original. Depois de ingerir o arquivo, abra **Abrir timeline**, escolha a timeline e clique em **Religar offline**.
+- **Título sem texto no arquivo:** alguns títulos, como o "Text+" do Resolve, chegam sem o texto. Entram desligados, no lugar certo, para você escrever.
+- **Efeitos sem equivalente no Talho:** ficam de fora, e a janela diz quantos são.
+- **Projeto do Kdenlive com várias sequências:** entra só a que estava aberta.
+
+> **Atenção:** o visual pode mudar um pouco de um editor para outro. Confira títulos e cor antes de seguir.
+
+> **Dica:** `.kdenlive`, `.otio` e `.fcpxml` abrem sem dependências extras. `.xml` e `.edl` dependem do pacote `opentimelineio`; veja a [Instalação e Configuração](https://github.com/fernangcortes/capiau-talho-v03/wiki/02.-Instalacao-e-Configuracao).
+
+**Abrir uma timeline salva.** O painel **Abrir timeline** mostra a miniatura das pistas, o número de clipes, a duração e a data de cada uma. Dá para buscar pelo nome, ordenar, renomear (`F2`), duplicar e excluir (`Delete`). Timelines de mesmo nome ficam agrupadas, e as cópias criadas pela exportação têm aba própria.
 
 ### 8.4 Painel de logs com IA
 
@@ -905,7 +928,7 @@ Na aba **Ajustes**, a seção **Recorte (Crop)** (abaixo das transformações) a
 
 ### 11.4 Reset com duplo clique
 
-Dê **duplo clique** no nome de um parâmetro ou no seu slider (Posição X/Y, Rotação, Escala, Crop, Volume, Fades) para voltar ao valor padrão (posição 0, escala 100%, rotação 0°, crop 0%, volume 100%). A alteração pode ser desfeita com `Ctrl+Z`.
+Dê **duplo clique** no nome de um parâmetro ou no seu slider (Posição X/Y, Rotação, Escala, Crop, Volume, Fades) para voltar ao valor padrão (posição 0, escala 100%, rotação 0°, crop 0%, volume 0 dB). A alteração pode ser desfeita com `Ctrl+Z`.
 
 > **Dica:** as margens de segurança e as máscaras de proporção ([9.2](#92-operação-dos-players)) ajudam a conferir o enquadramento enquanto você ajusta posição e escala.
 
@@ -1326,6 +1349,8 @@ A **Ficha Técnica** (na aba de títulos ou na aba **Docs**) mostra as pessoas c
 - **Aviso de alterações não salvas:** se você editar ou gerar legendas sem salvar a timeline, o modal de exportação alerta antes de exportar.
 - **Assistente Gerar legendas (`Alt+Shift+C`):** prévia ao vivo, escolha de pistas de áudio, recorte por `IN–OUT`, modo **Clássico** (`42×2` / `≤ 17 cps`, snap a cortes, travessão de diálogo, `legendas.descartar_migalhas_corte`, desvio automático de GCs e Libras com `posY: -42` arrastável) ou **Karaokê dinâmico**, e regeneração preservando edições e falas paralelas/CC.
 - **Sincronia real pela voz, configs e MCP:** `POST /api/legendas/fonte` (token local) refina os tempos pelo envelope acústico respeitando `speaker_id`, alinha ao relógio do arquivo (`aresample`) e audita em decodificação única PCM contra alucinações no silêncio. São **24 configurações `legendas.*`** e **3 ferramentas MCP** (`get/update/export_sequence_subtitles`).
+- **Marcadores:** vão no `.otio` e no `.xml`, com nome, comentário e cor. O `.xml` não tem marcador de tarefa, então o To-Do sai como marcador comum. O `.edl` não leva marcadores.
+- **Legendas importadas:** gerar legendas de novo não apaga as que vieram de outro editor, nem em **Substituir todas**. A legenda gerada que cairia em cima de uma importada no mesmo idioma fica de fora, e a tela avisa.
 - **OpenTimelineIO:** os clipes de texto vão como títulos genéricos (`GeneratorReference`), preservando fonte, cor, animação e posição para Kdenlive, Premiere, Resolve e Final Cut. Na prática, a aparência pode variar de acordo com o programa de destino.
 
 ---
