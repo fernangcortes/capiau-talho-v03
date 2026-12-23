@@ -148,6 +148,20 @@ def has_audio_stream(filepath: Path) -> bool:
         print(f"[FFmpeg] Erro ao checar streams de áudio para {filepath.name}: {e}")
         return False
 
+def midia_legivel(filepath: Path) -> bool:
+    """O ffprobe consegue abrir o arquivo? has_audio_stream responde False tanto para "sem áudio"
+    quanto para arquivo ausente ou corrompido; isto separa os dois casos."""
+    cmd = ['ffprobe', '-v', 'error', '-show_entries', 'format=format_name', '-of', 'json', str(filepath)]
+    try:
+        startupinfo = None
+        if os.name == 'nt':
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        res = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo, check=True)
+        return bool(json.loads(res.stdout).get('format'))
+    except Exception:
+        return False
+
 # Áudio extraído para ASR/VAD no RELÓGIO DO ARQUIVO. Quando a trilha de áudio começa depois
 # do vídeo (ex.: entrevista-ator-felipe.mov, +4,14 s), um WAV/MP3 sem isso "encosta" o áudio
 # no zero e todas as palavras saem adiantadas em relação ao proxy/player. first_pts=0 preenche

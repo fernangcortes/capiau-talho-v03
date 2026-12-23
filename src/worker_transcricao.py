@@ -5,6 +5,7 @@ Uso:
     python -m src.worker_transcricao --project 2 --ids 5,14,17,18
     python -m src.worker_transcricao --project 2 --force
     python -m src.worker_transcricao --project 2 --dry-run
+    python -m src.worker_transcricao --project 2 --so-detectar
 
 Por que existe, pela mesma licao do src/worker_vision.py: lote pesado dentro do
 servidor sufoca o event loop e derruba a interface. Aqui o lote roda em processo
@@ -24,8 +25,8 @@ ATENCAO -- o Qdrant roda embutido (QdrantClient(path=...)) com trava de arquivo
 exclusiva: enquanto este worker roda, a BUSCA do servidor fica indisponivel. O
 resto da interface (biblioteca, rostos, tarefas) funciona normal.
 
-Retomada: videos que ja tem fala gravada sao pulados sem --force, seja qual for o
-status (a analise de imagem troca 'transcribed' por 'analyzed'). Videos que ficaram
+Retomada: videos com fala gravada, sem fala ou sem audio (video.fala_resultado) sao
+pulados sem --force, seja qual for o status. Os que falharam voltam a fila. Videos que ficaram
 presos em 'transcribing' por uma rodada interrompida SAO reprocessados, porque nao
 ha como saber se o pipeline chegou ao fim.
 """
@@ -39,19 +40,24 @@ from typing import List, Optional
 from src.core.tasks import (TASK_MANAGER, worker_progress_file,
                             write_worker_pid, clear_worker_pid)
 from src.db.connection import get_db
-from src.services.pipeline import PipelineService
+from src.db.repositories.media import MediaRepository
+from src.services.pipeline import PipelineError, PipelineService
 
 # Status com que transcribe_video termina bem (inclusive quando nao achou fala).
 CONCLUIDO = "transcribed"
 
-_COLUNAS = ("id, filename, filepath, status, duration, "
+_COLUNAS = ("id, filename, filepath, status, duration, video_type, fala_resultado, "
             "exists(select 1 from transcript t where t.video_id = video.id) as tem_fala")
 
 
 def ja_transcrito(video: sqlite3.Row) -> bool:
-    """O status guarda so a ULTIMA etapa: depois da analise de imagem ele vira
-    'analyzed'. Quem prova a transcricao sao as palavras gravadas; o status so
-    decide para o video sem fala, que termina 'transcribed' com zero palavras."""
+    """O resultado gravado manda: sem fala e sem audio estao resolvidos, falha volta a fila.
+    Sem resultado (material de antes da coluna), valem as palavras gravadas e o status,
+    que guarda so a ULTIMA etapa: a analise de imagem troca 'transcribed' por 'analyzed'."""
+    if video["fala_resultado"] in ("sem_fala", "sem_audio"):
+        return True
+    if video["fala_resultado"] == "falhou":
+        return False
     if video["status"] == CONCLUIDO:
         return True
     return bool(video["tem_fala"]) and video["status"] != "transcribing"
@@ -76,6 +82,22 @@ def selecionar(project_id: int, ids: Optional[List[int]], force: bool) -> List[s
     return [r for r in linhas if not ja_transcrito(r)]
 
 
+def so_detectar(project_id: int, fila: List[sqlite3.Row]) -> int:
+    """Resolve de graca quem nao tem fala. Quem pode ter continua na fila, sem marca."""
+    conta = {"sem_fala": 0, "sem_audio": 0, "falhou": 0, "pode ter fala": 0}
+    for pos, r in enumerate(fila, 1):
+        try:
+            res = PipelineService.conferir_fala_local(r["id"], Path(r["filepath"]), r["video_type"], project_id)
+        except PipelineError as e:
+            res = "falhou"
+            with get_db() as conn:
+                MediaRepository.set_fala_resultado(conn, r["id"], res, str(e))
+        conta[res or "pode ter fala"] += 1
+        print(f"[{pos}/{len(fila)}] id={r['id']} {res or 'pode ter fala'}", flush=True)
+    print("=== FIM === " + ", ".join(f"{k}: {v}" for k, v in conta.items()))
+    return 0
+
+
 # Identifica este worker no arquivo de progresso e no de PID (B1/B2).
 WORKER_TYPE = "asr"
 
@@ -92,6 +114,9 @@ def main() -> int:
                         help="Reprocessa tambem os que ja tem transcricao.")
     parser.add_argument("--dry-run", action="store_true",
                         help="So mostra o que seria transcrito, sem enviar nada nem gastar.")
+    parser.add_argument("--so-detectar", action="store_true",
+                        help="Nao transcreve: passa a fila pelo detector de voz desta maquina e marca "
+                             "quem nao tem fala ou audio. Sem custo.")
     args = parser.parse_args()
 
     ids = None
@@ -118,6 +143,9 @@ def main() -> int:
         print("--dry-run: nada foi enviado.")
         return 0
 
+    if args.so_detectar:
+        return so_detectar(args.project, fila)
+
     # Espelha o progresso em disco: e o unico jeito da tela de Tarefas do servidor
     # enxergar esta rodada, ja que ela acontece em outro processo.
     progresso = worker_progress_file(WORKER_TYPE)
@@ -134,11 +162,6 @@ def main() -> int:
             vid, nome = r["id"], r["filename"]
             caminho = Path(r["filepath"])
             print(f"[{pos}/{len(fila)}] id={vid} {nome}", flush=True)
-
-            if not caminho.exists():
-                print("        arquivo nao encontrado -- pulado", flush=True)
-                falhas.append((vid, "arquivo ausente"))
-                continue
 
             try:
                 # Sequencial de proposito: uma gravacao por vez no SQLite.

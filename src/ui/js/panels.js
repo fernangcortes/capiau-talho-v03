@@ -12,7 +12,11 @@ import { getActiveElement, getActiveQuerySelector } from "./workspaceManager.js"
 import { WaveformManager } from "./waveformManager.js";
 import { abrirPainelTimelines } from "./abrirTimeline.js";
 import { abrirImportacao } from "./importarTimeline.js";
+import { mostrarSemFala } from "./situacaoFala.js";
 import { KEYMAP_SERVICE, COMMANDS_CATALOG, COMMAND_CATEGORIES, PRESET_NAMES } from "./keymapService.js";
+
+// O botão do painel vazio usa o mesmo caminho de "Transcrever Vídeo Atual" (confere os nomes antes)
+const pedirTranscricao = () => document.getElementById("btn-transcribe-now")?.click();
 
 export class PanelsManager {
     constructor() {
@@ -808,7 +812,7 @@ export class PanelsManager {
             STATE.activeTranscript = data.dialogues || [];
             STATE.activeTranscriptVideoId = video.id;
             if (!depoimento && !STATE.activeTranscript.length) {
-                scrollFeed.innerHTML = `<div class="empty-state-text">B-roll sem fala transcrita. Use a aba "Visão IA" ao lado.</div>`;
+                mostrarSemFala(scrollFeed, video, pedirTranscricao);
             }
         } catch (e) {
             scrollFeed.innerHTML = `<div class="empty-state-text">Erro ao obter transcrição. Certifique-se de iniciar o ASR.</div>`;
@@ -1070,7 +1074,7 @@ export class PanelsManager {
         scrollFeed.innerHTML = "";
         
         if (dialogues.length === 0) {
-            scrollFeed.innerHTML = `<div class="empty-state-text">Transcrição pendente ou vazia. Clique em "Transcrever" na biblioteca.</div>`;
+            mostrarSemFala(scrollFeed, STATE.activeVideo, pedirTranscricao);
             return;
         }
 

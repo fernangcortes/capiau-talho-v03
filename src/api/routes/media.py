@@ -959,7 +959,9 @@ def trigger_transcribe(video_id: int, background_tasks: BackgroundTasks, conn: s
         raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
     filepath = Path(video['filepath'])
     
-    background_tasks.add_task(PipelineService.transcribe_video, video_id, filepath)
+    # Pedir de novo num vídeo dado como sem fala é discordar do detector: vai direto ao transcritor
+    insistir = video.get("fala_resultado") == "sem_fala"
+    background_tasks.add_task(PipelineService.transcribe_video, video_id, filepath, ignorar_detector=insistir)
     return {"status": "success", "message": "Transcrição ASR iniciada em background."}
 
 @router.post("/api/project/{project_id}/transcribe-all")

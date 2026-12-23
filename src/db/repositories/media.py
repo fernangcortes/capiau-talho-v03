@@ -57,6 +57,19 @@ class MediaRepository:
         conn.execute("UPDATE video SET status = ?, error_message = ? WHERE id = ?", (status, error_message, video_id))
 
     @staticmethod
+    def set_fala_resultado(conn: sqlite3.Connection, video_id: int, resultado: Optional[str], motivo: Optional[str] = None) -> None:
+        """Registra como terminou a tentativa de transcrição: com_fala, sem_fala, sem_audio ou falhou.
+
+        Uma falha não apaga o que já existia: com palavras gravadas, continua 'com_fala' e o
+        motivo conta que a última tentativa falhou. None = em andamento (interrompido, volta à fila)."""
+        if resultado == "falhou" and conn.execute(
+                "SELECT 1 FROM transcript WHERE video_id = ? LIMIT 1", (video_id,)).fetchone():
+            resultado, motivo = "com_fala", f"Última tentativa falhou: {motivo}"
+        conn.execute("UPDATE video SET fala_resultado = ?, fala_motivo = ?, "
+                     "fala_em = CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END WHERE id = ?",
+                     (resultado, motivo, resultado, video_id))
+
+    @staticmethod
     def set_crucial_moments(conn: sqlite3.Connection, video_id: int, moments: List[float]) -> None:
         """Define os instantes cruciais de um vídeo (lista de timestamps)."""
         moments_json = json.dumps(sorted(list(set(round(m, 2) for m in moments))))

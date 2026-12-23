@@ -39,7 +39,7 @@ GENERIC_TAG_BLOCKLIST = {
 }
 from src.db.repositories.entities import EntityRepository, is_identifying_name
 from src.nlp.json_parser import extract_json_from_markdown
-from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
+from src.media.ffmpeg import extract_audio_mono, extract_frame, get_media_metadata, has_audio_stream, midia_legivel, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
@@ -567,8 +567,9 @@ class PipelineService:
 
             return speech_ratio > S.get("vad.speech_ratio_min") and max_energy > S.get("vad.max_energy_min")
         except Exception as e:
+            # Não conseguir ouvir não é o mesmo que não haver fala
             print(f"[VAD] Erro na análise offline VAD para {video_path.name}: {e}")
-            return False
+            raise PipelineError(f"Não foi possível ler o áudio de {video_path.name}") from e
         finally:
             if temp_wav_path.exists():
                 try:
@@ -577,11 +578,53 @@ class PipelineService:
                     pass
 
     @staticmethod
-    def transcribe_video(video_id: int, video_path: Path, finalizar: bool = True) -> bool:
+    def _fonte_da_fala(video_id: int, video_path: Path) -> Path:
+        """O original; com o HD desligado, a cópia local, desde que esteja inteira.
+
+        Cópia cortada daria uma transcrição pela metade, ou um "sem fala" falso, sem ninguém notar."""
+        if video_path.exists():
+            return video_path
+        proxy = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
+        if not proxy.exists():
+            raise PipelineError(f"Arquivo não encontrado: {video_path.name}")
+        with get_db() as conn:
+            video = MediaRepository.get_video(conn, video_id) or {}
+        original, copia = float(video.get("duration") or 0), float(get_media_metadata(proxy).get("duration") or 0)
+        if copia < original - max(1.0, original * 0.02):
+            raise PipelineError(f"Original não encontrado e a cópia local está cortada "
+                                f"({copia:.0f} s de {original:.0f} s): {video_path.name}")
+        return proxy
+
+    @staticmethod
+    def conferir_fala_local(video_id: int, video_path: Path, video_type: str, project_id: int,
+                            ignorar_detector: bool = False) -> Optional[str]:
+        """O que dá para saber sem transcrever, de graça: 'sem_audio', 'sem_fala' ou None (pode ter fala).
+
+        Grava o resultado quando não há o que transcrever. Arquivo que não abre levanta PipelineError:
+        antes, com o HD desligado, o vídeo passava por "sem fala"."""
+        video_path = PipelineService._fonte_da_fala(video_id, video_path)
+        if not has_audio_stream(video_path):
+            if not midia_legivel(video_path):
+                raise PipelineError(f"Arquivo ilegível: {video_path.name}")
+            resultado, motivo = "sem_audio", "O arquivo não tem faixa de áudio"
+        elif (video_type in ("broll", "unknown") and not ignorar_detector
+              and not PipelineService.detect_voice_activity_offline(video_path, video_id, project_id)):
+            resultado, motivo = "sem_fala", "O detector de voz não achou fala"
+        else:
+            return None
+        with get_db() as conn:
+            NarrativeRepository.save_transcript_words(conn, video_id, [])
+            MediaRepository.set_fala_resultado(conn, video_id, resultado, motivo)
+        return resultado
+
+    @staticmethod
+    def transcribe_video(video_id: int, video_path: Path, finalizar: bool = True,
+                         ignorar_detector: bool = False) -> bool:
         """Executa o pipeline completo de transcrição AssemblyAI (nuvem) e indexação local (Qdrant).
 
         `finalizar=False` pula resumo e temas: quem chamou (visão, análise completa)
         roda os dois uma vez só, no fim, com fala e imagem juntas.
+        `ignorar_detector=True`: a pessoa insistiu num vídeo dado como sem fala; vai direto ao transcritor.
         """
         # Verifica tipo de vídeo no banco
         with get_db() as conn:
@@ -601,26 +644,26 @@ class PipelineService:
             err_msg = f"Chave '{provedor}' não configurada (painel de configurações da IA ou .env)"
             with get_db() as conn:
                 MediaRepository.update_video_status(conn, video_id, 'error', error_message=err_msg)
+                MediaRepository.set_fala_resultado(conn, video_id, 'falhou', err_msg)
             return False
 
-        # Pula transcrição se for B-roll (ou tipo desconhecido) sem áudio de diálogo
-        if video_type in ("broll", "unknown"):
-            if not PipelineService.detect_voice_activity_offline(video_path, video_id, project_id):
+        # Sem faixa de áudio, ou B-roll (e tipo desconhecido) sem diálogo: nada a transcrever
+        try:
+            if PipelineService.conferir_fala_local(video_id, video_path, video_type, project_id, ignorar_detector):
                 with get_db() as conn:
-                    NarrativeRepository.save_transcript_words(conn, video_id, [])
                     MediaRepository.update_video_status(conn, video_id, 'transcribed')
                 return True
+            video_path = PipelineService._fonte_da_fala(video_id, video_path)
+        except PipelineError as e:
+            with get_db() as conn:
+                MediaRepository.update_video_status(conn, video_id, 'error', error_message=str(e))
+                MediaRepository.set_fala_resultado(conn, video_id, 'falhou', str(e))
+            return False
 
         with get_db() as conn:
             MediaRepository.update_video_status(conn, video_id, 'transcribing')
+            MediaRepository.set_fala_resultado(conn, video_id, None)
         TASK_MANAGER.update_progress(str(video_id), 0.0, "running", task_type="transcription")
-
-        # Verifica stream de áudio física
-        if not has_audio_stream(video_path):
-            with get_db() as conn:
-                NarrativeRepository.save_transcript_words(conn, video_id, [])
-                MediaRepository.update_video_status(conn, video_id, 'transcribed')
-            return True
 
         temp_audio_path = CONFIG.CACHE_DIR / f"aai_temp_audio_{video_id}.mp3"
         upload_path = video_path
@@ -694,6 +737,8 @@ class PipelineService:
 
             with get_db() as conn:
                 MediaRepository.update_video_status(conn, video_id, 'transcribed')
+                MediaRepository.set_fala_resultado(conn, video_id, *(('com_fala',) if palavras else
+                                                   ('sem_fala', "O transcritor não achou palavras")))
             TASK_MANAGER.update_progress(str(video_id), 100.0, "finished", task_type="transcription")
             return True
         except Exception as e:
@@ -701,6 +746,7 @@ class PipelineService:
             print(f"[ASR] Erro inesperado no pipeline ASR: {err_msg}")
             with get_db() as conn:
                 MediaRepository.update_video_status(conn, video_id, 'error', error_message=err_msg)
+                MediaRepository.set_fala_resultado(conn, video_id, 'falhou', err_msg)
             TASK_MANAGER.update_progress(str(video_id), 0.0, "failed", task_type="transcription")
             return False
         finally:
@@ -958,6 +1004,9 @@ class PipelineService:
         try:
             if not has_audio_stream(source):
                 TASK_MANAGER.add_log(task_key, "[ASR] Vídeo sem áudio: triagem sem transcrição.")
+                if midia_legivel(source):
+                    with get_db() as conn:
+                        MediaRepository.set_fala_resultado(conn, video_id, 'sem_audio', "O arquivo não tem faixa de áudio")
                 return
             TASK_MANAGER.add_log(task_key, "[ASR] Sem transcrição: transcrevendo antes da triagem.")
             ok = PipelineService.transcribe_video(video_id, source, finalizar=False)
@@ -1060,6 +1109,9 @@ class PipelineService:
         ok = True
         if categoria in CATEGORIAS_SEM_FALA:
             TASK_MANAGER.add_log(task_key, f"[ASR] '{categoria}' não é fala: sem transcrição.")
+            if not PipelineService._tem_transcricao(video_id):
+                with get_db() as conn:
+                    MediaRepository.set_fala_resultado(conn, video_id, 'sem_fala', f"Som classificado como '{categoria}'")
         elif not PipelineService._tem_transcricao(video_id):
             try:
                 ok = PipelineService.transcribe_video(video_id, source, finalizar=False)

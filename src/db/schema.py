@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS video (
     analise_desatualizada TEXT,   -- motivo quando a categoria mudou e pede mais esforço; NULL = em dia
     natureza TEXT DEFAULT 'video', -- 'video' | 'audio' (sem imagem ou imagem parada): áudio não passa pela visão
     triagem_detalhe TEXT,         -- JSON da última triagem por visão: distribuicao, margem, justificativa, modelo
+    fala_resultado TEXT,          -- última tentativa de transcrição: com_fala | sem_fala | sem_audio | falhou; NULL = não se sabe
+    fala_motivo TEXT,             -- por que não há fala, ou o erro da tentativa
+    fala_em TIMESTAMP,            -- quando (UTC)
 
     -- Status no pipeline
     status TEXT CHECK(status IN ('pending', 'ingested', 'transcribing', 'transcribed', 'analyzing', 'analyzed', 'error')) DEFAULT 'pending',
@@ -781,6 +784,9 @@ _VIDEO_CANONICAL_COLUMNS = [
     ("analise_desatualizada", "TEXT"),
     ("natureza", "TEXT DEFAULT 'video'"),
     ("triagem_detalhe", "TEXT"),
+    ("fala_resultado", "TEXT"),
+    ("fala_motivo", "TEXT"),
+    ("fala_em", "TIMESTAMP"),
     ("metadata_origem", "TEXT DEFAULT 'ia'"),
     ("color_range", "TEXT"),
     ("color_space", "TEXT"),
@@ -1147,6 +1153,16 @@ def init_db(db_path: Path = None):
         if "analise_desatualizada" not in video_cols:
             cursor.execute("ALTER TABLE video ADD COLUMN analise_desatualizada TEXT")
             print("[MIGRATION] Coluna 'analise_desatualizada' adicionada a tabela video.")
+        # Resultado da última tentativa de transcrição. O status do vídeo guarda só a última
+        # etapa: depois da análise de imagem, "sem fala" e "falhou" ficavam iguais.
+        for coluna, tipo in (("fala_resultado", "TEXT"), ("fala_motivo", "TEXT"), ("fala_em", "TIMESTAMP")):
+            if coluna not in video_cols:
+                cursor.execute(f"ALTER TABLE video ADD COLUMN {coluna} {tipo}")
+                print(f"[MIGRATION] Coluna '{coluna}' adicionada a tabela video.")
+                if coluna == "fala_resultado":
+                    interrompido = "status = 'transcribing'" if "status" in video_cols else "0"
+                    cursor.execute(f"UPDATE video SET fala_resultado = 'com_fala' WHERE NOT ({interrompido}) "
+                                   "AND EXISTS (SELECT 1 FROM transcript t WHERE t.video_id = video.id)")
         # Triagem em dois eixos (docs/planos/REVISAO_CATEGORIAS.md): misto e fora do projeto
         if "categorias_secundarias" not in video_cols:
             cursor.execute("ALTER TABLE video ADD COLUMN categorias_secundarias TEXT")
