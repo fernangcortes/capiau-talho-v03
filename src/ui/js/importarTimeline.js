@@ -210,7 +210,6 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
         const d = est.dados;
         const { vem, fora } = frasesDoConteudo(d.contagem);
         if (d.contagem?.ajustes_de_imagem) vem.push(plural(d.contagem.ajustes_de_imagem, "ajuste de posição, zoom, cor ou desfoque", "ajustes de posição, zoom, cor ou desfoque"));
-        if (d.contagem?.legendas && !vem.some(t => t.includes("legenda"))) vem.push(plural(d.contagem.legendas, "legenda", "legendas"));
         janela.sub.textContent = est.arquivo.name;
         janela.sub.title = est.arquivo.name;
         janela.acoes.innerHTML = `<button type="button" class="tl-btn" data-acao="escolher">Trocar arquivo</button>`;

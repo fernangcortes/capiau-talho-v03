@@ -25,7 +25,7 @@ COR_MARCADOR = "#06b6d4"  # a de `addMarker` em timelineState.js
 ESTILO_TITULO: Dict[str, Any] = {
     "textCategory": "lower_third", "fontFamily": "Outfit", "fontSize": 36, "fontWeight": "700",
     "fontStyle": "normal", "color": "#ffffff", "backgroundColor": "transparent", "boxPadding": 8,
-    "boxBorderRadius": 4, "alignment": "center", "posX": 0, "posY": 360, "scale": 1.0, "rotation": 0,
+    "boxBorderRadius": 4, "alignment": "center", "posX": 0, "posY": 36, "scale": 1.0, "rotation": 0,
     "opacity": 1.0, "tracking": 0, "lineHeight": 1.2,
 }
 
@@ -49,7 +49,7 @@ def marcador(tempo_s: float, rotulo: str = "", comentario: str = "", cor: str = 
 
 
 def marcadores_do_editor(marcadores: Iterable[Dict[str, Any]], fps: float) -> List[Dict[str, Any]]:
-    """Marcadores da IR no formato de `sequence.markers` (o de `addMarker` em timelineState.js)."""
+    """Marcadores da IR no formato do editor (o de `addMarker`), gravado em `ui_state_json.markers`."""
     saida = []
     for m in sorted(marcadores, key=lambda m: m["tempo_s"]):
         saida.append({
