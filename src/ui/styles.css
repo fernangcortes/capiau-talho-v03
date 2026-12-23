@@ -18495,8 +18495,34 @@ body.studio #program-player-panel .player-controls {
     min-width: 48px;
 }
 
+/* Marca de 0 dB no curso do volume (75%, ver CURSO_0DB em volumeClipe.js) */
+.audio-vol-fader {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.audio-vol-fader::before {
+    content: "";
+    position: absolute;
+    left: calc(75% - 4px);
+    top: 50%;
+    width: 1px;
+    height: 12px;
+    transform: translateY(-50%);
+    background: var(--text-muted);
+    pointer-events: none;
+}
+
+.audio-vol-disp.is-reforco {
+    color: var(--color-amber, #f59e0b) !important;
+    font-weight: 600;
+}
+
 .audio-vol-disp {
-    min-width: 68px !important;
+    min-width: 52px !important;
     white-space: nowrap;
     flex-shrink: 0;
     font-size: var(--fs-10) !important;

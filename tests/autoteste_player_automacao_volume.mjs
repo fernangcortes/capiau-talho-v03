@@ -25,7 +25,9 @@ class FakeNo {
 }
 
 class FakeContexto {
+    static criados = { contextos: 0, ganhos: 0, fontes: 0 };
     constructor() {
+        FakeContexto.criados.contextos++;
         this.state = "running";
         this.destination = new FakeNo();
         this.fontesCriadas = new Map();
@@ -36,8 +38,9 @@ class FakeContexto {
     resume() { this.state = "running"; return Promise.resolve(); }
     createBiquadFilter() { return new FakeNo(); }
     createDynamicsCompressor() { return new FakeNo(); }
-    createGain() { return new FakeNo(); }
+    createGain() { FakeContexto.criados.ganhos++; return new FakeNo(); }
     createMediaElementSource(el) {
+        FakeContexto.criados.fontes++;
         this.fontesCriadas.set(el, (this.fontesCriadas.get(el) || 0) + 1);
         return new FakeNo();
     }
@@ -355,6 +358,69 @@ const cutRampa = {
     player._syncSingleAudioElement(el, cutSemFrame, 72, 1.0, trackA1, 24); // t_local = (72-48)/24 = 1.0s => 0.625
     quaseIgual(el.volume, 0.625, "Fallback de timeline_start quando timelineStartFrame ausente");
     console.log("OK 7: Fallback de timeline_start validado");
+}
+
+// 8. Reforco acima de 0 dB: el.volume (<= 1) x no `reforco` = ganho pedido, sem vazar nos
+{
+    const nivel = (db) => Math.pow(10, db / 20);
+    const est = player._estadoAudioAoVivo();
+    const reforcoDe = (e) => {
+        const g = est.grafos.get(e);
+        return g && g.topologia.includes("reforco") ? g.nos.reforco.gain.value : 1;
+    };
+    const ganho = (e) => {
+        assert.ok(e.volume >= 0 && e.volume <= 1, `el.volume fora de [0,1]: ${e.volume}`);
+        return e.volume * reforcoDe(e);
+    };
+    const clipe = (id, db, extra = {}) => ({
+        id, track: "A1", video_id: "10", inFrame: 0, outFrame: 96, timelineStartFrame: 0, in: 0, out: 4,
+        effects: [{ type: "volume", level: nivel(db) }], ...extra,
+    });
+    player.isPlaying = true;
+    timelineStub.transitions = [];
+
+    for (const db of [-6, 0, 6, 13]) {
+        const kf = { volume: [{ time_offset_s: 0, value: 1, easing: "linear" }, { time_offset_s: 2, value: 0.4, easing: "linear" }] };
+        const c = clipe(`r${db}`, db, { keyframes: kf });
+        c.effects.push({ type: "crossfade", side: "in", duration_s: 2, curve: "linear" });
+        player.syncAudioTracks([c], 24);
+        quaseIgual(ganho(player.audioPool.A1), nivel(db) * 0.7 * 0.5, `${db} dB com fade e automacao`);
+    }
+    const alto = clipe("teto", 40);
+    player.syncAudioTracks([alto], 24);
+    quaseIgual(ganho(player.audioPool.A1), 5.6234, "teto de +15 dB");
+    trackA1.volume = 0.5;
+    player.syncAudioTracks([clipe("pista", 6)], 24);
+    quaseIgual(ganho(player.audioPool.A1), nivel(6) * 0.5, "volume da pista multiplica o reforco");
+    trackA1.volume = 2;
+    player.syncAudioTracks([clipe("pista2", 0)], 24);
+    quaseIgual(ganho(player.audioPool.A1), 1, "pista acima de 1 continua parando em 0 dB");
+    trackA1.volume = 1;
+
+    // Cruzamento +13 -> +6: cada lado com o seu reforco
+    const cA = clipe("xA", 13);
+    const cB = clipe("xB", 6, { video_id: "11", timelineStartFrame: 96, inFrame: 48, outFrame: 144, in: 2, out: 6 });
+    timelineStub.transitions = [{ id: "tx", track: "A1", clipAId: "xA", clipBId: "xB", cutFrame: 96, halfAFrames: 24, halfBFrames: 24, curve: "equal_power", tension: 0 }];
+    player.syncAudioTracks([cA, cB], 84);
+    quaseIgual(ganho(player.audioPool.A1), nivel(13) * Math.sin(0.75 * Math.PI / 2), "lado que sai");
+    quaseIgual(ganho(player.audioTransitionPool.A1), nivel(6) * Math.sin(0.25 * Math.PI / 2), "lado que entra");
+    timelineStub.transitions = [];
+
+    // Alternar clipes reaproveita o grafo do elemento: nenhum no ou contexto novo
+    const antes = { ...FakeContexto.criados };
+    for (let i = 0; i < 200; i++) player.syncAudioTracks([clipe(`alt${i}`, i % 2 ? 13 : -6)], 24);
+    assert.deepStrictEqual({ ...FakeContexto.criados }, antes, "200 trocas de clipe nao criam nos");
+
+    // Contexto suspenso: toca a 0 dB pelo caminho normal, e o reforco volta quando ele acorda
+    est.ctx.state = "suspended";
+    est.ctx.resume = () => new Promise(() => {});
+    player.liberarAudioAoVivo(player.audioPool.A1);
+    player.syncAudioTracks([clipe("susp", 13)], 24);
+    quaseIgual(ganho(player.audioPool.A1), 1, "suspenso: 0 dB, nunca mais baixo");
+    est.ctx.state = "running";
+    player.syncAudioTracks([clipe("susp", 13)], 25);
+    quaseIgual(ganho(player.audioPool.A1), nivel(13), "acordou: reforco inteiro");
+    console.log("OK 8: reforco acima de 0 dB no player");
 }
 
 console.log("\nTODOS OS AUTOTESTES DE AUTOMACAO DE VOLUME NO PLAYER PASSARAM!");

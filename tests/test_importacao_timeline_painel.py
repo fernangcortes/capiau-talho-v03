@@ -14,6 +14,7 @@ from src.db.repositories.projects import ProjectRepository
 from src.db.schema import init_db
 from src.export import otio_export, otio_import
 from src.export.fcpxml_import import parse_fcpxml_text
+from src.export.ir_timeline import NIVEL_MAXIMO_CLIPE
 from src.services.timeline_resumo import resumir_sequencia
 
 TC = 886032  # 10:15:18:00 a 24 qps, o timecode da câmera no 1º quadro
@@ -316,9 +317,10 @@ class ArquivosReaisTest(unittest.TestCase):
             return {"OTIO_SCHEMA": "Effect.1", "effect_name": "Resolve Effect", "metadata": {"Resolve_OTIO": {
                 "Enabled": ligado, "Parameters": [{"Parameter ID": pid, "Parameter Value": valor, "Default Parameter Value": 0.0, "Key Frames": {}}]}}}
         ir = _otio_real(_pista_real("Audio", _clipe_real("a", 0, 5, effects=[ef(True, -6.0), ef(True, 0.0), ef(False, 3.0), ef(True, 9.0, "zoom")]),
-                                    _clipe_real("b", 0, 1, effects=[ef(True, 13.0)])))
+                                    _clipe_real("b", 0, 1, effects=[ef(True, 20.0)])))
         self.assertEqual(ir["clips"][0]["effects"], [{"type": "volume", "level": 0.5012, "disabled": False}])
-        self.assertEqual(ir["contagem"], {"efeitos_convertidos": 1, "efeitos_ignorados": 1, "volume_limitado": 1})
+        self.assertEqual(ir["clips"][1]["effects"][0]["level"], NIVEL_MAXIMO_CLIPE)  # +20 dB para no teto
+        self.assertEqual(ir["contagem"], {"efeitos_convertidos": 2, "efeitos_ignorados": 1, "volume_limitado": 1})
 
     def test_fcpxml_traz_volume_e_conectado_direto_na_sequencia(self):
         ir = parse_fcpxml_text(_fcpxml('<asset-clip ref="b" offset="0s" duration="5s"/><asset-clip ref="m" lane="1" offset="2s" duration="3s">'
