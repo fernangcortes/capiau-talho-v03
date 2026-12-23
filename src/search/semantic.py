@@ -11,7 +11,6 @@ from sentence_transformers import SentenceTransformer
 from src.config import CONFIG
 from src.search.fatiador_falas import fatiar_falas, texto_para_embedding
 from src.search.fatiador_textos import contador_de_tokens, fatiar_texto
-import copy
 import uuid
 
 import threading
@@ -183,12 +182,9 @@ class SemanticSearch:
 
     def _fatiar_falas(self, falas: list) -> list:
         """Corta as falas em pedaços que cabem no limite de tokens do modelo carregado."""
-        # Cópia: contar sem truncar no tokenizer do encoder mudaria o estado que
-        # outra thread (uma busca) pode estar usando no mesmo instante.
-        tokenizer = copy.deepcopy(self.encoder.tokenizer)
         return fatiar_falas(
             falas,
-            contar_tokens=lambda texto: len(tokenizer(texto, truncation=False)["input_ids"]),
+            contar_tokens=contador_de_tokens(self.encoder),
             max_tokens=self.encoder.max_seq_length,
         )
 
