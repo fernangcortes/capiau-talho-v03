@@ -51,9 +51,9 @@ def cad(banco_vazio, tmp_path, monkeypatch):
 CREDITOS = [
     {"nome": "Filipe Lira", "funcao": "Elenco", "personagem": "Johnatan"},
     {"nome": "Radha Nunes", "funcao": "Montagem", "personagem": ""},
-    {"nome": "Raphael Farias", "funcao": "Som", "personagem": ""},
+    {"nome": "Raphael Seabra", "funcao": "Som", "personagem": ""},
     {"nome": "Daniel Moura", "funcao": "Direção de fotografia", "personagem": ""},
-    {"nome": "Daniel Madeira", "funcao": "Produção", "personagem": ""},
+    {"nome": "Daniel Teles", "funcao": "Produção", "personagem": ""},
     {"nome": "Vitória Gris", "funcao": "Elenco", "personagem": "Karin"},
     {"nome": "Otávio Reis", "funcao": "Catering", "personagem": ""},
 ]
@@ -77,8 +77,8 @@ def test_conferir_separa_novo_igual_grafia_e_duvida_sem_gravar(cad):
     grafia = r["Filipe Lira", False]
     assert (grafia["situacao"], grafia["cadastro"]["nome"], grafia["apelidos"]) == ("grafia", "Felipe Lira", ["Lipe"])
     assert grafia["personagem"] == {"nome": "Johnatan", "no_roteiro": "JONATHAN", "ator_atual": "Felipe Lira"}
-    assert (r["Raphael Farias", False]["situacao"], r["Raphael Farias", False]["cadastro"]["nome"]) == ("duvida", "Rafael")
-    assert r["Daniel Foto", True]["candidatos"] == ["Daniel Moura", "Daniel Madeira"]  # o da fotografia vem primeiro
+    assert (r["Raphael Seabra", False]["situacao"], r["Raphael Seabra", False]["cadastro"]["nome"]) == ("duvida", "Rafael")
+    assert r["Daniel Foto", True]["candidatos"] == ["Daniel Moura", "Daniel Teles"]  # o da fotografia vem primeiro
     assert r["Otávio Reis", False]["rejeitado"] is True
     assert list(cad.iterdump()) == antes
 
@@ -88,9 +88,9 @@ def test_conferir_separa_novo_igual_grafia_e_duvida_sem_gravar(cad):
     ("JOÃO Melo", "", "Joao Melo", "grafia"),
     ("Paulo Pereira de Souza", "", "Paulo Souza", "grafia"),
     ("Timm Marques", "", "Tim", "duvida"),
-    ("Bruno Wambier", "", "Zambier", "duvida"),
-    ("Suzana Prado", "Mabel", "Suzana Mabel", "duvida"),   # sobrenome trocado pelo da personagem
-    ("Daniel Moura", "", "Daniel Madeira", None),
+    ("Bruno Wander", "", "Zander", "duvida"),
+    ("Helena Prado", "Dora", "Helena Dora", "duvida"),   # sobrenome trocado pelo da personagem
+    ("Daniel Moura", "", "Daniel Teles", None),
     ("Daniela Moura", "", "Daniel", None),
     ("Júlia Prado", "", "Júlio Prado", None),
     ("Vitória Gris", "", "motorista", None),
@@ -147,10 +147,10 @@ def test_juntar_dois_cadastros_mantem_a_personagem_e_as_regras(cad):
 
 
 def test_sobrenome_de_outra_pessoa_nao_vira_regra_de_grafia(cad):
-    cad.execute("INSERT INTO entity (project_id, entity_type, name, status, realm) VALUES (1, 'person', 'Thiago Moysés', 'confirmed', 'production')")
-    _gravar(cad, [{"nome": "Thiago Moyses", "eram": ["Thiago Moysés"], "apelidos": []}, {"nome": "Cristina Moysés", "apelidos": []}])
+    cad.execute("INSERT INTO entity (project_id, entity_type, name, status, realm) VALUES (1, 'person', 'Thiago Tomás', 'confirmed', 'production')")
+    _gravar(cad, [{"nome": "Thiago Tomas", "eram": ["Thiago Tomás"], "apelidos": []}, {"nome": "Cristina Tomás", "apelidos": []}])
     todas = [r[0] or "" for t in ("entity", "person") for r in cad.execute(f"SELECT aliases FROM {t}")]
-    assert "Moysés" not in " ".join(todas)
+    assert "Tomás" not in " ".join(todas)
 
 
 def test_nome_de_objeto_ou_personagem_nao_e_tomado(cad):

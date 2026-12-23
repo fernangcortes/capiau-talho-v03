@@ -49,13 +49,13 @@ assert.deepEqual(montarPedido([grafia]).pessoas[0], { nome: "Filipe Lira", eram:
 Object.assign(grafia, { escolha: "cadastro", nome: "Felipe Lira", usarRoteiro: true });
 assert.deepEqual(montarPedido([grafia]).pessoas[0], { nome: "Felipe Lira", eram: [], funcao: "", apelidos: ["Lipe"], personagem: "JONATHAN", personagem_era: null });
 
-const duvida = linha({ nome: "Raphael Farias", situacao: "duvida", cadastro: { nome: "Rafael", apelidos: [] } });
+const duvida = linha({ nome: "Raphael Seabra", situacao: "duvida", cadastro: { nome: "Rafael", apelidos: [] } });
 assert.deepEqual(montarPedido([duvida]), { pessoas: [], pendentes: 1 }, "dúvida sem resposta não grava nada");
 Object.assign(duvida, { escolha: "outra", marcado: true });
 assert.deepEqual(montarPedido([duvida]).pessoas[0].eram, [], "duas pessoas: o cadastro antigo fica como está");
 
 const moura = linha({ nome: "Daniel Moura", situacao: "novo" });
-const foto = linha({ nome: "Daniel Foto", situacao: "duvida", apelidos: ["Dani"], candidatos: ["Daniel Moura", "Daniel Madeira"], cadastro: { nome: "Daniel Foto", apelidos: ["Dani"] } });
+const foto = linha({ nome: "Daniel Foto", situacao: "duvida", apelidos: ["Dani"], candidatos: ["Daniel Moura", "Daniel Teles"], cadastro: { nome: "Daniel Foto", apelidos: ["Dani"] } });
 assert.equal(montarPedido([moura, foto]).pendentes, 1);
 foto.candidato = "Daniel Moura";
 assert.deepEqual(montarPedido([foto, moura]), { pessoas: [{ nome: "Daniel Moura", eram: ["Daniel Foto"], funcao: "", apelidos: ["Dani"], personagem: "", personagem_era: null }], pendentes: 0 });

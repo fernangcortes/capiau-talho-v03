@@ -35,6 +35,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 |---|---|---|
 | **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Nomes certos na fala e apelidos** | O Talho ensina os nomes do elenco ao transcritor e corrige a grafia que sair errada. Você pode cadastrar apelidos para a busca. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco) |
+| **Preparar nomes antes de transcrever** | Cole os créditos do filme, confira a lista e grave: o transcritor já começa sabendo os nomes do elenco, da equipe e das personagens. | [4.3](#43-nomes-e-apelidos-do-elenco) |
 | **Busca por pessoa** | O filtro **Pessoas** mostra onde alguém aparece, fala ou é citado, pelo nome, apelido ou personagem. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
@@ -71,14 +72,15 @@ O caminho completo, do material bruto ao arquivo final:
 |---|---|---|
 | 1. Preparar | Dê nomes úteis aos arquivos e coloque-os em `watch/` | [Seção 1](#1-estrutura-de-pastas-e-organização-das-mídias) |
 | 2. Ingerir | Menu **Importar** › **Escanear a pasta watch/** | [2.1](#21-ingestão-de-mídias) |
-| 3. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
-| 4. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
-| 5. Buscar | Busca por significado, por palavras exatas ou por pessoa, e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
-| 6. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
-| 7. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
-| 8. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
-| 9. Salvar | Dê nome à sequência e clique em **Salvar** | [8.2](#82-salvamento-permanente-e-exportação) |
-| 10. Entregar | **Exportar vídeo** (MP4) ou enviar XML/OTIO/EDL ao seu editor | [Seção 16](#16-exportar-vídeo-render-da-timeline-em-mp4), [8.2](#82-salvamento-permanente-e-exportação) |
+| 3. Preparar nomes | Opcional: na aba **Docs**, **Preparar nomes para transcrever**, com os créditos ou uma lista | [4.3](#43-nomes-e-apelidos-do-elenco) |
+| 4. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
+| 5. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
+| 6. Buscar | Busca por significado, por palavras exatas ou por pessoa, e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| 7. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
+| 8. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
+| 9. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
+| 10. Salvar | Dê nome à sequência e clique em **Salvar** | [8.2](#82-salvamento-permanente-e-exportação) |
+| 11. Entregar | **Exportar vídeo** (MP4) ou enviar XML/OTIO/EDL ao seu editor | [Seção 16](#16-exportar-vídeo-render-da-timeline-em-mp4), [8.2](#82-salvamento-permanente-e-exportação) |
 
 ---
 
@@ -152,7 +154,7 @@ Para a IA classificar seus clipes logo na ingestão:
 6. **Inspetor de Balão (waveform).** Clique com o botão direito sobre o nome de um falante em um balão de transcrição. Uma gaveta lateral mostra o **Inspetor de Fala**, com uma forma de onda interativa:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
-7. **Nomes certos na fala.** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI ou o Deepgram, que passam a reconhecê-los. Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo: "Rada" vira "Radha" se é assim que está no elenco. Por isso, vale nomear o elenco **antes** de transcrever. Veja [4.3](#43-nomes-e-apelidos-do-elenco).
+7. **Nomes certos na fala.** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI ou o Deepgram, que passam a reconhecê-los. Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo: "Rada" vira "Radha" se é assim que está no elenco. Por isso, vale pôr os nomes **antes** de transcrever: cole os créditos em [Preparar nomes](#43-nomes-e-apelidos-do-elenco). A janela da transcrição em lote diz quantos nomes serão ensinados. Se o projeto não tiver nenhum, ela e os botões de transcrever um vídeo só oferecem **Preparar nomes**; você também pode transcrever assim mesmo.
 
 > **Atenção:** a transcrição local conta agora com o **NVIDIA Parakeet TDT 0.6B v3** (`nvidia_parakeet`, 670 MB em *Configurações > Modelos locais*, ~13–15× tempo real na CPU em entrevistas limpas, sem separar falantes por conta própria). Para bastidor muito ruidoso ou com vozes sobrepostas, a **AssemblyAI** (nuvem, padrão) e o Whisper `large-v3-turbo` têm menor taxa de perda. Ao editar uma fala no texto, o Talho preserva os tempos das palavras inalteradas e refina bordas pela energia do áudio (com opção neural PT-BR sob demanda em Modelos locais).
 
@@ -279,7 +281,17 @@ Na aba **Grupos de Rostos**, clique em **Desambiguação Rápida** para abrir o 
 
 ### 4.3 Nomes e apelidos do elenco
 
-Na aba **Docs**, clique em **Entidades do Projeto** para ver as pessoas, os objetos e as locações do projeto. O lápis de cada linha abre a edição.
+**Preparar os nomes antes de transcrever.** Na aba **Docs**, clique em **Preparar nomes para transcrever**. É opcional: sem isso, você transcreve direto e nomeia depois.
+
+1. **Créditos ou lista de nomes.** Cole o texto ou escolha um documento já enviado e clique em **Ler nomes**. A leitura acontece no seu computador, sem custo. Ela entende linhas como *Karin — NOME DA ATRIZ* e *Direção: Nome Sobrenome*. No elenco, a personagem entra junto com quem a interpreta.
+2. **Conferir.** Desmarque quem não interessa. A seta de cada linha abre função, personagem e apelidos. Em **Adicionar alguém à mão**, escreva quem faltou.
+   - Se os créditos e o cadastro escrevem o nome de jeitos diferentes, os dois aparecem lado a lado, com o dos créditos já marcado.
+   - Se só o primeiro nome bate (*Rafael* e *Raphael Seabra*), o Talho pergunta se é a mesma pessoa. Sem resposta, essa linha não é gravada.
+3. **Gravar.** Nada muda no projeto antes deste botão. Uma grafia corrigida vale também para rostos, falas e descrições. Cuidado ao dizer que duas pessoas do cadastro são a mesma: elas são juntadas, e isso não se desfaz.
+
+Depois de gravar, os nomes aparecem na lista ao nomear um rosto, com a função e a personagem ao lado.
+
+**Corrigir depois.** Na aba **Docs**, clique em **Entidades do Projeto** para ver as pessoas, os objetos e as locações do projeto. O lápis de cada linha abre a edição.
 
 - **Nome.** É a grafia oficial. Ao corrigir o nome de uma pessoa, a troca vale para os rostos, as falas dela e as descrições.
 - **Apelidos.** Escreva os outros nomes da pessoa, separados por vírgula (ex.: *Suzy, Su*). A busca por pessoa passa a achar as falas que usam o apelido. Na fala, o apelido fica como foi dito; nos resumos escritos pela IA, ele é trocado pelo nome do cadastro.

@@ -1,6 +1,7 @@
 # Plano `4G` — Vocabulário do Projeto: nomes certos e regras de estilo na transcrição e nas legendas
 
 > **Status:** Fase 0 concluída em 20–21/12/2026. As decisões do Fernando estão na Seção 2.
+> **Já na `main` (22/12/2026):** nomes ensinados ao motor e grafia conferida (`6abad4a`); importar créditos, conferir contra o cadastro e avisar antes de transcrever (`e129a53`, parte do 4G.1). O documento ainda entra como `other`: o tipo `credits` continua no Gate `H3`.
 > **Quando:** depois do merge do `4B` (Trem 2 → Trem 3).
 > **Evidências da Fase 0:** `evidencias/2026-12-20_nomes-contexto/` (fora do Git), com `RESUMO.md`, os scripts de medição e os pares rotulados à mão.
 

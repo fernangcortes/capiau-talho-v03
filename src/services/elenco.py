@@ -181,7 +181,7 @@ def gravar(abrir: Callable[[], Any], project_id: int, pessoas: Sequence[Dict[str
     if not lista:
         return feito
 
-    # 1. Quem é novo entra antes das trocas: assim a regra "Moysés -> Moyses" não nasce quando há uma Cristina Moysés
+    # 1. Quem é novo entra antes das trocas: assim a regra "Tomás -> Tomas" não nasce quando há uma Cristina Tomás
     with abrir() as conn:
         outros_tipos = {r[0]: r[1] for r in conn.execute("SELECT name, entity_type FROM entity WHERE project_id = ? AND "
                                                          "(entity_type != 'person' OR IFNULL(realm, 'production') != 'production')", (project_id,))}
