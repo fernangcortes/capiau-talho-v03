@@ -6413,7 +6413,7 @@ export class CapiauTimelineState {
             boxBorderRadius: textData.boxBorderRadius !== undefined ? textData.boxBorderRadius : 4,
             alignment: textData.alignment || "center",
             posX: textData.posX !== undefined ? textData.posX : 0,
-            posY: textData.posY !== undefined ? textData.posY : 360,
+            posY: textData.posY !== undefined ? textData.posY : 36,
             scale: textData.scale !== undefined ? textData.scale : 1.0,
             rotation: textData.rotation !== undefined ? textData.rotation : 0,
             opacity: textData.opacity !== undefined ? textData.opacity : 1.0,

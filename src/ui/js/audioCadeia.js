@@ -26,6 +26,10 @@ export const LIMITES = Object.freeze({
     HIGH_FREQ_HZ: 3000,
 });
 
+// Maior nível linear do volume de clipe: +15 dB. Único lugar no lado JS; o par em Python é
+// NIVEL_MAXIMO_CLIPE em src/export/ir_timeline.py (tests/test_reforco_volume.py exige que batam).
+export const NIVEL_MAXIMO_CLIPE = 5.6234;
+
 export const MEDIDOR_DB_MIN = -60;
 export const MEDIDOR_DB_MAX = 0;
 export const MEDIDOR_LIMIAR_CLIP_DB = -0.1;
@@ -58,6 +62,36 @@ export function normalizarEfeitosAudio(efeitos) {
     };
 }
 
+/** Nível linear do volume do clipe, em [0, NIVEL_MAXIMO_CLIPE]; sem efeito ou desligado = 1. */
+export function nivelVolumeClipe(efeitos) {
+    const ef = (Array.isArray(efeitos) ? efeitos : []).find(e => e && e.type === "volume");
+    if (!ef || ef.disabled) return 1.0;
+    const bruto = ef.level !== undefined ? ef.level : (ef.gain !== undefined ? ef.gain : 1.0);
+    if (typeof bruto !== "number" || !Number.isFinite(bruto)) return 1.0;
+    return Math.max(0, Math.min(NIVEL_MAXIMO_CLIPE, bruto));
+}
+
+/** Parte do volume acima de 0 dB. `el.volume` para em 1; este ganho vai no nó `reforco`. */
+export function reforcoDoClipe(efeitos) {
+    return Math.max(1.0, nivelVolumeClipe(efeitos));
+}
+
+/**
+ * Parâmetros da cadeia AO VIVO: os do contrato E2 mais o `reforco` do volume. O render offline
+ * usa `normalizarEfeitosAudio`, sem reforço: ali o FFmpeg já aplicou o volume antes da página.
+ */
+export function normalizarCadeiaAoVivo(efeitos) {
+    const p = normalizarEfeitosAudio(efeitos);
+    const reforco = reforcoDoClipe(efeitos);
+    if (reforco <= 1.0) return p;
+    if (p) return { ...p, reforco };
+    return {
+        eqOn: false, dynOn: false, hpfHz: 0, lowDb: 0, midDb: 0, highDb: 0,
+        gateDb: LIMITES.GATE_DB_DESLIGADO, compRatio: 1, compThreshDb: 0, makeupDb: 0,
+        reforco,
+    };
+}
+
 /** true quando a dinâmica está ativa e o gate está acima do piso de desligamento (-90 dB). */
 export function precisaGate(p) {
     return !!(p && p.dynOn && p.gateDb > LIMITES.GATE_DB_DESLIGADO);
@@ -67,6 +101,8 @@ export function precisaGate(p) {
 export function topologiaCadeia(p, comGate) {
     if (!p) return "fonte>destino";
     const t = ["fonte"];
+    if (p.reforco > 1) t.push("reforco");
+    if (!p.eqOn && !p.dynOn) return t.concat("destino").join(">");
     if (p.eqOn && p.hpfHz > 0) t.push("hpf");
     if (p.eqOn) t.push("low", "mid", "high");
     if (comGate) t.push("gate");
@@ -92,6 +128,7 @@ export function criarNosCadeia(ctx) {
     nos.high.frequency.value = LIMITES.HIGH_FREQ_HZ;
     nos.comp = ctx.createDynamicsCompressor();
     nos.makeup = ctx.createGain();
+    nos.reforco = ctx.createGain();
     return nos;
 }
 
@@ -111,7 +148,7 @@ export function carregarGate(ctx, url = "js/audioGateWorklet.js") {
 
 /** Desconecta todos os nós internos do grafo, ignorando nós já desconectados. */
 export function desconectarNosCadeia(nos, gate, fonte) {
-    const lista = [fonte, nos?.hpf, nos?.low, nos?.mid, nos?.high, gate, nos?.comp, nos?.makeup];
+    const lista = [fonte, nos?.reforco, nos?.hpf, nos?.low, nos?.mid, nos?.high, gate, nos?.comp, nos?.makeup];
     for (let i = 0; i < lista.length; i++) {
         const n = lista[i];
         try {
@@ -125,6 +162,7 @@ export function desconectarNosCadeia(nos, gate, fonte) {
 /** Aplica os valores normalizados de EQ, gate, compressor e makeup aos nós do grafo. */
 export function aplicarParametros(nos, gate, p) {
     if (!nos || !p) return;
+    if (p.reforco > 1) nos.reforco.gain.value = p.reforco;
     if (p.eqOn && p.hpfHz > 0) nos.hpf.frequency.value = p.hpfHz;
     if (p.eqOn) {
         nos.low.gain.value = p.lowDb;
@@ -143,6 +181,7 @@ export function aplicarParametros(nos, gate, p) {
 export function ligarCadeia(nos, gate, fonte, destino, topologia) {
     desconectarNosCadeia(nos, gate, fonte);
     const mapa = {
+        reforco: nos?.reforco,
         hpf: nos?.hpf,
         low: nos?.low,
         mid: nos?.mid,
@@ -234,6 +273,35 @@ export function criarBarramentoMedidor(ctx, fftSize = 2048) {
     const bufR = usaFloat ? new Float32Array(lenR) : new Uint8Array(lenR);
 
     return { entrada, splitter, analyserL, analyserR, bufL, bufR };
+}
+
+/** Carrega o worklet do limitador do mix (o par ao vivo do `alimiter` do export). */
+export function carregarLimitador(ctx, url = "js/audioLimitadorWorklet.js") {
+    return carregarGate(ctx, url);
+}
+
+/** Instancia o limitador do mix, estéreo como o barramento. Devolve null sem AudioWorklet. */
+export function criarLimitador(ctx, WorkletNodeCtor = globalThis.AudioWorkletNode) {
+    if (!ctx || typeof WorkletNodeCtor !== "function") return null;
+    return new WorkletNodeCtor(ctx, "capiau-audio-limitador", {
+        outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit",
+    });
+}
+
+/**
+ * Liga a saída do barramento ao destino, passando pelo limitador quando houver. O medidor lê
+ * ANTES dele de propósito: a luz de saturação mostra o que passou de 0 dBFS.
+ */
+export function ligarSaidaMedidor(medidor, destino, limitador, usarLimitador) {
+    medidor.entrada.disconnect();
+    if (limitador) limitador.disconnect();
+    medidor.entrada.connect(medidor.splitter);
+    if (usarLimitador && limitador) {
+        medidor.entrada.connect(limitador);
+        limitador.connect(destino);
+    } else {
+        medidor.entrada.connect(destino);
+    }
 }
 
 /** Lê os picos instantâneos L/R do barramento medidor e converte para dBFS, % e estado de clip. */

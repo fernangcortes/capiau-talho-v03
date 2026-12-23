@@ -486,7 +486,10 @@ export class LegendasUIManager {
             });
         }
         if (typeof window !== "undefined" && typeof window.showToast === "function") {
-            window.showToast(`${merge.adicionar.length} legenda(s) aplicada(s) na timeline (Ctrl+Z desfaz tudo).`, "success");
+            const barradas = merge.barradasPorImportada
+                ? ` ${merge.barradasPorImportada} de fora: já há legenda importada no mesmo trecho.` : "";
+            window.showToast(`${merge.adicionar.length} legenda(s) aplicada(s) na timeline (Ctrl+Z desfaz tudo).${barradas}`,
+                merge.adicionar.length || !barradas ? "success" : "info");
         }
         this.close();
     }

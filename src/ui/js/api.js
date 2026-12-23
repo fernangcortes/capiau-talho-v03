@@ -683,13 +683,30 @@ export class CapIAuAPI {
         });
     }
 
-    static importTimelineFile(projectId, file, name = null) {
+    static _formImportacao(projectId, file, { nome = null, escolhas = null, edlFps = null, legendas = [] } = {}) {
         // FormData sem header Content-Type: o navegador define o boundary do multipart.
         const fd = new FormData();
         fd.append("project_id", String(projectId));
-        if (name && String(name).trim()) fd.append("name", String(name).trim());
+        if (nome && String(nome).trim()) fd.append("name", String(nome).trim());
+        if (escolhas && Object.keys(escolhas).length) fd.append("escolhas", JSON.stringify(escolhas));
+        if (edlFps) fd.append("edl_fps", String(edlFps));
         fd.append("file", file);
-        return this.request("/api/timeline/import", { method: "POST", body: fd });
+        for (const legenda of legendas) fd.append("legendas", legenda);
+        return { method: "POST", body: fd };
+    }
+
+    /** Mostra o que o arquivo traz, sem gravar nada. */
+    static analisarImportacao(projectId, file, opcoes) {
+        return this.request("/api/timeline/importacao/analisar", this._formImportacao(projectId, file, opcoes));
+    }
+
+    static confirmarImportacao(projectId, file, opcoes) {
+        return this.request("/api/timeline/importacao/confirmar", this._formImportacao(projectId, file, opcoes));
+    }
+
+    /** Liga os clipes offline da timeline à mídia que chegou ao projeto. */
+    static religarTimeline(timelineId) {
+        return this.request(`/api/timeline/${timelineId}/religar`, { method: "POST" });
     }
 
     static aiSuggestTimeline(payload) {

@@ -193,8 +193,8 @@ runBattery("Botão #btn-tool-rate-stretch com SVG Inline, data-tooltip e estilos
     assert.ok(btnHTML.includes("<svg"), "#btn-tool-rate-stretch deve conter SVG inline para fidelidade vetorial NLE");
     assert.ok(btnHTML.includes("<circle"), "SVG de #btn-tool-rate-stretch deve conter mostrador de relógio para indicar velocidade");
 
-    assert.ok(/styles\.css\?v=(?:6[4-9]|[7-9]\d)/.test(indexHtml), "Cache-buster de styles.css deve estar em ?v>=64");
-    assert.ok(/main\.js\?v=(?:6[4-9]|[7-9]\d)/.test(indexHtml), "Cache-buster de main.js deve estar em ?v>=64");
+    assert.ok(/styles\.css\?v=(?:6[4-9]|[7-9]\d|\d{3,})/.test(indexHtml), "Cache-buster de styles.css deve estar em ?v>=64");
+    assert.ok(/main\.js\?v=(?:6[4-9]|[7-9]\d|\d{3,})/.test(indexHtml), "Cache-buster de main.js deve estar em ?v>=64");
 
     assert.ok(stylesCss.includes("#btn-tool-rate-stretch:hover"), "styles.css deve conter hover para #btn-tool-rate-stretch");
     assert.ok(stylesCss.includes("#timeline-rate-stretch-tooltip"), "styles.css deve conter estilização para #timeline-rate-stretch-tooltip");

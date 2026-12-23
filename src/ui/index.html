@@ -17,7 +17,7 @@
     <!-- FontAwesome para ícones premium -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Estilos Customizados -->
-    <link rel="stylesheet" href="styles.css?v=99">
+    <link rel="stylesheet" href="styles.css?v=100">
     <link rel="stylesheet" href="theme.css?v=5">
     <script src="js/themeBoot.js?v=2"></script>
 </head>
@@ -1300,8 +1300,8 @@
                             <!-- Grupo Arquivo -->
                             <div class="timeline-header-btn-group">
                                 <button id="btn-save-timeline" class="btn-header-flat" data-tooltip="Salvar Timeline (Ctrl+S)"><i class="fa-solid fa-floppy-disk"></i></button>
-                                <button id="btn-load-timeline" class="btn-header-flat" data-tooltip="Carregar Timeline"><i class="fa-solid fa-folder-open"></i></button>
-                                <button id="btn-import-timeline" class="btn-header-flat" data-tooltip="Importar Timeline (.otio .xml .edl)"><i class="fa-solid fa-file-import"></i></button>
+                                <button id="btn-load-timeline" class="btn-header-flat" data-tooltip="Abrir timeline"><i class="fa-solid fa-folder-open"></i></button>
+                                <button id="btn-import-timeline" class="btn-header-flat" data-tooltip="Importar timeline (.kdenlive .otio .xml .edl .fcpxml)"><i class="fa-solid fa-file-import"></i></button>
                                 <button id="btn-export-timeline" class="btn-header-flat" data-tooltip="Exportar Timeline (.otio .xml .edl)"><i class="fa-solid fa-file-export"></i></button>
                                 <button id="btn-export-video" class="btn-header-flat" data-tooltip="Exportar Vídeo (MP4 render)"><i class="fa-solid fa-film"></i></button>
                                 <button id="btn-render-cache-timeline" class="btn-header-flat" data-tooltip="Renderizar Efeitos In para Out (Enter)"><i class="fa-solid fa-bolt"></i></button>
@@ -2569,50 +2569,6 @@
                     </div>
                     <span id="ev-job-status-linha" class="ev-job-status-linha" style="display: none;"></span>
                 </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Modal de Importação de Timeline (caminho inverso do export) -->
-    <div id="import-timeline-modal" class="modal-overlay">
-        <div class="modal-content glassmorphism" style="max-width: 560px; width: 90%; padding: var(--sp-20); transition: all 0.3s ease;">
-            <div class="modal-header" style="padding-bottom: var(--sp-10); border-bottom: 1px solid var(--border-glass);">
-                <div style="display: flex; align-items: center; gap: var(--sp-10);">
-                    <i class="fa-solid fa-file-import" style="color: #34d399;"></i>
-                    <h2 style="font-size: var(--fs-14); margin: 0; font-weight: 600;">Importar Timeline</h2>
-                </div>
-                <button class="btn-close-modal" id="btn-close-import-modal" style="font-size: var(--fs-20); background: transparent; border: none; color: var(--text-secondary); cursor: pointer;">&times;</button>
-            </div>
-            <div class="modal-body" style="margin-top: var(--sp-14); display: flex; flex-direction: column; gap: var(--sp-14);">
-
-                <div>
-                    <label style="font-size: var(--fs-10); text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); display: block; margin-bottom: var(--sp-6);">Arquivo da timeline</label>
-                    <label for="import-timeline-file" id="import-timeline-dropzone" style="display: flex; align-items: center; justify-content: center; gap: var(--sp-8); height: 64px; cursor: pointer; border: 1px dashed var(--t-line-strong, rgba(52, 211, 153, 0.35)); border-radius: 6px; background: rgba(0,0,0,0.2); transition: background .15s, border-color .15s;">
-                        <i class="fa-solid fa-folder-open" style="color: #34d399; font-size: var(--fs-14);"></i>
-                        <span id="import-timeline-file-label" style="font-size: var(--fs-12); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 85%;">Escolher arquivo &middot;.otio, .xml ou .edl</span>
-                    </label>
-                    <input type="file" id="import-timeline-file" accept=".otio,.xml,.edl" style="display: none;">
-                </div>
-
-                <div>
-                    <label for="import-timeline-name" style="font-size: var(--fs-10); text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); display: block; margin-bottom: var(--sp-6);">Nome da nova timeline</label>
-                    <input type="text" id="import-timeline-name" placeholder="Preenchido com o nome do arquivo" style="width: 100%; height: 32px; padding: 0 var(--sp-10); font-size: var(--fs-12); border-radius: 5px; border: 1px solid var(--border-glass); background: rgba(0,0,0,0.25); color: #e2e8f0; outline: none; box-sizing: border-box; font-family: var(--font-heading);">
-                </div>
-
-                <label style="display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-11); color: var(--text-secondary); cursor: pointer;">
-                    <input type="checkbox" id="chk-import-load-after" checked style="accent-color: #34d399;"> Carregar na tela após importar
-                </label>
-
-                <p style="font-size: var(--fs-10); color: var(--text-secondary); margin: 0; line-height: 1.5;">
-                    Os clipes são religados &agrave; m&iacute;dia j&aacute; ingerida neste projeto pelo caminho do arquivo (fallback: nome &uacute;nico). Arquivos ausentes viram lacunas reportadas &mdash; nada &eacute; copiado nem re-ingerido.
-                </p>
-
-                <p id="import-result" style="display: none; font-size: var(--fs-11); line-height: 1.55; margin: 0; padding: var(--sp-8) var(--sp-10); border-radius: 6px;"></p>
-
-            </div>
-            <div class="modal-footer" style="padding-top: var(--sp-12); border-top: 1px solid var(--border-glass); gap: var(--sp-10); margin-top: var(--sp-10); justify-content: flex-end;">
-                <button id="btn-cancel-import" class="btn-secondary" style="height: 30px; font-size: var(--fs-11); padding: 0 var(--sp-12);">Cancelar</button>
-                <button id="btn-confirm-import" class="btn-primary" disabled style="height: 30px; font-size: var(--fs-11); padding: 0 var(--sp-12); opacity: 0.5; cursor: not-allowed;">Importar</button>
             </div>
         </div>
     </div>
@@ -4199,7 +4155,7 @@
     </div>
 
     <!-- Lógica da Aplicação -->
-    <script type="module" src="js/main.js?v=86"></script>
+    <script type="module" src="js/main.js?v=87"></script>
 </body>
 </html>
 

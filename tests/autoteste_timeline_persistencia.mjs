@@ -82,7 +82,9 @@ ok("clipe acelerado salva o out que o player alcança, mesmo com out desatualiza
 const panels = readFileSync(path.join(raiz, "src/ui/js/panels.js"), "utf8");
 const exportVideo = readFileSync(path.join(raiz, "src/ui/js/exportVideo.js"), "utf8");
 assert.ok(panels.includes("cortesParaSalvar(STATE.activeTimelineCuts, fps)"));
-assert.ok(panels.includes("cortesDoBanco(sequence.clips, fps)"));
+// A carga saiu do panels.js: abrir e importar passam por sequenceTabs.openSavedTimeline
+const abas = readFileSync(path.join(raiz, "src/ui/js/sequenceTabs.js"), "utf8");
+assert.ok(abas.includes("cortesDoBanco(seqData.clips || [], fps)"));
 assert.ok(exportVideo.includes("cortesParaSalvar(STATE.activeTimelineCuts, fps)"));
 for (const [nome, fonte] of [["panels.js", panels], ["exportVideo.js", exportVideo]]) {
     assert.ok(!/in_time:\s*c\.in/.test(fonte), `${nome} ainda monta o clipe salvo à mão`);

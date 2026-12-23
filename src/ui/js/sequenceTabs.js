@@ -13,6 +13,7 @@ import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY } from "./timelineSt
 import { cortesParaSalvar, cortesDoBanco } from "./timelinePersistencia.js";
 import { getActiveElement } from "./workspaceManager.js";
 import { showConfirmModal, showPromptDialog } from "./dialogs.js";
+import { abrirPainelTimelines } from "./abrirTimeline.js";
 import {
     registerProjectTabsHydrator,
     suspendAutosave,
@@ -870,6 +871,26 @@ export class SequenceTabsManager {
     }
 
     /**
+     * Relê do banco uma sequência já aberta (ex.: depois de religar clipes offline).
+     * Não toca em aba com alteração pendente: devolve false.
+     */
+    async recarregarDoBanco(timelineId) {
+        const seq = SEQUENCE_MANAGER.findByDbId(Number(timelineId));
+        if (!seq || seq.isDirty) return false;
+        const detail = await CapIAuAPI.fetchTimelineDetail(seq.dbId);
+        const dados = detail?.sequence;
+        if (!dados) return false;
+        if (Array.isArray(dados.tracks) && dados.tracks.length > 0) seq.setTracks(dados.tracks);
+        seq.setCuts(seq.migrateCutsToAV(cortesDoBanco(dados.clips || [], seq.fps || 24)), { silent: true, preserveRevision: true });
+        seq.dbUpdatedAt = detail.updated_at || detail.created_at || null;
+        seq.markSaved(seq.dbId, { silent: true });
+        if (SEQUENCE_MANAGER.getActiveSequenceId() === seq.id) SEQUENCE_MANAGER._emitActiveSequenceSwitchEvents(seq, null);
+        performAutosave();
+        this.renderTabs();
+        return true;
+    }
+
+    /**
      * Renomeia uma sequência (em memória + PATCH no SQLite se já estiver salva).
      */
     async renameSequence(sequenceId, newName) {
@@ -1320,6 +1341,8 @@ export class SequenceTabsManager {
                 this.duplicateSequence(null, { asClone: false, activate: true, persist: true });
             } else if (action === "clone") {
                 this.duplicateSequence(null, { asClone: true, activate: true, persist: true });
+            } else if (action === "open-all") {
+                abrirPainelTimelines(triggerBtn);
             } else if (action === "open-saved" && btn.dataset.timelineId) {
                 this.openSavedTimeline(Number(btn.dataset.timelineId));
             }
@@ -1337,7 +1360,9 @@ export class SequenceTabsManager {
             if (!Array.isArray(timelines) || timelines.length === 0) {
                 savedContainer.innerHTML = '<div class="seq-flyout-empty">Nenhuma sequência salva ainda.</div>';
             } else {
-                savedContainer.innerHTML = timelines.slice(0, 25).map(t => {
+                savedContainer.innerHTML = [...timelines]
+                    .sort((a, b) => _parseDbTimestampMs(b.updated_at || b.created_at) - _parseDbTimestampMs(a.updated_at || a.created_at))
+                    .slice(0, 8).map(t => {
                     const isOpen = Boolean(SEQUENCE_MANAGER.findByDbId(t.id));
                     const isClone = t.kind === "ai_clone";
                     const clips = Number(t.clip_count || 0);
@@ -1348,7 +1373,10 @@ export class SequenceTabsManager {
                             <span class="seq-flyout-saved-meta">${clips}c${isOpen ? " · Aberta" : ""}</span>
                         </button>
                     `;
-                }).join("");
+                }).join("") + `
+                    <button type="button" class="seq-flyout-item" data-action="open-all">
+                        <i class="fa-solid fa-folder-open"></i><span>Abrir timeline (${timelines.length})…</span>
+                    </button>`;
                 this._positionFloatingPanel(flyout, triggerBtn);
             }
         } catch (_) {

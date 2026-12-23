@@ -82,8 +82,8 @@ assert.ok(rollingBtnHTML.includes('line x1="10"'), "SVG do #btn-tool-rolling dev
 assert.ok(rollingBtnHTML.includes('line x1="14"'), "SVG do #btn-tool-rolling deve conter segunda linha paralela na emenda");
 
 // 1.2 Cache-busters e estilos
-assert.ok(/styles\.css\?v=(?:39|[4-9]\d)/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=39");
-assert.ok(/main\.js\?v=(?:39|[4-9]\d)/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=39");
+assert.ok(/styles\.css\?v=(?:39|[4-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=39");
+assert.ok(/main\.js\?v=(?:39|[4-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=39");
 assert.ok(cssContent.includes("#timeline-rolling-tooltip"), "styles.css deve conter estilização para #timeline-rolling-tooltip");
 assert.ok(cssContent.includes("#btn-tool-rolling:hover"), "styles.css deve conter hover para #btn-tool-rolling");
 console.log("  ✔ Elemento #btn-tool-rolling com SVG de emenda dupla, estilos e cache-busters v>=39 validados.");

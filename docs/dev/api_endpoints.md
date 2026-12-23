@@ -423,7 +423,7 @@ Gerado por `python scripts/gerar_docs_api.py`. Não edite o bloco abaixo à mão
 
 <!-- GERADO:API:INICIO -->
 
-Total: 226 rotas em 14 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
+Total: 229 rotas em 15 grupos. A documentação interativa completa (parâmetros e esquemas) fica em `/docs` com o servidor em execução.
 
 ### AI Settings
 
@@ -517,6 +517,14 @@ Total: 226 rotas em 14 grupos. A documentação interativa completa (parâmetros
 | GET | `/api/faces/project/{project_id}/unlabeled-faces` | Retorna rostos nao rotulados (ou placeholders) para desambiguacao rapida, ordenados cronologicamente. |
 | GET | `/api/faces/video/{video_id}/faces` | Retorna rostos do video com compatibilidade, excluindo detecções descartadas. |
 | POST | `/api/faces/video/{video_id}/frame/detect` | Executa deteccao facial Tier 0 em um frame de video. |
+
+### Importação de timeline
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| POST | `/api/timeline/importacao/analisar` | Mostra pistas, mídias encontradas e perdas de um .otio/.xml/.edl/.fcpxml/.kdenlive, sem gravar nada. |
+| POST | `/api/timeline/importacao/confirmar` | Grava a timeline. Clipe sem mídia entra como offline, na posição original. |
+| POST | `/api/timeline/{timeline_id}/religar` | Procura no projeto a mídia dos clipes offline desta timeline e religa o que achar. |
 
 ### lotes
 

@@ -183,8 +183,8 @@ runBattery("Elementos DOM do Diálogo Modal de Velocidade e Cache-Buster v>=58",
     assert.ok(indexHtml.includes('id="btn-confirm-clip-speed"'), "index.html deve conter botão #btn-confirm-clip-speed");
     assert.ok(indexHtml.includes('id="btn-cancel-clip-speed"'), "index.html deve conter botão #btn-cancel-clip-speed");
 
-    assert.ok(/styles\.css\?v=(5[8-9]|[6-9][0-9])/.test(indexHtml), "styles.css deve estar versionado com v>=58");
-    assert.ok(/js\/main\.js\?v=(5[8-9]|[6-9][0-9])/.test(indexHtml), "main.js deve estar versionado com v>=58");
+    assert.ok(/styles\.css\?v=(5[8-9]|[6-9][0-9]|\d{3,})/.test(indexHtml), "styles.css deve estar versionado com v>=58");
+    assert.ok(/js\/main\.js\?v=(5[8-9]|[6-9][0-9]|\d{3,})/.test(indexHtml), "main.js deve estar versionado com v>=58");
 
     // CSS styling
     assert.ok(stylesCss.includes(".speed-preset-btn"), "styles.css deve ter estilo para .speed-preset-btn");

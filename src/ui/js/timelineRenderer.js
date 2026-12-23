@@ -8,6 +8,8 @@ import { themeColor, THEME_CHANGED_EVENT } from "./themeTokens.js";
 import { applyTrackMode } from "./trackColors.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { amostrarClipVolume } from "./automacaoFaixa.js";
+import { nivelVolumeClipe } from "./audioCadeia.js";
+import { formatarNivelDb } from "./volumeClipe.js";
 import { desenharFaixaVolume, desenharPilulaFaixaVolume } from "./timelineFaixa.js";
 
 // Paleta de cores para pistas de vídeo (V1 roxo/íris clássico NLE, V2 ciano B-roll, etc.)
@@ -1752,6 +1754,26 @@ export class CapiauTimelineRenderer {
             ctx.fillStyle = style.clipBg;
             ctx.fillRect(startX, clipY, width, clipHeight);
 
+            // Clipe offline: mídia que ainda não chegou ao projeto (importação de timeline)
+            if (cut.offline) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(startX, clipY, width, clipHeight);
+                ctx.clip();
+                ctx.fillStyle = "rgba(40, 14, 26, 0.92)";
+                ctx.fillRect(startX, clipY, width, clipHeight);
+                ctx.strokeStyle = "rgba(244, 114, 182, 0.28)";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                const x0 = Math.max(startX, 0) - ((Math.max(startX, 0) - startX) % 12);
+                for (let x = x0 - clipHeight; x < Math.min(startX + width, this.width); x += 12) {
+                    ctx.moveTo(x, clipY + clipHeight);
+                    ctx.lineTo(x + clipHeight, clipY);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+
             // Estilização interna de clipe de texto
             if (isText) {
                 ctx.save();
@@ -1952,7 +1974,7 @@ export class CapiauTimelineRenderer {
 
             // Waveform apenas nos clipes das pistas de áudio (fotos/textos não têm áudio)
             if (laneKind === "audio") {
-                this.drawWaveform(cut, startX, clipY, width, clipHeight, style.wave, lane.track);
+                if (!cut.offline) this.drawWaveform(cut, startX, clipY, width, clipHeight, style.wave, lane.track);
                 // Faixa de diagnóstico de áudio: só desenha algo depois que o
                 // usuário analisou este clipe (entrada publicada em STATE.audioDiag).
                 this.drawAudioDiagStrip(ctx, cut, startX, clipY, width, clipHeight);
@@ -2012,7 +2034,9 @@ export class CapiauTimelineRenderer {
                 const forceHours = maxFrame >= 3600 * fps;
                 const inTc = formatRulerTimecode(cut.inFrame || 0, fps, true, forceHours);
                 const outTc = formatRulerTimecode(cut.outFrame || 0, fps, true, forceHours);
-                label = `${prefix} ${effSubPrefix}${name} [${inTc} → ${outTc}]`;
+                label = cut.offline
+                    ? `Offline: ${name} [${inTc} → ${outTc}]`
+                    : `${prefix} ${effSubPrefix}${name} [${inTc} → ${outTc}]`;
             }
 
             // Badge de velocidade e sentido reverso (Task 13)
@@ -2059,6 +2083,15 @@ export class CapiauTimelineRenderer {
                 ctx.fillStyle = "#ef4444";
                 ctx.fillText(speedBadgeText, currentTextX, clipY + 14);
                 currentTextX += ctx.measureText(speedBadgeText + " ").width;
+            }
+
+            const nivelVolume = laneKind === "audio" ? nivelVolumeClipe(cut.effects) : 1;
+            if (nivelVolume > 1) {
+                // Reforço acima de 0 dB: visível sem abrir o inspetor
+                const reforcoTexto = `[${formatarNivelDb(nivelVolume)}]`;
+                ctx.fillStyle = "#f59e0b";
+                ctx.fillText(reforcoTexto, currentTextX, clipY + 14);
+                currentTextX += ctx.measureText(reforcoTexto + " ").width;
             }
 
             ctx.fillStyle = cut.disabled === true ? "rgba(180, 180, 195, 0.65)" : this.colors.textPrimary;
@@ -2289,12 +2322,7 @@ export class CapiauTimelineRenderer {
 
         // 2. Volume do clipe
         const effects = Array.isArray(cut.effects) ? cut.effects : [];
-        const volEff = effects.find(e => e && e.type === "volume");
-        let clipVol = 1.0;
-        if (volEff && volEff.disabled !== true) {
-            const rawVol = volEff.level !== undefined ? volEff.level : (volEff.gain !== undefined ? volEff.gain : 1.0);
-            clipVol = (typeof rawVol === "number" && Number.isFinite(rawVol)) ? rawVol : 1.0;
-        }
+        const clipVol = nivelVolumeClipe(effects);
 
         // 3. Ganho da dinâmica (makeup_db)
         const dynEff = effects.find(e => e && e.type === "audio_dynamics");

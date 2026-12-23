@@ -53,4 +53,25 @@ const cue = (ini, fim, texto, chave, extra = {}) => ({
     assert.deepEqual(res.removerIds, ["leg_ed"]);
 }
 
-console.log("OK autoteste_legenda_clipes.mjs (3 blocos)");
+// 4. legenda importada de outro editor nunca sai; a gerada no mesmo idioma não entra em cima dela
+{
+    const importada = (id, idioma, extra = {}) => ({
+        id, type: "text", text: "Vinda do Final Cut", timeline_start: 1, in: 0, out: 2,
+        legenda: { fonte: null, chave: "", idioma, editada: true, origem: "importada", ...extra },
+    });
+    const gerada = { id: "g", type: "text", text: "Gerada", timeline_start: 1, in: 0, out: 2, legenda: { chave: "551:9:9", editada: false } };
+    const novos = cuesParaClipes([cue(1.5, 2.5, "Em cima", "551:1:1"), cue(6, 7, "Livre", "551:2:2")], { fps: 24, idioma: "pt-BR" });
+    for (const modo of ["preservar_editadas", "substituir"]) {
+        for (const editada of [true, false]) {
+            const m = mesclarRegeneracao([importada("i", "pt", { editada }), gerada], novos, modo);
+            assert.deepEqual(m.removerIds, ["g"], `${modo}: só a gerada sai`);
+            assert.deepEqual(m.adicionar.map(c => c.text), ["Livre"], modo);
+            assert.equal(m.barradasPorImportada, 1);
+            assert.ok(!m.orfasIds.includes("i"), "importada não tem fala de origem, então não fica órfã");
+        }
+        const outra = mesclarRegeneracao([importada("i", "en"), gerada], novos, modo);
+        assert.deepEqual([outra.removerIds, outra.adicionar.length, outra.barradasPorImportada], [["g"], 2, 0], "outro idioma convive");
+    }
+}
+
+console.log("OK autoteste_legenda_clipes.mjs (4 blocos)");

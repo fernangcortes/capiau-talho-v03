@@ -23,6 +23,8 @@ except ImportError:
 
 from src.config import CONFIG
 from src.db.connection import get_db
+from src.export.ir_timeline import ESTILO_TITULO
+from src.export.marcadores_titulos import gerador_fcp7, marcadores_para_otio
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_WORKER_PYTHON = _REPO_ROOT / "data" / "venv312" / "Scripts" / "python.exe"
@@ -94,7 +96,7 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
 
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT name, sequence_json FROM timeline WHERE id = ?", (timeline_id,))
+        cursor.execute("SELECT name, sequence_json, ui_state_json FROM timeline WHERE id = ?", (timeline_id,))
         row = cursor.fetchone()
         if not row:
             raise ValueError(f"Timeline com ID {timeline_id} não encontrada.")
@@ -107,9 +109,16 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
 
         # 1. Criar o objeto de timeline do OTIO
         otio_timeline = otio.schema.Timeline(name=timeline_name)
+        for m in marcadores_para_otio(row['ui_state_json'], clips, timeline_fps):
+            otio_timeline.tracks.markers.append(otio.schema.Marker(
+                name=m["nome"], color=m["cor"], comment=m["comentario"], metadata=m["metadados"],
+                marked_range=otio.opentime.TimeRange(
+                    start_time=otio.opentime.RationalTime(m["quadro"], timeline_fps),
+                    duration=otio.opentime.RationalTime(1, timeline_fps))))
         track_map = {}
         track_names = {t.get("id"): (t.get("name") or t.get("id")) for t in tracks_meta}
         track_kinds = {t.get("id"): (t.get("kind") or "video") for t in tracks_meta}
+        ocultas = {t.get("id") for t in tracks_meta if t.get("hidden")}
         # Pistas de IA (sugestões não aceitas) não são exportadas
         ai_track_ids = {t.get("id") for t in tracks_meta if t.get("kind") == "ai"}
 
@@ -129,6 +138,7 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
             track_label = f"{track_id} {track_names.get(track_id, '')}".strip()
             otio_kind = otio.schema.TrackKind.Audio if track_kinds.get(track_id) == "audio" else otio.schema.TrackKind.Video
             track = otio.schema.Track(name=track_label, kind=otio_kind)
+            track.metadata["capiau"] = {"kind": track_kinds.get(track_id, "video"), "hidden": track_id in ocultas}
             otio_timeline.tracks.append(track)
             track_map[track_id] = track
 
@@ -176,24 +186,26 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
 
                 # Gap para posicionar o clipe no ponto correto da timeline
                 if start_s > playhead_s + (1.0 / timeline_fps):
-                    gap_dur = start_s - playhead_s
+                    # `playhead_s` soma o que foi gravado, em quadros inteiros: o arredondamento não acumula
+                    gap_frames = int(round((start_s - playhead_s) * timeline_fps))
                     track.append(otio.schema.Gap(
                         source_range=otio.opentime.TimeRange(
                             start_time=otio.opentime.RationalTime(0, timeline_fps),
-                            duration=otio.opentime.RationalTime(int(gap_dur * timeline_fps), timeline_fps)
+                            duration=otio.opentime.RationalTime(gap_frames, timeline_fps)
                         )
                     ))
-                    playhead_s = start_s
+                    playhead_s += gap_frames / timeline_fps
 
                 if is_text:
-                    dur_frames = max(1, int((out_s - in_s) * fps))
-                    media_ref = otio.schema.GeneratorReference(
-                        generator_kind="Title",
-                        parameters={"text": str(cut.get("text", "")), "subtext": str(cut.get("subtext", ""))}
-                    )
+                    dur_frames = max(1, int(round((out_s - in_s) * fps)))
                     clip_range = otio.opentime.TimeRange(
                         start_time=otio.opentime.RationalTime(0, fps),
                         duration=otio.opentime.RationalTime(dur_frames, fps)
+                    )
+                    media_ref = otio.schema.GeneratorReference(
+                        name="Text", generator_kind="Text" if as_uri else "Title", available_range=clip_range,
+                        metadata={"fcp_xml": gerador_fcp7(cut)},  # sem isto o adaptador do .xml falha
+                        parameters={"text": str(cut.get("text", "")), "subtext": str(cut.get("subtext", ""))}
                     )
                     clip = otio.schema.Clip(
                         name=clip_name,
@@ -206,15 +218,16 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
                         "subtext": cut.get("subtext", ""),
                         "fontFamily": cut.get("fontFamily", "Outfit"),
                         "textCategory": cut.get("textCategory", "lower_third"),
-                        "keyframes": cut.get("keyframes") or {}
+                        "keyframes": cut.get("keyframes") or {},
+                        **{k: cut[k] for k in (*ESTILO_TITULO, "presetId", "strokeWidth", "strokeColor") if cut.get(k) is not None},
                     }
                     if isinstance(cut.get("legenda"), dict):
                         clip.metadata["capiau"]["legenda"] = cut["legenda"]
                     track.append(clip)
-                    playhead_s += (out_s - in_s)
+                    playhead_s += dur_frames / fps
                 elif is_photo:
                     # Still congelado: source do 0 à duração do clipe na timeline.
-                    dur_frames = max(1, int((out_s - in_s) * fps))
+                    dur_frames = max(1, int(round((out_s - in_s) * fps)))
                     media_ref = otio.schema.ExternalReference(
                         target_url=_media_target_url(filepath, as_uri),
                         available_range=otio.opentime.TimeRange(
@@ -241,7 +254,7 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
                         "origem": filepath,
                     }
                     track.append(clip)
-                    playhead_s += (out_s - in_s)
+                    playhead_s += dur_frames / fps
                 else:
                     try:
                         raw_speed = float(cut.get("speed") or 1.0)
@@ -313,7 +326,7 @@ def generate_otio_timeline(timeline_id: int, as_uri: bool = True, use_proxies: b
                     clip.metadata["capiau"] = capiau_meta
 
                     track.append(clip)
-                    playhead_s += dur_tl_s
+                    playhead_s += dur_tl_frames / fps
 
         return otio_timeline
 
@@ -334,6 +347,33 @@ def _resolve_worker_python() -> "Path | None":
     return None
 
 
+def _comando_worker(worker_py: Path, env: dict) -> list:
+    """Início da linha de comando do worker; completa `env` quando preciso.
+
+    O python.exe de um venv do uv é só um lançador, e no Windows ele não consegue
+    abrir o Python real quando o caminho tem acento (C:/Users/Programação/...):
+    sai com "Unable to create process". Nesse caso chama o Python base direto,
+    apontando para os pacotes do venv.
+    """
+    worker_py = Path(worker_py)
+    raiz_venv = worker_py.parent.parent
+    cfg = raiz_venv / "pyvenv.cfg"
+    if os.name != "nt" or not cfg.exists():
+        return [str(worker_py)]
+    home = ""
+    for linha in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+        chave, _, valor = linha.partition("=")
+        if chave.strip().lower() == "home":
+            home = valor.strip()
+    base = Path(home) / "python.exe" if home else None
+    if base is None or str(base).isascii() or not base.exists():
+        return [str(worker_py)]
+    pacotes = str(raiz_venv / "Lib" / "site-packages")
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (pacotes, env.get("PYTHONPATH")) if p)
+    env["PYTHONUTF8"] = "1"
+    return [str(base)]
+
+
 def _export_via_worker(timeline_id: int, output_format: str, use_proxies: bool = False) -> Path:
     """Roda a exportação num subprocesso do venv 3.12 (que tem o opentimelineio)."""
     worker_py = _resolve_worker_python()
@@ -351,7 +391,7 @@ def _export_via_worker(timeline_id: int, output_format: str, use_proxies: bool =
     env["CAPIAU_DB_PATH"] = str(CONFIG.DB_PATH)
     env["CAPIAU_EXPORTS_DIR"] = str(CONFIG.EXPORTS_DIR)
 
-    cmd = [str(worker_py), "-m", "src.export.otio_export", str(timeline_id), output_format]
+    cmd = [*_comando_worker(worker_py, env), "-m", "src.export.otio_export", str(timeline_id), output_format]
     if use_proxies:
         cmd.append("--use-proxies")
 
@@ -395,6 +435,8 @@ def _export_in_process(timeline_id: int, output_format: str = "otio", use_proxie
     if output_format == "edl" and len(otio_timeline.tracks) > 1:
         try:
             video_tracks = [t for t in otio_timeline.tracks if t.kind == otio.schema.TrackKind.Video]
+            # EDL não tem texto: título ou legenda por cima apagaria o corte de vídeo que está embaixo
+            video_tracks = [t for t in video_tracks if t.metadata["capiau"]["kind"] != "text"] or video_tracks
             flat_track = otio.algorithms.flatten_stack(video_tracks)
             flat_timeline = otio.schema.Timeline(name=otio_timeline.name)
             flat_timeline.tracks.append(flat_track)
@@ -402,6 +444,20 @@ def _export_in_process(timeline_id: int, output_format: str = "otio", use_proxie
             print("[EXPORT] Timeline multipista achatada em trilha única para EDL.")
         except Exception as flatten_err:
             print(f"[EXPORT] Falha ao achatar timeline para EDL: {flatten_err}")
+
+    if output_format == "xml" and len(otio_timeline.tracks):
+        # O adaptador troca por uma referência vazia todo clipe igual a outro (o par vídeo + áudio
+        # é igual), e conta com o vídeo antes do áudio. Um número por clipe os mantém distintos.
+        pistas = sorted(otio_timeline.tracks, key=lambda t: t.kind == otio.schema.TrackKind.Audio)
+        del otio_timeline.tracks[:]
+        otio_timeline.tracks.extend(pistas)
+        for n, clip in enumerate(otio_timeline.find_clips()):
+            clip.metadata["capiau"]["ordem"] = n
+        # O adaptador grava o número do quadro como está, e a sequência na taxa da própria duração.
+        taxa = otio_timeline.duration().rate
+        for m in otio_timeline.tracks.markers:
+            m.marked_range = otio.opentime.TimeRange(
+                start_time=m.marked_range.start_time.rescaled_to(taxa), duration=otio.opentime.RationalTime(0, taxa))
 
     CONFIG.EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     suffix = "_proxy" if use_proxies else ""

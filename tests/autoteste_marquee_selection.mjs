@@ -67,8 +67,8 @@ assert.ok(marqueeBtnMatch, "Botão #btn-tool-marquee deve existir no index.html"
 const marqueeBtnHTML = marqueeBtnMatch[0];
 assert.ok(marqueeBtnHTML.includes("data-tooltip"), "#btn-tool-marquee deve conter data-tooltip explicativo");
 assert.ok(marqueeBtnHTML.includes("fa-vector-square"), "#btn-tool-marquee deve usar o ícone fa-vector-square");
-assert.ok(/styles\.css\?v=(?:2[4-9]|[3-9]\d)/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=24");
-assert.ok(/main\.js\?v=(?:2[4-9]|[3-9]\d)/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=24");
+assert.ok(/styles\.css\?v=(?:2[4-9]|[3-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=24");
+assert.ok(/main\.js\?v=(?:2[4-9]|[3-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=24");
 console.log("  ✔ Elemento #btn-tool-marquee, ícone vetorial e cache-busters v>=24 validados.");
 
 // 1.2 Regras CSS no styles.css

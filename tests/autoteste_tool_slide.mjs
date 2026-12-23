@@ -77,8 +77,8 @@ const slideBtnHTML = slideBtnMatch[0];
 assert.ok(slideBtnHTML.includes("data-tooltip"), "#btn-tool-slide deve conter data-tooltip explicativo");
 assert.ok(slideBtnHTML.includes("Slide") || slideBtnHTML.includes("Deslizar"), "#btn-tool-slide deve mencionar Slide/Deslizar");
 assert.ok(slideBtnHTML.includes("<svg"), "#btn-tool-slide deve conter SVG inline para fidelidade vetorial");
-assert.ok(/styles\.css\?v=(?:3[5-9]|[4-9]\d)/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=35");
-assert.ok(/main\.js\?v=(?:3[5-9]|[4-9]\d)/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=35");
+assert.ok(/styles\.css\?v=(?:3[5-9]|[4-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=35");
+assert.ok(/main\.js\?v=(?:3[5-9]|[4-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=35");
 console.log("  ✔ Elemento #btn-tool-slide, SVG inline e cache-busters v>=35 validados.");
 
 // ── 2. Validação do Catálogo e dos 5 Perfis Multi-Preset (Diretriz 5) ──
