@@ -36,6 +36,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Nomes certos na fala e apelidos** | O Talho ensina os nomes do elenco ao transcritor e corrige a grafia que sair errada. Você pode cadastrar apelidos para a busca. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco) |
 | **Preparar nomes antes de transcrever** | Cole os créditos do filme, confira a lista e grave: o transcritor já começa sabendo os nomes do elenco, da equipe e das personagens. | [4.3](#43-nomes-e-apelidos-do-elenco) |
+| **Ficha técnica ligada ao cadastro** | A lista de nomes não some mais ao recarregar a página, e cada projeto mostra só os seus. A correção dos GCs não mexe em legendas nem capítulos. | [4.3](#43-nomes-e-apelidos-do-elenco), [17](#nomes-e-cargos-certos-nos-gcs) |
 | **Busca por pessoa** | O filtro **Pessoas** mostra onde alguém aparece, fala ou é citado, pelo nome, apelido ou personagem. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
@@ -290,6 +291,8 @@ Na aba **Grupos de Rostos**, clique em **Desambiguação Rápida** para abrir o 
 3. **Gravar.** Nada muda no projeto antes deste botão. Uma grafia corrigida vale também para rostos, falas e descrições. Cuidado ao dizer que duas pessoas do cadastro são a mesma: elas são juntadas, e isso não se desfaz.
 
 Depois de gravar, os nomes aparecem na lista ao nomear um rosto, com a função e a personagem ao lado.
+
+**Ver a lista pronta.** Na aba **Docs**, **Ficha Técnica & Créditos (IA)** mostra as pessoas confirmadas do projeto, com função e apelidos. Ela é só para consulta: **Editar em Preparar nomes** abre a tela acima. É dessa lista que saem os nomes e cargos dos GCs ([seção 17](#nomes-e-cargos-certos-nos-gcs)).
 
 **Corrigir depois.** Na aba **Docs**, clique em **Entidades do Projeto** para ver as pessoas, os objetos e as locações do projeto. O lápis de cada linha abre a edição.
 
@@ -1305,9 +1308,17 @@ O **Catálogo de Fontes** reúne tipografias por categoria (*Serif*, *Sans-Serif
 - Animação de posição X/Y, escala, opacidade, fade-in e fade-out, com curvas *Linear*, *Ease-In*, *Ease-Out* e *Ease-In-Out*.
 - Presets prontos, como *Typewriter*, *Slide & Fade*, *Minimal Clean* e *Documentary Gold*.
 
-### Normalizador de créditos
+### Nomes e cargos certos nos GCs
 
-Na aba **Títulos & Créditos**, cole o texto bruto da equipe e do elenco, ou use os dados dos personagens do projeto. O normalizador padroniza espaçamentos e hierarquias e calcula a duração correta na timeline.
+A **Ficha Técnica** (na aba de títulos ou na aba **Docs**) mostra as pessoas confirmadas no cadastro do projeto. Para colar os créditos do filme ou mudar um nome, use **Preparar nomes** ([4.3](#43-nomes-e-apelidos-do-elenco)).
+
+**Validar e Corrigir Todos os GCs da Timeline** troca o nome e o cargo de cada GC pelos do cadastro:
+
+- vale o nome inteiro, um apelido ou uma parte do nome (*Moura* vira *Ana Moura*). Um pedaço de palavra não conta: *Último dia* não vira *Tim*;
+- se mais de uma pessoa servir, o GC fica como está;
+- legendas, capítulos, citações e títulos livres não são alterados;
+- quem é do elenco recebe a personagem como cargo;
+- um GC com uma frase que cita alguém (*Conversa com Ana Moura*) fica só com o nome da pessoa. Confira depois; `Ctrl+Z` desfaz.
 
 ### Exportação de legendas e títulos
 
