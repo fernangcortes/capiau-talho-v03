@@ -228,6 +228,16 @@
             delivered: "O Gemini 2.5 Flash saiu da OpenRouter (erro 404) e foi aposentado: a visão usa o Gemini 3.1 Flash Lite, a reserva de texto usa o 3.5 Flash Lite, e quem tinha o modelo antigo salvo passa sozinho para o substituto. Nova configuração de raciocínio em resumos e reescritas, desligado por padrão no DeepSeek: 12 de 12 reescritas válidas, de 7,4 s para 2,1 s e cerca de 8 vezes mais barato. Teste novo tests/test_modelos_aposentados.py.",
             changed: "A visão do app principal também dependia do modelo morto. O nível 'baixo' quase não economiza no DeepSeek, e o Claude Sonnet 5.5 recusa raciocínio desligado (vai em 'baixo'). Ficaram para depois: ligação direta com o Gemini e modo lote (6A), e os objetos marcados em excesso pela visão ('Lente 33mm' em 1.303 quadros da reanálise).",
         },
+        {
+            id: "VOLUME",
+            title: "Adiantado fora do plano — Volume do clipe até +15 dB (22/12/2026)",
+            status: "wip",
+            statusLabel: "🟡 Pronto na branch · aguarda merge na main e teste manual",
+            commits: "eecb4b0 (branch)",
+            planned: "Veio da lista de ferramentas que a importação de timelines mostrou faltar: arquivos de outros editores traziam clipes a +13 dB, e o volume do clipe parava em 0 dB. A ideia era deixar o clipe passar de 0 dB com o mesmo som no player e no vídeo exportado.",
+            delivered: "O controle Nível mostra dB, vai até +15, gruda no 0 e volta a ele com duplo clique; o clipe reforçado ganha etiqueta na timeline. O teto é o mesmo em JS e Python, garantido por teste. Com ruído constante, player e MP4 ficaram a no máximo 0,10 dB um do outro em −6, 0, +6 e +13 dB, com fade, automação e cruzamento. O player ganhou um limitador igual ao do export (audioLimitadorWorklet.js), ligado só quando há clipe acima de 0 dB. Projeto sem reforço exporta áudio idêntico ao de antes.",
+            changed: "O FFmpeg fazia degraus de até 2 dB em fades e cruzamentos com reforço; o passo ficou mais fino só nesse caso. Rascunhos de agosto salvos em 200% subiriam 6 dB: o autor mandou apagá-los, junto com as timelines de menos de 6 clipes (33 no total, com backup). Ficaram anotados, sem corrigir: num cruzamento com fala real, meio segundo divergiu 5,8 dB, provavelmente por atraso do segundo clipe no player; e timelines antigas podem tocar corte seco no player e cruzar só no export.",
+        },
     ];
 
     const STAGES = [
