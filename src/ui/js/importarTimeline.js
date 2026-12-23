@@ -15,7 +15,7 @@ const ICONE = {
 };
 
 export function ehArquivoDeTimeline(arquivo) {
-    return /\.(otio|xml|edl|fcpxml)$/i.test(arquivo?.name || "");
+    return /\.(otio|xml|edl|fcpxml|kdenlive)$/i.test(arquivo?.name || "");
 }
 
 /** Janela no padrão do Talho: cabeçalho, corpo e rodapé; Esc e clique fora fecham. */
@@ -104,12 +104,11 @@ export function arquivoSolto(transferencia) {
 /** Por que o arquivo não serve e, se for o projeto de um editor, como exportar a timeline dele. */
 export function motivoDaRecusa(nome) {
     const dica = {
-        kdenlive: "É o projeto do Kdenlive. Exporte a timeline como OpenTimelineIO (.otio) e importe esse arquivo.",
         prproj: "É o projeto do Premiere. Exporte a sequência como Final Cut Pro XML (.xml) e importe esse arquivo.",
         drp: "É o projeto do Resolve. Exporte a timeline como .otio, .fcpxml ou .xml e importe esse arquivo.",
         fcpxmld: "Abra a pasta .fcpxmld e escolha o Info.fcpxml que está dentro dela.",
     }[String(nome).toLowerCase().split(".").pop()];
-    return dica || `"${nome}" não é um arquivo de timeline. Use .otio, .xml, .edl ou .fcpxml.`;
+    return dica || `"${nome}" não é um arquivo de timeline. Use .kdenlive, .otio, .xml, .edl ou .fcpxml.`;
 }
 
 export function mensagemDoErro(e) {
@@ -137,7 +136,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
     const est = { arquivo: null, dados: null, escolhas: {}, filtro: "todas", localizando: null, fps: null, pedido: 0, nome: null };
     const seletor = doc.createElement("input");
     seletor.type = "file";
-    seletor.accept = ".otio,.xml,.edl,.fcpxml";
+    seletor.accept = ".otio,.xml,.edl,.fcpxml,.kdenlive";
     seletor.hidden = true;
     janela.caixa.appendChild(seletor);
     seletor.addEventListener("change", () => { if (seletor.files[0]) receber(seletor.files[0]); seletor.value = ""; });
@@ -151,7 +150,7 @@ export function abrirImportacao(anchorEl = null, arquivoInicial = null) {
             <button type="button" class="tl-soltar" data-acao="escolher">
                 <i class="fa-solid fa-file-import"></i>
                 <span>Solte o arquivo da timeline aqui ou clique para escolher</span>
-                <small>Kdenlive: .otio · Premiere: .xml · Resolve: .otio, .xml ou .edl · Final Cut: .fcpxml</small>
+                <small>Kdenlive: .kdenlive ou .otio · Premiere: .xml · Resolve: .otio, .xml ou .edl · Final Cut: .fcpxml</small>
             </button>
             ${erro ? `<p class="tl-erro" role="alert">${escapar(erro)}</p>` : ""}`;
         janela.rodape.innerHTML = `<span class="tl-dica">Nada é gravado antes de você conferir</span><button type="button" class="tl-btn" data-acao="cancelar">Cancelar</button>`;
