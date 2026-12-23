@@ -24,9 +24,10 @@ ATENCAO -- o Qdrant roda embutido (QdrantClient(path=...)) com trava de arquivo
 exclusiva: enquanto este worker roda, a BUSCA do servidor fica indisponivel. O
 resto da interface (biblioteca, rostos, tarefas) funciona normal.
 
-Retomada: videos com status='transcribed' sao pulados sem --force. Videos que
-ficaram presos em 'transcribing' por uma rodada interrompida SAO reprocessados,
-porque nao ha como saber se o pipeline chegou ao fim.
+Retomada: videos que ja tem fala gravada sao pulados sem --force, seja qual for o
+status (a analise de imagem troca 'transcribed' por 'analyzed'). Videos que ficaram
+presos em 'transcribing' por uma rodada interrompida SAO reprocessados, porque nao
+ha como saber se o pipeline chegou ao fim.
 """
 import argparse
 import sqlite3
@@ -40,8 +41,20 @@ from src.core.tasks import (TASK_MANAGER, worker_progress_file,
 from src.db.connection import get_db
 from src.services.pipeline import PipelineService
 
-# Status que indica trabalho concluido; qualquer outro entra na fila.
+# Status com que transcribe_video termina bem (inclusive quando nao achou fala).
 CONCLUIDO = "transcribed"
+
+_COLUNAS = ("id, filename, filepath, status, duration, "
+            "exists(select 1 from transcript t where t.video_id = video.id) as tem_fala")
+
+
+def ja_transcrito(video: sqlite3.Row) -> bool:
+    """O status guarda so a ULTIMA etapa: depois da analise de imagem ele vira
+    'analyzed'. Quem prova a transcricao sao as palavras gravadas; o status so
+    decide para o video sem fala, que termina 'transcribed' com zero palavras."""
+    if video["status"] == CONCLUIDO:
+        return True
+    return bool(video["tem_fala"]) and video["status"] != "transcribing"
 
 
 def selecionar(project_id: int, ids: Optional[List[int]], force: bool) -> List[sqlite3.Row]:
@@ -49,18 +62,18 @@ def selecionar(project_id: int, ids: Optional[List[int]], force: bool) -> List[s
     with get_db() as conn:
         if ids:
             marcas = ",".join("?" * len(ids))
-            sql = (f"select id, filename, filepath, status, duration from video "
+            sql = (f"select {_COLUNAS} from video "
                    f"where project_id = ? and id in ({marcas}) order by id")
             linhas = conn.execute(sql, (project_id, *ids)).fetchall()
         else:
-            sql = ("select id, filename, filepath, status, duration from video "
+            sql = (f"select {_COLUNAS} from video "
                    "where project_id = ? and video_type in ('interview','broll','unknown') "
                    "order by id")
             linhas = conn.execute(sql, (project_id,)).fetchall()
 
     if force:
         return list(linhas)
-    return [r for r in linhas if r["status"] != CONCLUIDO]
+    return [r for r in linhas if not ja_transcrito(r)]
 
 
 # Identifica este worker no arquivo de progresso e no de PID (B1/B2).
@@ -76,7 +89,7 @@ def main() -> int:
                         help="Lista de IDs separados por virgula (ex: 5,14,17,18). "
                              "Sem isso, pega a fila inteira do projeto.")
     parser.add_argument("--force", action="store_true",
-                        help="Reprocessa tambem os que ja estao com status='transcribed'.")
+                        help="Reprocessa tambem os que ja tem transcricao.")
     parser.add_argument("--dry-run", action="store_true",
                         help="So mostra o que seria transcrito, sem enviar nada nem gastar.")
     args = parser.parse_args()
@@ -97,7 +110,7 @@ def main() -> int:
     horas = sum((r["duration"] or 0) for r in fila) / 3600
     print(f"Fila: {len(fila)} videos, {horas:.2f} h de audio")
     for r in fila:
-        marca = " [reprocessa]" if r["status"] == CONCLUIDO else ""
+        marca = " [reprocessa]" if ja_transcrito(r) else ""
         print(f"  id={r['id']:<5} {r['status']:<13} {r['filename'][:52]}{marca}")
     print()
 

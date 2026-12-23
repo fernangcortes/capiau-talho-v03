@@ -73,11 +73,14 @@ def get_settings(project_id: Optional[int] = Query(None)):
     try:
         resolved = SettingsService.get_resolved_with_origin(project_id)
         active_preset = SettingsService.detect_active_preset(project_id)
+        from src.transcription.motores import o_que_vai_para_a_nuvem
         return {
             "status": "success",
             "project_id": project_id,
             "values": resolved,
             "active_preset": active_preset,
+            "vai_para_a_nuvem": o_que_vai_para_a_nuvem(*(resolved[k]["value"] for k in (
+                "transcription.engine", "asr.language", "asr.whisper_model"))),
         }
     except Exception as e:
         raise HTTPException(500, str(e))

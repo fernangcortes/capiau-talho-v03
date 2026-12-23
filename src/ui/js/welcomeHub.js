@@ -235,6 +235,23 @@ function settingValue(settings, key) {
     return v === "your_openrouter_api_key_here" ? "" : v;
 }
 
+const NOME_DO_QUE_SAI = Object.freeze({
+    som: "o som",
+    texto_da_fala: "o texto das falas",
+    quadros: "alguns quadros",
+    fotos: "as fotos"
+});
+
+/** Frase sobre onde a análise roda, conforme os motores escolhidos (GET /api/settings: vai_para_a_nuvem) */
+export function fraseOndeRoda(vaiParaANuvem = ["som", "quadros", "fotos"]) {
+    const itens = vaiParaANuvem.map(id => NOME_DO_QUE_SAI[id]).filter(Boolean);
+    if (!itens.length) return "A análise roda nesta máquina.";
+    const lista = itens.length > 1 ? `${itens.slice(0, -1).join(", ")} e ${itens.at(-1)}` : itens[0];
+    const aqui = vaiParaANuvem.includes("som") ? "Rostos e busca são feitos" : "Transcrição, rostos e busca são feitos";
+    const vao = itens.length > 1 || /^(alguns|as) /.test(itens[0]) ? "vão" : "vai";
+    return `${aqui} nesta máquina; ${lista} ${vao} para a nuvem.`;
+}
+
 function baseName(path) {
     return String(path || "").split(/[\\/]/).filter(Boolean).pop() || String(path || "");
 }
@@ -250,6 +267,7 @@ export class WelcomeHub {
         this.window = deps.window || (typeof window !== "undefined" ? window : null);
 
         // Estado interno do Onboarding
+        this.ondeRoda = fraseOndeRoda(); // o padrão, até as configurações chegarem
         this.state = WelcomeHub.STATES.IDLE;
         this.projectName = "";
         this.selectedProfile = null;
@@ -593,6 +611,9 @@ export class WelcomeHub {
             const settings = await this.api.fetchSettings();
             const hasOr = Boolean(settingValue(settings, "api.openrouter_key"));
             this.textModel = settingValue(settings, "llm.text_model") || this.textModel;
+            this.ondeRoda = fraseOndeRoda(settings?.vai_para_a_nuvem);
+            const ondeRodaEl = this.document?.getElementById?.("welcome-onde-roda");
+            if (ondeRodaEl) ondeRodaEl.textContent = this.ondeRoda;
             if (this.keyDot) {
                 // A conversa usa só a OpenRouter: é essa chave que decide se a IA responde
                 this.keyDot.className = `wh-dot ${hasOr ? "ok" : "missing"}`;
@@ -900,7 +921,7 @@ export class WelcomeHub {
                     ? `**${feat.title}**\n\n${feat.what}\n\n- Precisa de: ${feat.needs}\n- Resultado: ${feat.result}\n\n${nextStep}`
                     : "O **CapIAu-Talho** é uma ilha de edição feita para documentário e cinema autoral. Ele trabalha em três etapas:\n\n" +
                       "1. **Ingestão**: confere cada arquivo e gera versões leves para editar.\n" +
-                      "2. **Análise nesta máquina**: transcrição, quem fala, rostos e cenas.\n" +
+                      `2. **Análise**: transcrição, quem fala, rostos e cenas. ${this.ondeRoda}\n` +
                       "3. **Editor**: você revisa o que a IA achou e corta pelo texto.\n\n" +
                       nextStep
             });

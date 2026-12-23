@@ -28,7 +28,10 @@ BATCH_KEY = "lote-visao"
 
 def _select_videos(conn, project_id: int, force: bool) -> List[Any]:
     """Videos no escopo da visao. As entrevistas (video_type='interview') ficam
-    de fora de proposito -- elas vao por transcricao."""
+    de fora de proposito -- elas vao por transcricao.
+
+    'transcribed' diz que a ULTIMA etapa foi a fala, nao que a imagem ficou para
+    tras: entra na fila so quem nao tem marca nenhuma de analise de imagem."""
     cursor = conn.cursor()
     if force:
         cursor.execute(
@@ -40,7 +43,9 @@ def _select_videos(conn, project_id: int, force: bool) -> List[Any]:
         cursor.execute(
             "SELECT id, filename, filepath, duration FROM video "
             "WHERE project_id = ? AND video_type IN ('broll', 'unknown') "
-            "AND status IN ('ingested', 'analyzing', 'error')",
+            "AND (status IN ('ingested', 'analyzing', 'error') "
+            "     OR (status = 'transcribed' AND esforco_analisado IS NULL "
+            "         AND NOT EXISTS (SELECT 1 FROM video_keyframe k WHERE k.video_id = video.id)))",
             (project_id,),
         )
     return cursor.fetchall()

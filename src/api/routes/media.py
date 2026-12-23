@@ -963,16 +963,11 @@ def trigger_transcribe(video_id: int, background_tasks: BackgroundTasks, conn: s
     return {"status": "success", "message": "Transcrição ASR iniciada em background."}
 
 @router.post("/api/project/{project_id}/transcribe-all")
-def trigger_transcribe_all(project_id: int, background_tasks: BackgroundTasks, conn: sqlite3.Connection = Depends(get_db_conn)):
+def trigger_transcribe_all(project_id: int, background_tasks: BackgroundTasks):
     """Inicia transcrição ASR em lote para todos os depoimentos pendentes do projeto."""
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id, filepath
-        FROM video
-        WHERE project_id = ? AND status != 'transcribed' AND video_type IN ('interview', 'broll', 'unknown')
-    """, (project_id,))
-    rows = cursor.fetchall()
-    
+    from src.worker_transcricao import selecionar  # a mesma fila do worker: uma regra só
+    rows = selecionar(project_id, None, False)
+
     if not rows:
         return {"status": "success", "message": "Nenhum clipe elegível para transcrição.", "count": 0}
         

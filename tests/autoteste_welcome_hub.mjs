@@ -707,6 +707,35 @@ console.log("\n--- 8. Objetivo do Projeto ---");
     console.log("✔ 8 passou: pergunta do objetivo, gravação, pulo e tolerância a falha.");
 }
 
+// ---------------------------------------------------------------------------
+// 9. Onde a análise roda: a frase segue os motores escolhidos
+// ---------------------------------------------------------------------------
+{
+    const { fraseOndeRoda } = welcomeHubModule;
+    const nuvem = "Rostos e busca são feitos nesta máquina; o som, alguns quadros e as fotos vão para a nuvem.";
+    assert.equal(fraseOndeRoda(["som", "quadros", "fotos"]), nuvem);
+    assert.equal(fraseOndeRoda(undefined), nuvem, "Servidor sem o campo: vale o padrão");
+    assert.equal(fraseOndeRoda(["texto_da_fala", "quadros", "fotos"]),
+        "Transcrição, rostos e busca são feitos nesta máquina; o texto das falas, alguns quadros e as fotos vão para a nuvem.");
+    assert.equal(fraseOndeRoda(["texto_da_fala"]),
+        "Transcrição, rostos e busca são feitos nesta máquina; o texto das falas vai para a nuvem.");
+    assert.equal(fraseOndeRoda([]), "A análise roda nesta máquina.");
+
+    const { readFileSync } = await import("node:fs");
+    const html = readFileSync(path.join(rootDir, "src", "ui", "index.html"), "utf8");
+    assert(html.includes(`<span id="welcome-onde-roda">${nuvem}</span>`), "O HTML começa com a frase do padrão");
+
+    const alvo = { textContent: "" };
+    const hub = new WelcomeHub({
+        state: {}, window: null,
+        document: { getElementById: (id) => (id === "welcome-onde-roda" ? alvo : null) },
+        api: { fetchSettings: async () => ({ values: {}, vai_para_a_nuvem: ["texto_da_fala", "quadros", "fotos"] }) }
+    });
+    await hub.refreshKeyStatus();
+    assert(alvo.textContent.startsWith("Transcrição, rostos e busca"), "A tela troca a frase ao ler as configurações");
+    console.log("✔ 9 passou: a tela diz o que vai para a nuvem conforme a configuração.");
+}
+
 console.log("\n=======================================================");
 console.log("TODAS AS ASSERÇÕES DO WELCOME HUB PASSARAM COM SUCESSO!");
 console.log("=======================================================");

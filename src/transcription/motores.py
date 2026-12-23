@@ -97,6 +97,18 @@ class ResultadoASR:
     pico_ram_mb: Optional[float] = None
 
 
+def o_que_vai_para_a_nuvem(escolha_transcricao: Optional[str], idioma: Optional[str] = None,
+                           whisper_modelo: Optional[str] = None) -> List[str]:
+    """O que sai deste computador na análise, para a tela dizer a verdade.
+
+    A fala segue o motor que vai rodar de fato. As imagens saem sempre: todo modelo de
+    CONFIG.VISION_MODELS é chamado pela internet. Quando houver visão local, é aqui que muda.
+    """
+    plano = resolver_motores(escolha_transcricao, None, idioma, whisper_modelo)
+    fala = "som" if plano.transcricao in CHAVE_DO_MOTOR else "texto_da_fala"
+    return [fala, "quadros", "fotos"]
+
+
 def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Optional[str],
                      idioma: Optional[str] = None, whisper_modelo: Optional[str] = None) -> PlanoASR:
     """Traduz a escolha das Configurações no que realmente vai rodar."""
