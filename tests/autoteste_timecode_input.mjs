@@ -141,8 +141,8 @@ assert.ok(htmlContent.includes('id="timeline-current-time"'), "timeline-current-
 assert.ok(htmlContent.includes('id="timeline-timecode-box"'), "timeline-timecode-box deve envolver timeline-current-time");
 
 // Cache-buster v>=50
-assert.ok(/styles\.css\?v=(5[0-9]|[6-9][0-9])/.test(htmlContent), "styles.css deve estar versionado com ?v>=50");
-assert.ok(/main\.js\?v=(5[0-9]|[6-9][0-9])/.test(htmlContent), "main.js deve estar versionado com ?v>=50");
+assert.ok(/styles\.css\?v=(5[0-9]|[6-9][0-9]|\d{3,})/.test(htmlContent), "styles.css deve estar versionado com ?v>=50");
+assert.ok(/main\.js\?v=(5[0-9]|[6-9][0-9]|\d{3,})/.test(htmlContent), "main.js deve estar versionado com ?v>=50");
 
 // CSS classes
 assert.ok(cssContent.includes('.interactive-timecode'), "styles.css deve conter .interactive-timecode");

@@ -4,6 +4,9 @@ import { CREDITS_NORMALIZER } from "./creditsNormalizer.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+/** Só os apelidos; as regras de grafia ({errado, certo}) ficam na mesma lista e não são nome de ninguém. */
+const apelidos = (e) => (e.aliases || []).filter(a => typeof a === "string");
+
 const TYPE_LABELS = { person: "Pessoa", object: "Objeto", location: "Locação", other: "Outro" };
 const REALM_LABELS = { production: "Produção", story: "Obra" };
 const STATUS_LABELS = { suggested: "Sugerido", confirmed: "Confirmado", rejected: "Rejeitado" };
@@ -126,7 +129,7 @@ export class EntityManager {
             if (realmF && e.realm !== realmF) return false;
             if (statusF && e.status !== statusF) return false;
             if (q) {
-                const haystack = [e.name, ...(e.aliases || [])].join(" ").toLowerCase();
+                const haystack = [e.name, ...apelidos(e)].join(" ").toLowerCase();
                 if (!haystack.includes(q)) return false;
             }
             return true;
@@ -173,8 +176,8 @@ export class EntityManager {
             tr.dataset.entityId = entity.id;
             tr.style.borderBottom = "1px solid var(--t-line-weak, rgba(255,255,255,0.04))";
 
-            const aliasesHtml = (entity.aliases && entity.aliases.length)
-                ? `<div style="font-size:var(--fs-9); color:var(--text-muted);">${esc(entity.aliases.join(", "))}</div>` : "";
+            const aliasesHtml = apelidos(entity).length
+                ? `<div style="font-size:var(--fs-9); color:var(--text-muted);">${esc(apelidos(entity).join(", "))}</div>` : "";
             const statusColor = entity.status === "confirmed" ? "var(--color-emerald)" : entity.status === "rejected" ? "var(--color-rose)" : "var(--color-violet)";
             const linkText = entity.linked_entity_name ? `interpretado por ${esc(entity.linked_entity_name)}` : "—";
             const showLinkBtn = entity.entity_type === "person" && entity.realm === "story";
@@ -402,6 +405,10 @@ export class EntityManager {
                         <label>Função</label>
                         <input type="text" class="edit-role" value="${esc(entity.role || "")}" placeholder="Ator, Montador..." style="height:30px;">
                     </div>
+                    <div class="form-group" style="flex:1; min-width:120px;">
+                        <label title="Outros nomes pelos quais é chamada, separados por vírgula. A busca passa a achar as falas que usam esses nomes.">Apelidos</label>
+                        <input type="text" class="edit-aliases" value="${esc(apelidos(entity).join(", "))}" placeholder="Suzy, Su..." style="height:30px;">
+                    </div>
                     <div class="form-group" style="min-width:110px;">
                         <label>Universo</label>
                         <select class="edit-realm">
@@ -426,6 +433,7 @@ export class EntityManager {
                 description: editRow.querySelector(".edit-description").value,
                 role: editRow.querySelector(".edit-role").value,
                 realm: editRow.querySelector(".edit-realm").value,
+                apelidos: editRow.querySelector(".edit-aliases").value.split(",").map(a => a.trim()).filter(Boolean),
             };
             await this.saveInlineEdit(entity, values);
         });
@@ -461,6 +469,10 @@ export class EntityManager {
             await this.loadEntities();
             const current = this.allEntities.find(e => e.name.toLowerCase() === trimmedName.toLowerCase());
             if (current) {
+                if (values.apelidos && values.apelidos.join() !== apelidos(entity).join()) {
+                    // As regras de grafia ({errado, certo}) moram na mesma lista e não aparecem no campo
+                    fieldPatch.aliases = [...values.apelidos, ...(current.aliases || []).filter(a => typeof a !== "string")];
+                }
                 await CapIAuAPI.updateEntity(current.id, fieldPatch);
                 await this.loadEntities();
             }

@@ -16,7 +16,7 @@ from src.config import CONFIG
 from src.db.connection import get_db
 from src.db.repositories.media import MediaRepository
 from src.db.repositories.narrative import NarrativeRepository
-from src.core.exceptions import PipelineError
+from src.core.exceptions import PipelineError, ThemeNamingError
 from src.nlp.prompt_templates import (
     VISION_PROMPT,
     get_vision_prompt,
@@ -37,9 +37,9 @@ GENERIC_TAG_BLOCKLIST = {
     "imagem", "audiovisual", "b-roll", "broll", "producao", "produção",
     "entrevista", "depoimento", "gravacao", "gravação",
 }
-from src.db.repositories.entities import EntityRepository
+from src.db.repositories.entities import EntityRepository, is_identifying_name
 from src.nlp.json_parser import extract_json_from_markdown
-from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
+from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
@@ -637,6 +637,10 @@ class PipelineService:
                 detectar_entidades=S.get("asr.entity_detection"),
                 whisper_modelo=S.get("asr.whisper_model"),
             )
+            from src.nlp import vocabulario
+            if S.get("asr.vocabulary"):
+                with get_db() as conn:
+                    opcoes.vocabulario = vocabulario.para_transcritor(conn, project_id)
             try:
                 resultado = transcrever(upload_path, plano, opcoes, api_key)
             except ErroASR as e:
@@ -647,13 +651,19 @@ class PipelineService:
                 print(f"[ASR] AVISO: {aviso}")
                 TASK_MANAGER.update_progress(str(video_id), 50.0, "running", task_type="transcription",
                                              log_message=f"Aviso: {aviso}")
-            words = resultado.palavras
             entidades = resultado.entidades
 
             with get_db() as conn:
+                words, trocas = vocabulario.corrigir_transcricao(conn, project_id, resultado.palavras)
+                if trocas:
+                    aviso = "Nomes corrigidos na fala: " + ", ".join(f"{a} -> {b}" for a, b in dict.fromkeys(trocas))
+                    print(f"[ASR] {aviso}")
+                    TASK_MANAGER.update_progress(str(video_id), 60.0, "running", task_type="transcription", log_message=aviso)
                 NarrativeRepository.save_transcript_words(
                     conn, video_id, words, raw_segments=resultado.segmentos_diarizacao
                 )
+                conn.execute("DELETE FROM transcript_correcao WHERE video_id = ?", (video_id,))  # eram da transcrição anterior
+                vocabulario.guardar_original(conn, video_id, resultado.palavras, words)
                 conn.execute("DELETE FROM transcript_entity WHERE video_id = ?", (video_id,))
                 if entidades:
                     conn.executemany(
@@ -662,11 +672,11 @@ class PipelineService:
                         [(video_id, e["entity_type"], e["text"], e["start_time"], e["end_time"])
                          for e in entidades],
                     )
-                dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
+                palavras = NarrativeRepository.get_transcript_words(conn, video_id)
                 
             # Indexação semântica no Qdrant
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(project_id, video_id, dialogues, video_type)
+            search_engine.index_transcript_chunks(project_id, video_id, palavras, video_type)
             
             if finalizar:
                 # Gera resumo automático
@@ -1284,14 +1294,17 @@ class PipelineService:
         detector_obj = S.get("object.detector_engine")
         detector_obj = None if detector_obj in (None, "", "none") else detector_obj
         avisos_detector: set = set()
-        if detector_obj:
-            with get_db() as conn:
+        with get_db() as conn:
+            if detector_obj:
                 conn.execute("DELETE FROM detected_object WHERE video_id = ? AND status = 'auto'", (video_id,))
-                conn.commit()
+            # Os quadros mudam de lugar a cada reanálise: menção automática antiga ficaria órfã
+            conn.execute("DELETE FROM entity_mention WHERE video_id = ? AND source = 'vision_auto' AND status = 'auto'", (video_id,))
+            conn.commit()
 
         try:
             total_stamps = len(frame_jobs)
             frames_ok = 0
+            quadros_pretos = 0
             for idx, job in enumerate(frame_jobs):
                 if TASK_MANAGER.is_cancelled(str(video_id)):
                     print(f"[Vision] Análise do vídeo {video_id} foi cancelada pelo usuário. Encerrando thread.")
@@ -1303,6 +1316,9 @@ class PipelineService:
                 TASK_MANAGER.update_progress(str(video_id), percent, "running", task_type="vision")
                 frame_path = video_cache_dir / f"frame_{idx}_{int(timestamp)}s.jpg"
                 if not extract_frame(frame_source, timestamp, frame_path, proxy_fallback_path=proxy_path):
+                    if quadro_preto(frame_source, timestamp):
+                        print(f"[Vision] Quadro preto a {timestamp:.1f}s do vídeo {video_id}: pulado, não conta como falha.")
+                        quadros_pretos += 1
                     continue
                 frames_ok += 1
 
@@ -1321,19 +1337,8 @@ class PipelineService:
                 detected_people = []
                 try:
                     with get_db() as conn:
-                        cursor = conn.cursor()
-                        cursor.execute("""
-                            SELECT name, bounding_box FROM face
-                            WHERE video_id = ? AND ABS(timestamp - ?) <= 0.5
-                              AND name IS NOT NULL AND name != ''
-                              AND name NOT IN ('Não Relevante', 'Não é Rosto')
-                        """, (video_id, timestamp))
-                        for r in cursor.fetchall():
-                            try:
-                                bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
-                            except Exception:
-                                bbox = None
-                            detected_people.append({"name": r["name"], "bbox": bbox})
+                        detected_people = PipelineService._rostos_com_nome(
+                            conn, "video_id = ? AND ABS(timestamp - ?) <= 0.5", (video_id, timestamp))
                 except Exception as e:
                     print(f"[Vision] Falha ao recuperar faces para o vídeo: {e}")
 
@@ -1408,7 +1413,7 @@ class PipelineService:
                 except Exception:
                     pass
 
-            total_jobs = len(frame_jobs)
+            total_jobs = len(frame_jobs) - quadros_pretos
             successful_frames = len(descriptions_indexed)
             failed_frames = total_jobs - successful_frames
             failure_ratio = (failed_frames / total_jobs) if total_jobs > 0 else 1.0
@@ -1487,6 +1492,24 @@ class PipelineService:
                 pass
 
     @staticmethod
+    def _rostos_com_nome(conn, onde: str, params: tuple) -> List[Dict[str, Any]]:
+        """Rostos identificados que podem entrar no pedido à visão.
+
+        Nome provisório de grupo ("Pessoa Desconhecida (Grupo 31)") fica fora: o modelo o
+        copiava para a descrição como se fosse o nome da pessoa.
+        """
+        pessoas = []
+        for r in conn.execute(f"SELECT name, bounding_box FROM face WHERE {onde}", params).fetchall():
+            if not is_identifying_name(r["name"]):
+                continue
+            try:
+                bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
+            except Exception:
+                bbox = None
+            pessoas.append({"name": r["name"], "bbox": bbox})
+        return pessoas
+
+    @staticmethod
     def preparar_foto(photo_id: int, filepath: Path) -> Dict[str, Any]:
         """Imagem e prompt de uma foto, iguais na análise na hora e no lote (lote_fotos)."""
         with get_db() as conn:
@@ -1501,17 +1524,7 @@ class PipelineService:
                 known_entities = EntityRepository.get_known_names(conn, project_id)
             except Exception:
                 pass
-            detected_people = []
-            for r in conn.execute("""
-                SELECT name, bounding_box FROM face
-                WHERE photo_id = ? AND name IS NOT NULL AND name != ''
-                  AND name NOT IN ('Não Relevante', 'Não é Rosto')
-            """, (photo_id,)).fetchall():
-                try:
-                    bbox = json.loads(r["bounding_box"]) if r["bounding_box"] else None
-                except Exception:
-                    bbox = None
-                detected_people.append({"name": r["name"], "bbox": bbox})
+            detected_people = PipelineService._rostos_com_nome(conn, "photo_id = ?", (photo_id,))
         from src.nlp.prompt_templates import get_photo_vision_prompt
         return {"target_path": target_path, "ext": target_path.suffix.lower().replace('.', ''),
                 "known_entities": known_entities,
@@ -1638,10 +1651,13 @@ class PipelineService:
         """Agrupamento temático híbrido: embeddings locais + nomeação por LLM (v2).
 
         Cai para o clustering legado (LLM único com texto truncado) apenas se o v2 falhar.
+        Falta de nome (ThemeNamingError) não cai: o legado chamaria a mesma IA e mexeria nos temas.
         """
         try:
             from src.nlp.theme_engine import run_theme_clustering_v2
             return run_theme_clustering_v2(project_id)
+        except ThemeNamingError:
+            raise
         except Exception as e:
             print(f"[Clustering] Falha no clustering v2 ({e}), usando fallback legado...")
             return PipelineService._run_legacy_theme_clustering(project_id)
@@ -1699,7 +1715,7 @@ class PipelineService:
         for block in dialogue_blocks:
             formatted_transcript += f"[Bloco ID: {block['id']} | Vídeo ID: {block['video_id']} | Falante: {block['speaker']}]:\n\"{block['text']}\"\n\n"
             
-        prompt = get_theme_clustering_prompt(formatted_transcript[:30000])
+        prompt = get_theme_clustering_prompt(formatted_transcript[:200000])
         
         api_key = CONFIG.OPENROUTER_API_KEY
         if not api_key or api_key == "your_openrouter_api_key_here":
@@ -1756,106 +1772,136 @@ class PipelineService:
             return {"themes": []}
 
     @staticmethod
+    def _caber(blocos: List[str], limite: int, video_id: int, oque: str) -> str:
+        """Junta os blocos até `limite` caracteres. Se não couber tudo, tira blocos espalhados
+        pelo vídeo inteiro, nunca o fim: o corte simples jogava fora metade de uma entrevista longa."""
+        total = sum(len(b) for b in blocos)
+        if total <= limite:
+            return "".join(blocos)
+        # Um falante só é um bloco só: divide em pedaços para poder escolher ao longo da fala
+        pedacos = [b[k:k + 600] for b in blocos for k in range(0, len(b), 600)]
+        cabem = max(2, limite // 606)
+        print(f"[Summary] Vídeo {video_id}: {oque} com {total} caracteres passa do limite de {limite} "
+              f"(summary.transcript_max_chars); vai uma amostra do vídeo inteiro.")
+        if cabem >= len(pedacos):
+            return "".join(pedacos)[:limite]
+        return " [...] ".join(pedacos[k * (len(pedacos) - 1) // (cabem - 1)].strip() for k in range(cabem))[:limite]
+
+    @staticmethod
+    def montar_resumo(video_id: int, project_id: int,
+                      visual_descriptions: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+        """Pedido do resumo de um vídeo: {"payload", "tem_quadros"}; None se não há fala nem imagem.
+
+        Um resumo só, com tudo o que existir: fala (transcrição), imagem (descrições
+        dos keyframes, passadas ou lidas de video_keyframe) e categoria.
+        """
+        S = SettingsService.get_settings(project_id)
+        max_chars = S.get("summary.transcript_max_chars")
+
+        with get_db() as conn:
+            # Categoria de triagem (quando existir) contextualiza o sumário
+            row = conn.execute("SELECT category FROM video WHERE id = ?", (video_id,)).fetchone()
+            category = row["category"] if row else None
+            dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
+        if visual_descriptions is None:
+            visual_descriptions = PipelineService._descricoes_keyframes(project_id, video_id)
+
+        falas = [f"[{b['speaker_id']} | {b['start_time']:.1f}s - {b['end_time']:.1f}s]: \"{b['text']}\"\n\n"
+                 for b in dialogues or []]
+        linhas = []
+        with get_db() as conn:
+            for frame in visual_descriptions or []:
+                if not frame.get("description"):
+                    continue
+                nomes = [e["name"] for e in EntityRepository.get_entities_for_media(conn, video_id=video_id, timestamp=frame["timestamp"])["entities"]
+                         if e["entity_type"] == "person" and e["name"] not in frame["description"]]
+                quem = f" (Pessoas confirmadas: {', '.join(nomes)})" if nomes else ""
+                linhas.append(f"[Tempo: {frame['timestamp']:.1f}s]: {frame['description']}{quem} (Tags visuais: {', '.join(frame.get('tags') or [])})\n")
+        fala = PipelineService._caber(falas, max_chars, video_id, "a fala")
+        quadros = PipelineService._caber(linhas, max_chars, video_id, "a descrição dos quadros")
+
+        if fala and quadros:
+            prompt = get_video_summary_prompt(fala, quadros, project_id=project_id, category=category)
+        elif fala:
+            prompt = get_interview_summary_prompt(fala, project_id=project_id, category=category)
+        elif quadros:
+            prompt = get_broll_summary_prompt(quadros, project_id=project_id, category=category)
+        else:
+            return None
+
+        from src.nlp.llm_text import raciocinio
+        return {"tem_quadros": bool(quadros), "payload": {
+            "model": S.get("llm.text_model"),
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": S.get("summary.temperature"),
+            **raciocinio(S.get("llm.text_model"), S.get("llm.text_reasoning"))
+        }}
+
+    @staticmethod
+    def gravar_resumo(video_id: int, project_id: int, conteudo: Any, tem_quadros: bool) -> bool:
+        """Grava título, descrição, resumo e tags a partir do texto que o modelo devolveu."""
+        if not isinstance(conteudo, str) or not conteudo.strip():
+            return False
+        data = extract_json_from_markdown(conteudo.strip())
+        if not isinstance(data, dict):
+            return False
+
+        desc = data.get("description", "")
+        if isinstance(desc, list):
+            desc = " ".join([str(x) for x in desc])
+
+        summary = data.get("summary", "")
+        if isinstance(summary, list):
+            summary = "\n".join([f"- {x}" for x in summary])
+        if not desc and not summary:
+            return False
+
+        title = str(data.get("titulo", "") or "").strip()
+        tags = PipelineService.clean_tags(data.get("tags", []))
+
+        from src.nlp.name_fixer import carregar_regras, corrigir_decupagem, nomes_do_cadastro, resumir_trocas
+
+        with get_db() as conn:
+            # Corrige nome proprio ANTES de gravar: o ASR erra ("Baiar" por
+            # Bayard) e o resumo herda o erro. Corrigir depois nao resolve --
+            # o erro volta no proximo reprocessamento. As regras saem dos
+            # aliases de entity/person; ver src/nlp/name_fixer.py.
+            regras = carregar_regras(project_id, conn)
+            title, desc, summary, tags, trocas = corrigir_decupagem(
+                title, desc, summary, tags, regras, nomes=nomes_do_cadastro(project_id, conn)
+            )
+            if trocas:
+                print(f"[Nomes] Video {video_id}: {resumir_trocas(trocas)}")
+
+            MediaRepository.update_video_metadata(conn, video_id, desc, summary, tags, title=title)
+            if tem_quadros:  # só o resumo que viu a imagem julga a categoria
+                PipelineService._conferir_categoria(conn, video_id, project_id, data)
+
+            for tag in tags:
+                NarrativeRepository.add_relation(
+                    conn, project_id, "video", str(video_id),
+                    "features_element", "theme", tag
+                )
+        return True
+
+    @staticmethod
     def generate_video_summary(video_id: int, video_type: Optional[str], project_id: int, visual_descriptions: Optional[List[Dict[str, Any]]] = None) -> bool:
         """Gera descrição, sumário em marcadores e tags por IA para o vídeo.
 
-        Um resumo só, com tudo o que existir: fala (transcrição), imagem (descrições
-        dos keyframes, passadas ou lidas de video_keyframe) e categoria. Antes o de
-        fala e o de imagem gravavam no mesmo campo e vencia o último a rodar.
         `video_type` ficou só por compatibilidade: não decide mais a fonte.
         """
         S = SettingsService.get_settings(project_id)
         if not tem_rota(S, S.get("llm.text_model")):
             return False
-
-        max_chars = S.get("summary.transcript_max_chars")
-
-        # Categoria de triagem (quando existir) contextualiza o sumário
-        category = None
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT category FROM video WHERE id = ?", (video_id,))
-            row = cursor.fetchone()
-            if row:
-                category = row["category"]
-
-        with get_db() as conn:
-            dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if visual_descriptions is None:
-            visual_descriptions = PipelineService._descricoes_keyframes(project_id, video_id)
-
-        fala = ""
-        for block in dialogues or []:
-            fala += f"[{block['speaker_id']} | {block['start_time']:.1f}s - {block['end_time']:.1f}s]: \"{block['text']}\"\n\n"
-        quadros = ""
-        for frame in visual_descriptions or []:
-            if not frame.get("description"):
-                continue
-            quadros += f"[Tempo: {frame['timestamp']:.1f}s]: {frame['description']} (Tags visuais: {', '.join(frame.get('tags') or [])})\n"
-
-        if fala and quadros:
-            prompt = get_video_summary_prompt(fala[:max_chars], quadros[:max_chars], project_id=project_id, category=category)
-        elif fala:
-            prompt = get_interview_summary_prompt(fala[:max_chars], project_id=project_id, category=category)
-        elif quadros:
-            prompt = get_broll_summary_prompt(quadros[:max_chars], project_id=project_id, category=category)
-        else:
+        pedido = PipelineService.montar_resumo(video_id, project_id, visual_descriptions)
+        if not pedido:
             return False
-            
-        from src.nlp.llm_text import raciocinio
-        payload = {
-            "model": S.get("llm.text_model"),
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": S.get("summary.temperature"),
-            **raciocinio(S.get("llm.text_model"), S.get("llm.text_reasoning"))
-        }
-
         try:
-            response = post_chat(S, payload, S.get("summary.timeout"), "Resumo")
-            if response.status_code == 200:
-                res_json = response.json()
-                msg = res_json.get('choices', [{}])[0].get('message', {})
-                raw_content = msg.get('content')
-                if not isinstance(raw_content, str) or not raw_content.strip():
-                    return False
-                data = extract_json_from_markdown(raw_content.strip())
-
-                desc = data.get("description", "")
-                if isinstance(desc, list):
-                    desc = " ".join([str(x) for x in desc])
-                
-                summary = data.get("summary", "")
-                if isinstance(summary, list):
-                    summary = "\n".join([f"- {x}" for x in summary])
-
-                title = str(data.get("titulo", "") or "").strip()
-                tags = PipelineService.clean_tags(data.get("tags", []))
-
-                from src.nlp.name_fixer import carregar_regras, corrigir_decupagem, nomes_do_cadastro, resumir_trocas
-
-                with get_db() as conn:
-                    # Corrige nome proprio ANTES de gravar: o ASR erra ("Baiar" por
-                    # Bayard) e o resumo herda o erro. Corrigir depois nao resolve --
-                    # o erro volta no proximo reprocessamento. As regras saem dos
-                    # aliases de entity/person; ver src/nlp/name_fixer.py.
-                    regras = carregar_regras(project_id, conn)
-                    title, desc, summary, tags, trocas = corrigir_decupagem(
-                        title, desc, summary, tags, regras, nomes=nomes_do_cadastro(project_id, conn)
-                    )
-                    if trocas:
-                        print(f"[Nomes] Video {video_id}: {resumir_trocas(trocas)}")
-
-                    MediaRepository.update_video_metadata(conn, video_id, desc, summary, tags, title=title)
-                    if quadros:  # só o resumo que viu a imagem julga a categoria
-                        PipelineService._conferir_categoria(conn, video_id, project_id, data)
-
-                    for tag in tags:
-                        NarrativeRepository.add_relation(
-                            conn, project_id, "video", str(video_id),
-                            "features_element", "theme", tag
-                        )
-                return True
-            return False
+            response = post_chat(S, pedido["payload"], S.get("summary.timeout"), "Resumo")
+            if response.status_code != 200:
+                return False
+            msg = response.json().get('choices', [{}])[0].get('message', {})
+            return PipelineService.gravar_resumo(video_id, project_id, msg.get('content'), pedido["tem_quadros"])
         except Exception as e:
             print(f"[Summary] Falha ao gerar sumário de vídeo: {e}")
             return False

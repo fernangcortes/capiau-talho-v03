@@ -2,20 +2,26 @@
 
 Diferenças em relação ao clustering legado (uma única chamada de LLM com texto truncado):
 1. Agrupa por EMBEDDINGS locais (MiniLM, já usado na busca) — sem limite de 30k caracteres.
-2. Inclui TODAS as mídias: blocos de entrevista, frames de b-roll (descrições enriquecidas) e fotos.
+2. Inclui TODAS as mídias: falas de entrevista, falas de b-roll, frames de b-roll (descrições
+   enriquecidas) e fotos. Imagem, entrevista e fala de b-roll são agrupadas em separado, cada
+   uma com suas vagas.
 3. O LLM apenas NOMEIA os clusters (barato), reutilizando títulos de temas existentes.
 4. Persiste temas por SEGMENTO (theme_segment: vídeo + intervalo de tempo exato), não por vídeo inteiro.
 5. Guarda o centroide de cada tema para atribuição incremental de mídias novas sem re-clusterizar.
 """
 import json
+import time
 import requests
 import numpy as np
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 
 from src.config import CONFIG
+from src.core.exceptions import ThemeNamingError
 from src.db.connection import get_db
 from src.nlp.prompt_templates import get_theme_naming_prompt
 from src.nlp.json_parser import extract_json_from_markdown
+from src.search.fatiador_falas import fatiar_falas
+from src.search.fatiador_textos import contador_de_tokens
 from src.services.settings_service import SettingsService
 
 # Similaridade mínima para: fundir cluster em tema existente / atribuição incremental
@@ -23,8 +29,10 @@ THEME_MATCH_THRESHOLD = 0.60
 # Distância máxima (1 - similaridade cosseno) para juntar itens no mesmo cluster
 CLUSTER_DISTANCE_THRESHOLD = 0.45
 MIN_ITEM_CHARS = 40   # ignora textos muito curtos (ruído)
-MAX_CLUSTERS = 40     # teto de clusters por rodada (mantém os maiores)
+MAX_CLUSTERS = 40     # vagas por rodada para grupos de imagem (mantém os maiores)
 NAMING_BATCH_SIZE = 18  # clusters por chamada de LLM na nomeação (projetos grandes)
+NAMING_ATTEMPTS = 3     # rodadas de nomeação; da segunda em diante, só os grupos sem nome
+NAMING_RETRY_WAIT_S = 3  # pausa antes de cada nova rodada (limite por minuto, queda curta)
 # Merge de temas: similaridade mínima entre TÍTULOS (embeddings) para fundir
 TITLE_MERGE_THRESHOLD = 0.82
 # Merge de temas: similaridade mínima entre CENTROIDES de conteúdo para fundir
@@ -33,12 +41,38 @@ CENTROID_MERGE_THRESHOLD = 0.86
 
 # ── Coleta de itens ──────────────────────────────────────────────────────────
 
+def _dividir_falas_longas(blocos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Troca cada bloco de fala que não cabe no modelo de embeddings pelos seus pedaços.
+
+    O modelo ignora o que passa do limite de tokens: sem isto, o tema de um bloco de
+    40 minutos era decidido pelo primeiro minuto. O bloco que cabe segue inteiro.
+    Cada bloco traz em "palavras" as linhas de `transcript` que o formam.
+    """
+    # Um token cobre ao menos um caractere: com até 100 o bloco cabe com folga, e não é
+    # preciso consultar o tokenizer.
+    if all(len(b["text"]) <= 100 for b in blocos):
+        return [{k: v for k, v in b.items() if k != "palavras"} for b in blocos]
+
+    from src.search.semantic import SemanticSearch
+    encoder = SemanticSearch.get_instance().encoder
+    contar, limite = contador_de_tokens(encoder), encoder.max_seq_length
+
+    saida = []
+    for bloco in blocos:
+        palavras = bloco.pop("palavras")
+        if contar(bloco["text"]) <= limite:
+            saida.append(bloco)
+        else:
+            saida += [{**bloco, **p} for p in fatiar_falas(palavras, contar, limite)]
+    return saida
+
+
 def _collect_project_items(
     project_id: int,
     video_id: Optional[int] = None,
     photo_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """Reúne os itens de conteúdo do projeto: blocos de fala, frames de b-roll e fotos.
+    """Reúne os itens de conteúdo do projeto: blocos de fala (entrevista e b-roll), frames de b-roll e fotos.
 
     Com ``video_id`` (ou ``photo_id``) coleta só os itens dessa mídia, com o mesmo
     resultado de coletar o projeto inteiro e filtrar depois. A diferença é o custo:
@@ -61,38 +95,39 @@ def _collect_project_items(
     with get_db() as conn:
         cursor = conn.cursor()
 
-        # 1. Blocos de diálogo de entrevistas (agrupados por falante contínuo)
+        # 1. Blocos de diálogo de entrevistas e de b-rolls (agrupados por falante contínuo;
+        #    o bloco que não cabe no modelo entra em pedaços)
         rows = []
         if want_dialogue_broll:
             cursor.execute(f"""
-                SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id
+                SELECT t.video_id, t.word, t.start_time, t.end_time, t.speaker_id, v.video_type
                 FROM transcript t
                 JOIN video v ON t.video_id = v.id
-                WHERE v.project_id = ? AND v.video_type = 'interview'{video_filter}
+                WHERE v.project_id = ? AND v.video_type IN ('interview', 'broll'){video_filter}
                 ORDER BY t.video_id, t.start_time
             """, (project_id, *video_params))
             rows = cursor.fetchall()
 
-        current = None
+        blocos: List[Dict[str, Any]] = []
         for r in rows:
+            current = blocos[-1] if blocos else None
             if current is None or current["speaker_id"] != r["speaker_id"] or current["video_id"] != r["video_id"]:
-                if current and len(current["text"]) >= MIN_ITEM_CHARS:
-                    items.append(current)
-                current = {
-                    "kind": "dialogue",
+                blocos.append({
+                    "kind": "dialogue" if r["video_type"] == "interview" else "broll_dialogue",
                     "video_id": r["video_id"],
                     "photo_id": None,
                     "speaker_id": r["speaker_id"],
                     "start_time": r["start_time"],
                     "end_time": r["end_time"],
-                    "text": r["word"]
-                }
+                    "text": r["word"],
+                    "palavras": [dict(r)],
+                })
             else:
                 current["end_time"] = r["end_time"]
                 word = r["word"]
                 current["text"] += word if word in [".", ",", "!", "?", ";", ":"] else " " + word
-        if current and len(current["text"]) >= MIN_ITEM_CHARS:
-            items.append(current)
+                current["palavras"].append(dict(r))
+        items += [b for b in _dividir_falas_longas(blocos) if len(b["text"]) >= MIN_ITEM_CHARS]
 
         # 2. Fotos de set analisadas (descrição enriquecida se disponível)
         photo_rows = []
@@ -162,10 +197,11 @@ def _embed_texts(texts: List[str]) -> np.ndarray:
     return vectors / norms
 
 
-def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -> np.ndarray:
-    """Clustering aglomerativo por cosseno; fallback para DBSCAN NumPy local."""
-    S = SettingsService.get_settings(project_id)
-    CLUSTER_DISTANCE_THRESHOLD = S.get("themes.cluster_distance")
+def _cluster_embeddings(vectors: np.ndarray, distance: float) -> np.ndarray:
+    """Clustering aglomerativo por cosseno; fallback para DBSCAN NumPy local.
+
+    ``distance`` é a distância máxima (1 - similaridade) dentro de um grupo.
+    """
     n = vectors.shape[0]
     if n < 2:
         return np.zeros(n, dtype=int)
@@ -173,7 +209,7 @@ def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -
         from sklearn.cluster import AgglomerativeClustering
         clustering = AgglomerativeClustering(
             n_clusters=None,
-            distance_threshold=CLUSTER_DISTANCE_THRESHOLD,
+            distance_threshold=distance,
             metric="cosine",
             linkage="average"
         )
@@ -182,13 +218,89 @@ def _cluster_embeddings(vectors: np.ndarray, project_id: Optional[int] = None) -
         print(f"[THEME] sklearn indisponível ({e}), usando DBSCAN NumPy local.")
         from src.vision.face_engine import dbscan_numpy
         distances = 1.0 - (vectors @ vectors.T)
-        return dbscan_numpy(distances, eps=CLUSTER_DISTANCE_THRESHOLD, min_samples=2)
+        return dbscan_numpy(distances, eps=distance, min_samples=2)
+
+
+# Origens agrupadas em separado: (tipos de item, vagas, distância). Juntas, as entrevistas
+# perdiam todas as vagas para os quadros e fotos, que são muito mais numerosos; e a conversa
+# de set dos b-rolls tomava as vagas das entrevistas.
+THEME_SOURCES = (
+    (("broll", "photo"), "themes.max_clusters", "themes.cluster_distance"),
+    (("dialogue",), "themes.max_clusters_interview", "themes.cluster_distance_interview"),
+    (("broll_dialogue",), "themes.max_clusters_broll_speech", "themes.cluster_distance"),
+)
+
+
+def _group_by_source(items: List[Dict[str, Any]], vectors: np.ndarray, project_id: Optional[int] = None) -> Dict[int, List[int]]:
+    """Agrupa cada origem à parte e mantém os maiores grupos dentro das vagas dela.
+
+    Grupos de 1 item ficam de fora: seguem "sem tema" até a próxima rodada.
+    Retorna {id do grupo: índices em ``items``}.
+    """
+    S = SettingsService.get_settings(project_id)
+    clusters: Dict[int, List[int]] = {}
+    for kinds, slots_key, distance_key in THEME_SOURCES:
+        slots = S.get(slots_key)
+        idxs = [i for i, it in enumerate(items) if it["kind"] in kinds]
+        if slots <= 0 or len(idxs) < 2:
+            continue
+        groups: Dict[int, List[int]] = {}
+        for i, label in zip(idxs, _cluster_embeddings(vectors[idxs], S.get(distance_key))):
+            if label >= 0:  # < 0 é ruído
+                groups.setdefault(int(label), []).append(i)
+        kept = sorted((g for g in groups.values() if len(g) >= 2), key=len, reverse=True)
+        if len(kept) > slots:
+            print(f"[THEME] {' e '.join(kinds)}: {len(kept)} grupos, limitado aos {slots} maiores.")
+        for g in kept[:slots]:
+            clusters[len(clusters)] = g
+    return clusters
 
 
 # ── Nomeação por LLM ─────────────────────────────────────────────────────────
 
+def _openrouter_error(status: int, body: Any) -> str:
+    """Motivo da recusa da OpenRouter, em linguagem de usuário."""
+    erro = body.get("error") if isinstance(body, dict) else None
+    detalhe = str((erro.get("message") if isinstance(erro, dict) else erro) or "").strip()[:200]
+    if status == 200 and isinstance(erro, dict) and isinstance(erro.get("code"), int):
+        status = erro["code"]
+    if "limit exceeded" in detalhe.lower() and status in (402, 403):
+        return f"a chave da OpenRouter atingiu o limite de gasto ({detalhe})"
+    motivo = {
+        401: "a OpenRouter recusou a chave",
+        402: "a conta da OpenRouter está sem crédito",
+        429: "a OpenRouter recusou por excesso de pedidos",
+    }.get(status, "a OpenRouter respondeu com erro")
+    return f"{motivo} (HTTP {status}{': ' + detalhe if detalhe else ''})"
+
+
 def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Dict[int, Dict[str, str]]:
-    """Envia amostras representativas de cada cluster para o LLM nomear.
+    """Nomeia TODOS os clusters ou lança ThemeNamingError com o motivo.
+
+    Os que ficarem sem nome são pedidos de novo, sozinhos, até NAMING_ATTEMPTS rodadas.
+    """
+    names: Dict[int, Dict[str, str]] = {}
+    motivo = ""
+    for tentativa in range(NAMING_ATTEMPTS):
+        faltam = {cid: itens for cid, itens in clusters.items() if cid not in names}
+        if not faltam:
+            break
+        if tentativa:
+            print(f"[THEME] {len(faltam)} grupos sem nome. Nova tentativa ({tentativa + 1}/{NAMING_ATTEMPTS})...")
+            time.sleep(NAMING_RETRY_WAIT_S)
+        titulos = list(existing_titles) + [n["title"] for n in names.values()]
+        novos, motivo = _request_cluster_names(faltam, titulos, project_id)
+        names.update(novos)
+
+    faltam_n = len(clusters) - len(names)
+    if faltam_n:
+        raise ThemeNamingError(f"{motivo or 'a IA não devolveu nome para todos os grupos'}. "
+                               f"{faltam_n} de {len(clusters)} grupos ficaram sem nome.")
+    return names
+
+
+def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Tuple[Dict[int, Dict[str, str]], str]:
+    """Uma rodada de nomeação: (nomes obtidos, motivo da última falha ou "").
 
     Em lotes de NAMING_BATCH_SIZE para escalar a projetos com muitos clusters
     sem estourar o contexto do modelo.
@@ -196,11 +308,12 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
     S = SettingsService.get_settings(project_id)
     api_key = S.api_key("openrouter")
     if not api_key or api_key == "your_openrouter_api_key_here":
-        return {}
+        raise ThemeNamingError("a chave da OpenRouter não está configurada.")
 
     NAMING_BATCH_SIZE = S.get("themes.naming_batch_size")
     cluster_ids = list(clusters.keys())
     result: Dict[int, Dict[str, str]] = {}
+    motivo = ""
 
     for batch_start in range(0, len(cluster_ids), NAMING_BATCH_SIZE):
         batch_ids = cluster_ids[batch_start:batch_start + NAMING_BATCH_SIZE]
@@ -224,30 +337,45 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
                 },
                 timeout=S.get("themes.naming_timeout")
             )
-            if response.status_code != 200:
-                print(f"[THEME] Falha LLM na nomeação (status {response.status_code}) no lote {batch_start}")
-            res_json = response.json()
+            try:
+                res_json = response.json()
+            except ValueError:
+                res_json = {}
+            # A OpenRouter também devolve erro do provedor com status 200 e "error" no corpo
+            if response.status_code != 200 or (isinstance(res_json, dict) and res_json.get("error")):
+                motivo = _openrouter_error(response.status_code, res_json)
+                print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
+                continue
             msg = res_json.get("choices", [{}])[0].get("message", {})
             raw_content = msg.get("content")
             if not isinstance(raw_content, str) or not raw_content.strip():
+                motivo = "a IA devolveu uma resposta vazia"
+                print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
                 continue
             content = raw_content.strip()
             data = extract_json_from_markdown(content)
             for c in data.get("clusters", []):
                 try:
-                    result[int(c["cluster_id"])] = {
-                        "title": str(c.get("title", "")).strip(),
-                        "description": str(c.get("description", "")).strip()
-                    }
+                    cid = int(c["cluster_id"])
+                    title = str(c.get("title") or "").strip()
+                    # Sem título, ou com número de grupo de outro lote: continua sem nome
+                    if title and cid in batch_ids:
+                        result[cid] = {"title": title, "description": str(c.get("description") or "").strip()}
                 except Exception:
                     continue
             # Títulos recém-criados também valem como "existentes" para os próximos lotes
             existing_titles = list(existing_titles) + [v["title"] for v in result.values() if v.get("title")]
+        except requests.Timeout:
+            motivo = "a OpenRouter demorou demais para responder"
+            print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
+        except requests.RequestException as e:
+            motivo = "não foi possível conectar à OpenRouter"
+            print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo} ({e})")
         except Exception as e:
+            motivo = "a IA devolveu uma resposta que não pôde ser lida"
             print(f"[THEME] Erro crítico na nomeação por LLM (lote {batch_start}): {e}")
-            continue
 
-    return result
+    return result, motivo
 
 
 # ── Persistência ─────────────────────────────────────────────────────────────
@@ -291,8 +419,6 @@ def _match_existing_theme(centroid: np.ndarray, title: str, existing: List[Dict[
 
 def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     """Pipeline completo: coleta → embeddings → clusters → nomeação → theme + theme_segment."""
-    S = SettingsService.get_settings(project_id)
-    MAX_CLUSTERS = S.get("themes.max_clusters")
     print(f"\n[THEME] Iniciando clustering temático v2 (embeddings) para projeto {project_id}...")
 
     items = _collect_project_items(project_id)
@@ -302,25 +428,10 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
 
     print(f"[THEME] {len(items)} itens coletados (falas, b-rolls, fotos). Gerando embeddings locais...")
     vectors = _embed_texts([it["text"] for it in items])
-    labels = _cluster_embeddings(vectors, project_id=project_id)
-
-    clusters: Dict[int, List[int]] = {}
-    for idx, label in enumerate(labels):
-        if label < 0:
-            continue  # ruído
-        clusters.setdefault(int(label), []).append(idx)
-
-    # Filtra clusters minúsculos (1 item) — permanecem "sem tema" até a próxima rodada
-    clusters = {cid: idxs for cid, idxs in clusters.items() if len(idxs) >= 2}
+    clusters = _group_by_source(items, vectors, project_id=project_id)
     if not clusters:
         print("[THEME] Nenhum cluster relevante encontrado.")
         return {"themes": [], "segments": 0}
-
-    # Teto de clusters por rodada: mantém os maiores (projetos muito grandes)
-    if len(clusters) > MAX_CLUSTERS:
-        keep = sorted(clusters.keys(), key=lambda cid: -len(clusters[cid]))[:MAX_CLUSTERS]
-        clusters = {cid: clusters[cid] for cid in keep}
-        print(f"[THEME] Limitado aos {MAX_CLUSTERS} maiores clusters.")
 
     print(f"[THEME] {len(clusters)} clusters formados. Nomeando via LLM...")
 
@@ -329,6 +440,7 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     existing_titles = [t["title"] for t in existing if t["project_id"] == project_id]
 
     cluster_samples = {cid: [items[i] for i in idxs] for cid, idxs in clusters.items()}
+    # Lança ThemeNamingError se faltar nome: nada abaixo (que apaga e regrava) chega a rodar
     names = _name_clusters_llm(cluster_samples, existing_titles, project_id=project_id)
 
     created_themes = []
@@ -347,9 +459,8 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
             norm = np.linalg.norm(centroid) or 1.0
             centroid = centroid / norm
 
-            meta = names.get(cid, {})
-            title = meta.get("title") or f"Tema {cid + 1}"
-            description = meta.get("description", "")
+            title = names[cid]["title"]
+            description = names[cid].get("description", "")
 
             theme_id = _match_existing_theme(centroid, title, existing, project_id)
             if theme_id is None:

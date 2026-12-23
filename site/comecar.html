@@ -813,7 +813,7 @@ of this module, but found tokenizers==0.23.1</code></pre>
                     <details class="faq" id="faq-busca" data-reveal>
                         <summary>A busca não retorna nada, ou avisa que o índice está indisponível</summary>
                         <div class="faq__body">
-                            <p>O banco vetorial (Qdrant) fica em <code class="inline">data/qdrant.db</code>. Se o acervo foi indexado antes de uma troca de <code class="inline">EMBEDDING_MODEL</code>, os vetores antigos não conversam com as buscas novas. Reindexe, com o Talho no ar:</p>
+                            <p>O banco vetorial (Qdrant) fica em <code class="inline">data/qdrant.db</code>. Se o acervo foi indexado antes de uma troca de <code class="inline">EMBEDDING_MODEL</code>, os vetores antigos não conversam com as buscas novas. Enquanto isso, a busca por palavras exatas, entre aspas, continua funcionando: ela não usa esse índice. Para refazer os vetores, com o Talho no ar:</p>
                             <div class="cm-duo">
                                 <div class="code">
                                     <div class="code__bar"><span class="code__lang">bash</span><button class="copy-btn" type="button" data-copy><svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="copy-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Copiar</button></div>

@@ -151,8 +151,8 @@ runBattery("Comando edit.freeze_frame no Catálogo e nos 5 Perfis NLE sem Colis�
 runBattery("Elementos DOM da Toolbar e Cache-Buster v>=51", () => {
     assert.ok(indexHtml.includes('id="btn-freeze-frame"'), "index.html deve conter botão #btn-freeze-frame");
     assert.ok(indexHtml.includes('fa-snowflake'), "index.html deve exibir ícone de floco de neve");
-    assert.ok(/styles\.css\?v=(5[1-9]|[6-9][0-9])/.test(indexHtml), "styles.css deve estar versionado com v>=51");
-    assert.ok(/js\/main\.js\?v=(5[1-9]|[6-9][0-9])/.test(indexHtml), "main.js deve estar versionado com v>=51");
+    assert.ok(/styles\.css\?v=(5[1-9]|[6-9][0-9]|\d{3,})/.test(indexHtml), "styles.css deve estar versionado com v>=51");
+    assert.ok(/js\/main\.js\?v=(5[1-9]|[6-9][0-9]|\d{3,})/.test(indexHtml), "main.js deve estar versionado com v>=51");
 
     assert.ok(tiSrc.includes('btn-freeze-frame'), "timelineInteraction.js deve referenciar btn-freeze-frame");
     assert.ok(tiSrc.includes('Congelar Quadro'), "timelineInteraction.js deve incluir Congelar Quadro no contextmenu");

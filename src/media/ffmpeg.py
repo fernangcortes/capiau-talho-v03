@@ -207,6 +207,23 @@ def is_solid_green_or_corrupted(image_path: Path) -> bool:
         print(f"[FFmpeg] Erro ao validar integridade do frame {image_path.name}: {e}")
         return False
 
+def quadro_preto(video_path: Path, timestamp: float) -> bool:
+    """True se o vídeo tem mesmo um quadro (quase) preto nesse ponto, como numa câmera tampada.
+
+    Separa "não há o que ver" de "não deu para ler": arquivo cortado ou corrompido não
+    devolve a imagem inteira e dá False.
+    """
+    lado = 64
+    cmd = ['ffmpeg', '-v', 'error', '-ss', str(timestamp), '-i', str(video_path), '-frames:v', '1',
+           '-vf', f'scale={lado}:{lado},format=gray', '-f', 'rawvideo', '-']
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except Exception:
+        return False
+    return len(r.stdout) == lado * lado and sum(r.stdout) / len(r.stdout) < 20 and max(r.stdout) < 40
+
+
 def extract_frame(video_path: Path, timestamp: float, output_path: Path, proxy_fallback_path: Optional[Path] = None) -> bool:
     """Extrai um único frame JPEG de alta qualidade a partir de um timestamp com validação visual e fallback para busca lenta / proxy."""
     output_path.parent.mkdir(parents=True, exist_ok=True)

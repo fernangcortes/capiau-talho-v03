@@ -5,6 +5,7 @@ import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { showConfirmPopover, showConfirmModal, showPromptDialog } from "./dialogs.js";
+import { abrirPreparoDeNomes, conferirNomesAntes, textoDosNomes } from "./elencoPainel.js";
 
 // Armazena o estado das pastas expandidas/recolhidas (persistido por projeto)
 export const openFoldersSet = new Set();
@@ -1632,13 +1633,16 @@ export function showMediaContextMenu(e, item, kind, cardEl) {
         `;
         asrItem.addEventListener("click", async () => {
             menu.remove();
-            try {
-                await CapIAuAPI.transcribeVideo(targetMediaId);
-                if (typeof window.showToast === "function") window.showToast("Transcrição ASR iniciada!", "success");
-                if (typeof window.openTasksDrawerAndSwitchTab === "function") window.openTasksDrawerAndSwitchTab();
-            } catch (err) {
-                if (typeof window.showToast === "function") window.showToast("Erro na transcrição: " + err.message, "error");
-            }
+            const transcrever = async () => {
+                try {
+                    await CapIAuAPI.transcribeVideo(targetMediaId);
+                    if (typeof window.showToast === "function") window.showToast("Transcrição ASR iniciada!", "success");
+                    if (typeof window.openTasksDrawerAndSwitchTab === "function") window.openTasksDrawerAndSwitchTab();
+                } catch (err) {
+                    if (typeof window.showToast === "function") window.showToast("Erro na transcrição: " + err.message, "error");
+                }
+            };
+            if (await conferirNomesAntes({ rotulo: `Transcrever ${item.filename || "este vídeo"}`, acao: transcrever })) transcrever();
         });
         aiSubmenu.appendChild(asrItem);
     }
@@ -10638,7 +10642,8 @@ export class LibraryManager {
 
         const aviso = `Transcrever ${previa.count} clipe(s) pendentes do projeto?\n\n` +
             `Duração: ${previa.horas} h de áudio\n` +
-            `Custo estimado: US$ ${Number(previa.custo_estimado_usd).toFixed(2)} (${previa.motor || "AssemblyAI"})\n\n` +
+            `Custo estimado: US$ ${Number(previa.custo_estimado_usd).toFixed(2)} (${previa.nomes?.motor || previa.motor || "AssemblyAI"})\n\n` +
+            (previa.nomes ? textoDosNomes(previa.nomes) + "\n\n" : "") +
             "A rodada acontece em um processo separado — a interface continua funcionando.\n\n" +
             "ATENÇÃO: a BUSCA SEMÂNTICA fica indisponível até o fim da rodada " +
             "(o banco vetorial é embutido e só aceita um processo por vez). " +
@@ -10648,8 +10653,13 @@ export class LibraryManager {
             message: aviso,
             confirmText: "Iniciar Transcrição",
             cancelText: "Cancelar",
+            extraText: previa.nomes && !previa.nomes.no_projeto ? "Preparar nomes" : "",
             danger: false
         });
+        if (okTrans === "extra") {
+            abrirPreparoDeNomes({ rotulo: "Transcrever pendentes", acao: () => this.triggerTranscribeAll() });
+            return;
+        }
         if (!okTrans) return;
 
         try {
@@ -11327,6 +11337,7 @@ export class LibraryManager {
             btnASR.addEventListener("click", async () => {
                 const video = STATE.activeVideo;
                 if (!video) return;
+                if (!(await conferirNomesAntes({ rotulo: `Transcrever ${video.filename}`, acao: () => btnASR.click() }))) return;
                 try {
                     await CapIAuAPI.transcribeVideo(video.id);
                     alert("Transcrição de áudio iniciada! Progresso na aba de tarefas.");

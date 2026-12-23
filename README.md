@@ -122,13 +122,17 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | Edição por texto e assistente de diarização com waveform e desambiguação facial | Beta |
 | Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
+| Transcrição | **Nomes certos na fala**: os créditos colados viram o elenco do projeto, que é ensinado ao transcritor; a grafia é conferida depois, sem IA; apelidos cadastráveis | Beta |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Gemini direto no Google (chave do AI Studio, com volta à OpenRouter se falhar) e fotos em lote pela metade do preço | Beta |
+| Visão e rostos | **Refazer em lote**: corrige só os quadros que citam um termo errado, ou refaz os resumos, com custo estimado antes do envio | Beta |
 | Visão e rostos | Rostos locais (YuNet + SFace + DBSCAN), desambiguação em massa e autocura | Estável |
 | Visão e rostos | Movimento de câmera calibrado com gabarito real (estável, na mão, deslocamento, REC caótico) como filtro de busca; desligado por padrão, com densidade de quadros ajustável para máquinas mais fortes | Beta |
 | Visão e rostos | Camada de detecção facial no Source Player (`Ctrl+Alt+B`; segurar `Alt` espia as caixas) | Beta |
 | Triagem | Triagem automática "Sistema 1" (Jev e Laya): categorias, rajadas, relatório da rodada e planos-sequência por trechos | Experimental |
 | Busca | Busca híbrida semântica + visual (CLIP local), "Encontrar similares" e busca em lote | Estável |
+| Busca | **Palavras exatas na fala**: `"som foi" "câmera foi"` lista todos os trechos em que aquilo foi dito, com o total e reprodução em sequência | Estável |
+| Busca | Busca por pessoa: onde ela aparece, fala ou é citada, pelo nome, apelido ou personagem | Beta |
 | Timeline e NLE | Timeline multipista: gaps, ripple/lift/extract, snapping, Sync Lock, J/L-cuts, marcadores, color labels | Estável |
 | Timeline e NLE | Ferramentas: lâmina, slip, slide, rolling, rate stretch, mão, zoom, seleção por caixa | Estável |
 | Timeline e NLE | Montagem de 3 pontos (Insert e Overwrite), Match Frame bidirecional, subclipes, replace edit, freeze frame | Estável |
@@ -253,7 +257,7 @@ didática no [Plano Vivo](https://fernangcortes.github.io/capiau-talho-v03/plano
   MCP, o WebMCP e a ponte ao vivo com a interface (3A); a segurança local (token, CORS, uploads);
   múltiplas timelines em abas com clone isolado (2D); cor técnica unificada com HDR→SDR, RAW sem auto-brilho e selos no Índice (4A); **Parakeet TDT 0.6B v3 local, alinhamento forçado PT-BR, `dialogue_utterance` e selo `FALA SOBREPOSTA` no Índice (4C)**; **legendas profissionais, karaokê, auditoria/refino de voz, 8 formatos server-side, 24 configs `legendas.*`, 3 tools MCP e revisão clicável `4B-idx` (4B — Trem 2 encerrado)**.
 - **Em andamento:** a calibração da triagem automática.
-- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); vocabulário do projeto (4G, Fase 0 concluída) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
+- **Próximos:** a "Mesa de Montagem", em que a IA monta numa timeline-clone (3B); o restante do vocabulário do projeto (4G: tela de sugestões, desfazer e aviso nas legendas) e checador pós-render (4D); busca em 3 passos e OCR local (Estágio 5); cor criativa com LUTs `.cube`/OCIO (Estágio 6).
 
 <a id="testes"></a>
 ## Testes

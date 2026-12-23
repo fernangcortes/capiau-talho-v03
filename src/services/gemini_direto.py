@@ -106,12 +106,21 @@ def _tentar_google(payload: Dict[str, Any], nome: str, chave: str, timeout: floa
 
 def tem_rota(S: Any, modelo: Any) -> bool:
     """Há como chamar este modelo? (chave da OpenRouter ou rota direta)"""
+    from src.services import deepseek_direto
     chave = S.api_key("openrouter")
-    return bool((chave and chave != "your_openrouter_api_key_here") or rota_direta(S, modelo))
+    return bool((chave and chave != "your_openrouter_api_key_here") or rota_direta(S, modelo)
+                or deepseek_direto.rota_direta(S, modelo))
 
 
 def post_chat(S: Any, payload: Dict[str, Any], timeout: float, etiqueta: str = "IA") -> Any:
-    """Google direto quando configurado e possível; senão, ou se falhar, OpenRouter."""
+    """Google ou DeepSeek direto quando configurado e possível; senão, ou se falhar, OpenRouter."""
+    from src.services import deepseek_direto
+    chave = deepseek_direto.rota_direta(S, payload.get("model"))
+    if chave:
+        corpo, motivo = deepseek_direto.tentar(payload, chave, timeout)
+        if corpo is not None:
+            return _Resposta(corpo)
+        print(f"[{etiqueta}] DeepSeek direta falhou ({motivo}); indo pela OpenRouter.")
     chave = rota_direta(S, payload.get("model"))
     if chave:
         resposta, motivo = _tentar_google(payload, nome_google(payload["model"]), chave, timeout)

@@ -23,6 +23,7 @@ from src.api.security import (
     validate_upload_filename,
 )
 from src.config import CONFIG
+from src.core.exceptions import ThemeNamingError
 from src.api.schemas import (
     TimelineCreate,
     TimelineUpdate,
@@ -153,11 +154,20 @@ def get_video_vision(video_id: int, project_id: int = Query(1), conn: sqlite3.Co
 def trigger_clustering(background_tasks: BackgroundTasks, project_id: int = Query(1)):
     """Dispara processamento de clustering de temas em background."""
     from src.core.tasks import TASK_MANAGER
+    # O motivo vai no título do cartão. Precisa de chave própria: nas chaves "cluster-" a tela
+    # usa um título fixo, e um cartão já desenhado não troca de título.
+    chave_falha = f"temas-falha-{project_id}"
+    TASK_MANAGER.remove_progress(chave_falha)
     TASK_MANAGER.register_clustering(project_id)
     
     def run_clustering():
         try:
             PipelineService.run_project_theme_clustering(project_id)
+        except ThemeNamingError as e:
+            TASK_MANAGER.update_progress(
+                chave_falha, 0.0, "failed", task_type="clustering",
+                label=f"Temas não recalculados: {e}",
+                log_message=f"[ERROR] {e} Os temas atuais foram mantidos.")
         finally:
             TASK_MANAGER.unregister_clustering(project_id)
             
@@ -862,14 +872,14 @@ def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlit
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        if palavras:
             video = MediaRepository.get_video(conn, video_id)
             proj_id = video['project_id'] if video else 1
             v_type = video['video_type'] if video else 'interview'
             
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+            search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": f"Transcrição dividida em {actual_time}s. Novo falante: {payload.new_speaker_id}"}
     except Exception as e:
@@ -891,14 +901,14 @@ def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.C
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        if palavras:
             video = MediaRepository.get_video(conn, video_id)
             proj_id = video['project_id'] if video else 1
             v_type = video['video_type'] if video else 'interview'
             
             search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+            search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": "Falante renomeado com sucesso."}
     except Exception as e:
@@ -923,13 +933,13 @@ def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Con
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
-        dialogues = NarrativeRepository.get_transcript_dialogues(conn, video_id)
-        if dialogues:
-            proj_id = video['project_id'] if video else 1
-            v_type = video['video_type'] if video else 'interview'
-            
-            search_engine = SemanticSearch.get_instance()
-            search_engine.index_transcript_chunks(proj_id, video_id, dialogues, v_type)
+        # (também com a lista vazia: texto apagado tem de sair da busca)
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        proj_id = video['project_id'] if video else 1
+        v_type = video['video_type'] if video else 'interview'
+
+        search_engine = SemanticSearch.get_instance()
+        search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": "Diálogo editado com sucesso.", "alignment_mode": modo}
     except Exception as e:

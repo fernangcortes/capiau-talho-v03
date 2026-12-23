@@ -102,6 +102,13 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
     },
     {
+        "key": "api.deepseek_key", "type": "secret", "default": "",
+        "label": "Chave DeepSeek",
+        "help": "Chave da própria DeepSeek (platform.deepseek.com/api_keys). Só é usada se 'Modelos DeepSeek: por onde chamar' estiver em 'Direto na DeepSeek'.",
+        "help_tech": "DEEPSEEK_API_KEY no .env também vale. Usada em services/deepseek_direto.py.",
+        "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
+    },
+    {
         "key": "api.typesafe_key", "type": "secret", "default": "",
         "label": "Chave TypeSafe AI",
         "help": "Chave para o Jev (Sistema 1 comercial de baixa latência e safety gatekeeper).",
@@ -124,6 +131,16 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "help": "Com a chave do Google cadastrada, visão, resumos, reescritas e detecção de objetos com modelos Gemini "
                 "usam o seu crédito do AI Studio. Se o Google falhar, a chamada vai pela OpenRouter.",
         "help_tech": "services/gemini_direto.py. Chave recusada, saldo ou cota no fim pausam a rota direta por 10 min.",
+        "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
+    },
+    {
+        "key": "llm.deepseek_route", "type": "enum", "default": "openrouter",
+        "enum": ["openrouter", "direta"],
+        "enum_labels": {"openrouter": "Pela OpenRouter", "direta": "Direto na DeepSeek, se houver chave"},
+        "label": "Modelos DeepSeek: por onde chamar",
+        "help": "Vale para resumos, reescritas e nomes. Direto na DeepSeek custa quase o mesmo, mas dobra de preço em dias úteis "
+                "das 22h à 1h e das 3h às 7h (Brasília). Se ela falhar, a chamada vai pela OpenRouter.",
+        "help_tech": "services/deepseek_direto.py. Chave recusada ou saldo no fim pausam a rota direta por 10 min.",
         "category": "models_keys", "level": "simple", "scope": "global", "requires_reprocess": False,
     },
     {
@@ -247,6 +264,13 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "help": "Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas.",
         "help_tech": "entity_detection do aai.TranscriptionConfig; resultado salvo em transcript_entity.",
         "category": "transcription", "level": "pro", "scope": "both", "requires_reprocess": True,
+    },
+    {
+        "key": "asr.vocabulary", "type": "bool", "default": True,
+        "label": "Ensinar os nomes do projeto ao transcritor",
+        "help": "Manda junto com o áudio os nomes de pessoas, apelidos e personagens do projeto, para saírem com a grafia certa. Vale na AssemblyAI (+US$ 0,05 por hora de áudio) e no Deepgram. Com qualquer motor, a grafia também é conferida depois, sem custo.",
+        "help_tech": "nlp/vocabulario.py: keyterms_prompt (AssemblyAI) ou keyterm (Deepgram).",
+        "category": "transcription", "level": "simple", "scope": "both", "requires_reprocess": True,
     },
     {
         "key": "vad.energy_floor", "type": "float", "default": 250.0, "min": 50.0, "max": 1000.0, "step": 10.0,
@@ -504,10 +528,10 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
-        "key": "summary.transcript_max_chars", "type": "int", "default": 25000, "min": 2000, "max": 100000, "step": 1000,
+        "key": "summary.transcript_max_chars", "type": "int", "default": 200000, "min": 2000, "max": 400000, "step": 1000,
         "label": "Resumos: máx. de caracteres enviados",
-        "help": "Limite de texto da transcrição enviado à IA por resumo. Maior = mais contexto e mais custo.",
-        "help_tech": "Truncamento formatted[:N] no generate_video_summary.",
+        "help": "Limite de texto da fala (e, à parte, da descrição dos quadros) enviado à IA por resumo. O padrão comporta mais de 3 horas de entrevista; acima dele vai uma amostra do vídeo inteiro, não só o começo. Uma entrevista de 1 hora custa menos de US$ 0,01.",
+        "help_tech": "PipelineService._caber() em montar_resumo().",
         "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
 
@@ -1036,7 +1060,14 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "key": "themes.cluster_distance", "type": "float", "default": 0.45, "min": 0.1, "max": 0.9, "step": 0.01,
         "label": "Temas: distância máx. de agrupamento",
         "help": "Distância máxima entre trechos para caírem no mesmo grupo. Menor = mais temas, menores.",
-        "help_tech": "CLUSTER_DISTANCE_THRESHOLD (1 - similaridade cosseno).",
+        "help_tech": "CLUSTER_DISTANCE_THRESHOLD (1 - similaridade cosseno). Vale para imagem e fala de B-roll.",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.cluster_distance_interview", "type": "float", "default": 0.50, "min": 0.1, "max": 0.9, "step": 0.01,
+        "label": "Temas: distância máx. entre falas de entrevista",
+        "help": "Distância máxima entre falas de entrevista para caírem no mesmo grupo. Acima de 0,60 os assuntos se misturam.",
+        "help_tech": "Distância (1 - similaridade cosseno) dos itens dialogue em _group_by_source.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
@@ -1048,9 +1079,23 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     },
     {
         "key": "themes.max_clusters", "type": "int", "default": 40, "min": 5, "max": 200, "step": 5,
-        "label": "Temas: teto de grupos por rodada",
-        "help": "Número máximo de grupos criados por clusterização (mantém os maiores).",
-        "help_tech": "MAX_CLUSTERS do theme_engine v2.",
+        "label": "Temas: vagas para grupos de imagem",
+        "help": "Quantos grupos de quadros e fotos viram tema a cada recálculo (ficam os maiores).",
+        "help_tech": "MAX_CLUSTERS do theme_engine v2 (itens broll e photo).",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.max_clusters_interview", "type": "int", "default": 20, "min": 0, "max": 200, "step": 5,
+        "label": "Temas: vagas para grupos de entrevista",
+        "help": "Quantos grupos de falas de entrevista viram tema a cada recálculo (ficam os maiores). 0 = entrevistas não criam temas.",
+        "help_tech": "Vagas dos itens dialogue em _group_by_source (theme_engine v2).",
+        "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "themes.max_clusters_broll_speech", "type": "int", "default": 10, "min": 0, "max": 200, "step": 5,
+        "label": "Temas: vagas para grupos de fala de B-roll",
+        "help": "Quantos grupos da conversa gravada nos B-rolls viram tema a cada recálculo (ficam os maiores). 0 = essa fala não cria temas.",
+        "help_tech": "Vagas dos itens broll_dialogue em _group_by_source (theme_engine v2). Usa themes.cluster_distance.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
@@ -1130,6 +1175,15 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     },
 
     # -- Rostos ---------------------------------------------------------------
+    {
+        "key": "enrichment.auto_names", "type": "bool", "default": True,
+        "label": "Levar o nome às descrições sozinho",
+        "help": "Ao dar nome a um rosto ou grupo, a IA reescreve em segundo plano as descrições em que a pessoa aparece, "
+                "e também título e resumo do vídeo. Desligado, só o nome antigo ou provisório é trocado (sem custo), "
+                "e o resto espera o botão 'Sincronizar Nomes nas Descrições'.",
+        "help_tech": "services/nomes_sync.py: fila com 20 s de espera; usa llm.text_model.",
+        "category": "faces", "level": "simple", "scope": "both", "requires_reprocess": False,
+    },
     {
         "key": "faces.detector_score", "type": "float", "default": 0.6, "min": 0.1, "max": 0.95, "step": 0.05,
         "label": "Confiança mínima de detecção",
@@ -1532,7 +1586,7 @@ PRESETS = {
             "agent.max_steps": 5,
             "agent.history_window": 4,
             "chat.history_window": 6,
-            "summary.transcript_max_chars": 15000,
+            "summary.transcript_max_chars": 60000,
             "themes.naming_batch_size": 24,
             "burst.similarity_threshold": 0.95,
         },
@@ -1555,7 +1609,7 @@ PRESETS = {
             "agent.max_steps": 12,
             "agent.history_window": 10,
             "chat.history_window": 12,
-            "summary.transcript_max_chars": 40000,
+            "summary.transcript_max_chars": 400000,
             "themes.naming_batch_size": 12,
             "burst.similarity_threshold": 0.985,
         },

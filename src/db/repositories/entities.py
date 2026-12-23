@@ -18,6 +18,10 @@ def is_identifying_name(name: Optional[str]) -> bool:
     return not n.startswith(PLACEHOLDER_NAME_PREFIX)
 
 
+# Rosto visto a mais de 1,5 s do quadro não prova que a pessoa está nele
+TOLERANCIA_ROSTO_S = 1.5
+
+
 class EntityRepository:
     @staticmethod
     def upsert_entity(
@@ -233,6 +237,10 @@ class EntityRepository:
         """Coleta entidades confirmadas para um frame/foto, unificando a tabela nova
         (entity_mention) com o legado (face.name).
 
+        Objeto que só a visão citou fica de fora: a descrição do próprio quadro já o traz, e a
+        tolerância o espalharia para os quadros vizinhos, onde ele não aparece. Pelo mesmo
+        motivo, nome vindo de rosto só vale perto do instante em que o rosto foi visto.
+
         Retorna {"entities": [{name, entity_type}], "replacements": {trecho: nome}}
         """
         names: List[Dict[str, str]] = []
@@ -255,16 +263,18 @@ class EntityRepository:
                 WHERE m.photo_id = ? AND m.status != 'rejected'
                   AND e.name NOT LIKE 'Pessoa Desconhecida%'
                   AND e.name NOT LIKE 'Grupo %'
+                  AND NOT (m.source = 'vision_auto' AND m.status = 'auto' AND e.entity_type = 'object')
             """, (photo_id,))
         elif video_id is not None and timestamp is not None:
             cursor.execute("""
                 SELECT e.name, e.entity_type, m.text_to_replace
                 FROM entity_mention m JOIN entity e ON e.id = m.entity_id
-                WHERE m.video_id = ? AND m.status != 'rejected'
-                  AND m.timestamp IS NOT NULL AND ABS(m.timestamp - ?) <= ?
+                WHERE m.video_id = ? AND m.status != 'rejected' AND m.timestamp IS NOT NULL
+                  AND ABS(m.timestamp - ?) <= CASE WHEN m.source = 'face_recognition' THEN ? ELSE ? END
                   AND e.name NOT LIKE 'Pessoa Desconhecida%'
                   AND e.name NOT LIKE 'Grupo %'
-            """, (video_id, timestamp, tolerance))
+                  AND NOT (m.source = 'vision_auto' AND m.status = 'auto' AND e.entity_type = 'object')
+            """, (video_id, timestamp, min(tolerance, TOLERANCIA_ROSTO_S), tolerance))
         else:
             cursor = None
 
@@ -292,13 +302,13 @@ class EntityRepository:
                 SELECT DISTINCT f.name, f.crop_path 
                 FROM face f
                 LEFT JOIN face_recognition fr ON fr.face_id = f.id AND fr.status = 'confirmed'
-                WHERE f.video_id = ? AND ABS(f.timestamp - ?) <= ?
+                WHERE f.video_id = ? AND ABS(f.timestamp - ?) <= CASE WHEN f.crop_path LIKE 'text:%' THEN ? ELSE ? END
                   AND f.name IS NOT NULL AND f.name != ''
                   AND f.name NOT IN ('Não Relevante', 'Não é Rosto')
                   AND f.name NOT LIKE 'Pessoa Desconhecida%'
                   AND f.name NOT LIKE 'Grupo %'
                   AND (fr.id IS NOT NULL OR f.crop_path LIKE 'text:%')
-            """, (video_id, timestamp, tolerance))
+            """, (video_id, timestamp, tolerance, min(tolerance, TOLERANCIA_ROSTO_S)))
         else:
             cursor = None
 

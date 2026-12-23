@@ -2,7 +2,7 @@
 """Corrige grafias de nome próprio nos textos que a IA gera a partir da transcrição.
 
 Por que existe: o ASR erra nome próprio com frequência e o resumo automático herda
-o erro — a legenda ouve "Baiar" no lugar de Bayard, "Wambi" no lugar de Zambier,
+o erro — a legenda ouve "Baiar" no lugar de Bayard, "Wambi" no lugar de Wambier,
 "Virgínia" no lugar de Virshna. Como `generate_video_summary` reescreve
 title/description/summary/tags a cada transcrição, corrigir à mão depois não
 resolve: o erro volta no próximo reprocessamento.
@@ -26,7 +26,7 @@ Cada item de `aliases` pode ser:
     {"errado": "Virg[íi]nia", "certo": "Virshna", "regex": true}
 
 A forma explícita existe porque o nome do catálogo NÃO serve como texto em prosa:
-lá as pessoas estão como "Jones Ator", "Millie Maquiagem", "Bruno Zambier Som".
+lá as pessoas estão como "Jones Ator", "Millie Maquiagem", "Bruno Wambier Som".
 Escrever "o ator Jones Ator" seria pior que o erro original.
 
 `SEMENTE` abaixo só entra em cena quando o projeto ainda não tem alias nenhum
@@ -56,8 +56,8 @@ REGRAS_GERAIS: Dict[str, str] = {
 SEMENTE: Dict[str, str] = {
     r"\bBaiar\b": "Bayard",
     r"\bYasmin\b": "Yasmim",
-    r"\bWambier\b": "Zambier",
-    r"\bWambi\b": "Zambier",
+    r"\bZambier\b": "Wambier",
+    r"\bWambi\b": "Wambier",
     r"\bVirg[íi]nia\b": "Virshna",
     r"\bEmily Montenegro\b": "Millie",
     r"\bEmily\b": "Millie",
@@ -104,8 +104,21 @@ def _regra_de_alias(alias: Any, nome_da_linha: Optional[str]) -> Optional[Tuple[
     return (rf"\b{corpo}\b", certo)
 
 
-def _aliases_da_tabela(conn: sqlite3.Connection, tabela: str, project_id: int) -> List[Tuple[str, str]]:
-    """Lê (name, aliases) de `person` ou de `entity` (só pessoas) do projeto."""
+def _certa_na_fala(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    if item.get("fala"):
+        return True
+    from src.nlp.vocabulario import som
+    a, b = str(item.get("errado") or "").split(), str(item.get("certo") or "").split()
+    return not item.get("regex") and bool(a) and [som(x) for x in a] == [som(x) for x in b]
+
+
+def _aliases_da_tabela(conn: sqlite3.Connection, tabela: str, project_id: int, so_grafia: bool = False) -> List[Tuple[str, str]]:
+    """Lê (name, aliases) de `person` ou de `entity` (só pessoas) do projeto.
+    `so_grafia` é para a fala: fica só o erro de grafia certo, ou seja, o que soa igual ao nome
+    ou a regra já conferida por gente ({"errado", "certo", "fala": true}). "Johnny" -> "Jones"
+    troca o nome, não a grafia: sem conferência vira sugestão (vocabulario.sugestoes)."""
     if tabela == "entity":
         # Só entidade CONFIRMADA pelo usuário. `suggested` é palpite da própria IA,
         # e usar palpite para reescrever texto inverteria o propósito disto aqui:
@@ -131,18 +144,31 @@ def _aliases_da_tabela(conn: sqlite3.Connection, tabela: str, project_id: int) -
         if not isinstance(itens, (list, tuple)):
             continue
         for item in itens:
-            regra = _regra_de_alias(item, nome)
+            regra = None if so_grafia and not _certa_na_fala(item) else _regra_de_alias(item, nome)
             if regra:
                 regras.append(regra)
     return regras
 
 
-def carregar_regras(project_id: int, conn: Optional[sqlite3.Connection] = None) -> Dict[str, str]:
+def _nomes_cadastrados(conn: sqlite3.Connection, project_id: int) -> List[str]:
+    nomes: List[str] = []
+    for sql in ("SELECT name FROM person WHERE project_id = ? AND name IS NOT NULL",
+                "SELECT name FROM entity WHERE project_id = ? AND entity_type = 'person' AND status = 'confirmed'"):
+        try:
+            nomes += [r[0] for r in conn.execute(sql, (project_id,)) if r[0]]
+        except sqlite3.Error:
+            pass  # banco antigo sem a tabela ou a coluna
+    return nomes
+
+
+def carregar_regras(project_id: int, conn: Optional[sqlite3.Connection] = None, so_grafia: bool = False) -> Dict[str, str]:
     """Monta o mapa de correção do projeto: banco + regras gerais.
 
+    `so_grafia` é para a fala transcrita (nlp/vocabulario.py): só grafia errada, porque o
+    apelido dito em voz alta fica como foi dito.
+
     Sem nenhum alias cadastrado, cai na SEMENTE — é o estado de projeto novo (ou
-    ainda não semeado), e nesse caso deixar de corrigir seria pior que corrigir
-    com um mapa embutido.
+    ainda não semeado) —, mas só nas regras de quem está no cadastro do projeto.
 
     Ordena as regras da mais longa para a mais curta: "Johnny Schneider" tem de
     ser testada antes de "Johnny", senão sobra o sobrenome errado.
@@ -150,20 +176,26 @@ def carregar_regras(project_id: int, conn: Optional[sqlite3.Connection] = None) 
     if conn is None:
         from src.db.connection import get_db
         with get_db() as propria:
-            return carregar_regras(project_id, propria)
+            return carregar_regras(project_id, propria, so_grafia)
 
-    do_banco = _aliases_da_tabela(conn, "entity", project_id)
-    do_banco += _aliases_da_tabela(conn, "person", project_id)
+    do_banco = _aliases_da_tabela(conn, "entity", project_id, so_grafia)
+    do_banco += _aliases_da_tabela(conn, "person", project_id, so_grafia)
 
     if not do_banco:
-        return {**SEMENTE, **REGRAS_GERAIS}
+        # Só vale a regra cujo nome certo é de alguém deste projeto: "Emília" -> "Millie"
+        # estragaria o texto de um filme que tem mesmo uma Emília.
+        if so_grafia:
+            return {}  # a semente nunca foi conferida contra os créditos
+        nomes = list(enumerate(_nomes_cadastrados(conn, project_id)))
+        return {**{p: c for p, c in SEMENTE.items() if _melhor_dono(c, nomes)}, **REGRAS_GERAIS}
 
     # Mais específica primeiro; dedup preservando a primeira ocorrência
     do_banco.sort(key=lambda r: len(r[0]), reverse=True)
     regras: Dict[str, str] = {}
     for padrao, certo in do_banco:
         regras.setdefault(padrao, certo)
-    regras.update(REGRAS_GERAIS)
+    if not so_grafia:
+        regras.update(REGRAS_GERAIS)
     return regras
 
 
@@ -204,7 +236,8 @@ def corrigir_texto(
     """Corrige um texto. Devolve (texto_corrigido, trocas).
 
     Primeiro as regras de alias (exatas); depois, com `nomes`, a grafia por semelhança
-    com o cadastro ("Thiago Moisés" -> "Thiago Moyses"), que pega o que não tem alias.
+    com o cadastro ("Thiago Moisés" -> "Thiago Moyses") e pelo som ("Rada" -> "Radha"),
+    que pegam o que não tem alias.
 
     Valor não-string volta intacto: a IA às vezes devolve None ou número.
     """
@@ -229,6 +262,9 @@ def corrigir_texto(
     if nomes:
         from src.nlp.nomes import corrigir_nomes_com_trocas
         saida, feitas = corrigir_nomes_com_trocas(saida, nomes)
+        trocas.extend((campo, achou, certo) for achou, certo in feitas)
+        from src.nlp.vocabulario import grafia_pelo_som
+        saida, feitas = grafia_pelo_som(tuple(nomes)).trocar(saida)
         trocas.extend((campo, achou, certo) for achou, certo in feitas)
     return saida, trocas
 
@@ -288,7 +324,7 @@ def _melhor_dono(certo: str, catalogo: Sequence[Tuple[int, str]]) -> Optional[Tu
     """Escolhe a linha do catálogo a que a regra pertence.
 
     Casa por tokens do substituto — "Jones Schneider" pertence a "Jones Ator",
-    "Zambier" pertence a "Bruno Zambier Som".
+    "Wambier" pertence a "Bruno Wambier Som".
 
     Pontua pela QUANTIDADE de tokens em comum, não pelo primeiro que bater: com
     "primeiro que bate", a regra de "Thiago Moyses" ia parar em "Cristina Moyses",

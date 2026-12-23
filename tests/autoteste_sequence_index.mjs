@@ -477,6 +477,19 @@ console.log("\n--- PARTE 7: Detectores puros (through edit, micro-gap, duplicado
     const gaps = findMicroGaps(seq.cuts, 24);
     assert.deepEqual(gaps.map(g => `${g.trackId}:${g.startFrame}-${g.endFrame}`), ["V1:96-99"], "só o gap de 3f vira micro-gap (o de 10f não)");
 
+    // Legendas: o respiro de 2f é proposital (gap_quadros); títulos comuns seguem acusando
+    {
+        const texto = (id, ini, legenda) => ({ id, type: "text", text: id, track: "T2", timelineStartFrame: ini, inFrame: 0, outFrame: 48, ...(legenda ? { legenda: { modo: "classica" } } : {}) });
+        assert.deepEqual(findMicroGaps([texto("l1", 0, true), texto("l2", 50, true), texto("l3", 100, true)], 24), [], "respiro entre legendas não é micro-gap");
+        assert.deepEqual(findMicroGaps([texto("l1", 0, true), texto("t9", 50, false)], 24), [], "legenda → título também não acusa");
+        assert.equal(findMicroGaps([texto("t8", 0, false), texto("t9", 50, false)], 24).length, 1, "entre títulos comuns continua acusando");
+
+        const comLegendas = { ...seq, cuts: [...seq.cuts, texto("l1", 0, true), texto("l2", 50, true)] };
+        const linhas = buildSequenceIndexRows(comLegendas, catalog);
+        assert.deepEqual(linhas.filter(r => r.entryType === "gap").map(r => r.id), ["gap:V1:96"], "índice só mostra o gap do vídeo");
+        assert.equal(computeSequenceIndexSummary(linhas).gaps, 1, "chip Gaps não conta legendas");
+    }
+
     const dups = findDuplicateFrames(seq.cuts, 24, (tid) => seq.trackKindOf(tid));
     assert.deepEqual([...dups.keys()].sort(), ["c1", "c2", "c5"], "c5 repete trecho de c1 e c2; áudio não conta");
 

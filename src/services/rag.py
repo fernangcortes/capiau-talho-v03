@@ -31,7 +31,8 @@ def enrich_description(text: str, names: List[str], text_replacements: Optional[
 
     clean_names = []
     for n in names:
-        if n and n not in clean_names:
+        # "Pessoa Desconhecida (Grupo 3)" não é nome: inserido no meio da frase só atrapalha
+        if n and n not in clean_names and not n.startswith("Pessoa Desconhecida"):
             clean_names.append(n)
 
     # Idempotência: nomes que já constam no texto (ex: descrição persistida já
@@ -132,6 +133,20 @@ def enrich_description(text: str, names: List[str], text_replacements: Optional[
 class RAGService:
 
     @staticmethod
+    def _intercalar_origens(resultados: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Busca por pessoa: alterna fala dela, citação, vídeo e foto, para a primeira página não ser só rosto."""
+        filas: Dict[str, List[Dict[str, Any]]] = {"speaker": [], "mention": [], "broll": [], "photo": []}
+        resto = []
+        for r in resultados:
+            origem = r["payload"].get("match_source")
+            chave = r["payload"].get("media_type") if origem == "face" else origem
+            (filas[chave] if chave in filas and r.get("score", 0.0) >= 0.95 else resto).append(r)
+        saida = []
+        for k in range(max(len(f) for f in filas.values())):
+            saida += [f[k] for f in filas.values() if k < len(f)]
+        return saida + resto
+
+    @staticmethod
     def _mmr_rerank(results: List[Dict[str, Any]], query: str, lambda_: float = 0.7, pool: int = 40) -> List[Dict[str, Any]]:
         """Re-ranking Maximal Marginal Relevance: diversifica os resultados do topo.
 
@@ -186,8 +201,16 @@ class RAGService:
         project_id: int, query: str, media_type: Optional[str] = None,
         limit: int = 30, offset: int = 0, return_meta: bool = False
     ) -> Any:
-        """Realiza busca híbrida: cruzando rostos/falantes no SQLite e vetores no Qdrant."""
+        """Realiza busca híbrida: cruzando rostos/falantes no SQLite e vetores no Qdrant.
+
+        Quando a consulta é o nome (ou apelido, ou personagem) de alguém do projeto, entram também
+        as falas que citam a pessoa. media_type="person" devolve só isso: rosto, fala dela e citação.
+        """
+        from src.search import pessoas as busca_pessoas
         from src.search.semantic import QdrantUnavailableError
+        so_pessoa = media_type == "person"
+        if so_pessoa:
+            media_type = None
         face_results = []
         speaker_results = []
         index_status = "ok"
@@ -195,15 +218,20 @@ class RAGService:
         
         with get_db() as conn:
             cursor = conn.cursor()
-            
+            alvos = busca_pessoas.resolver(conn, project_id, query)
+            nomes_alvo = [p["nome"] for p in alvos]
+            e_o_nome = "(f.name LIKE ?" + (f" OR f.name IN ({','.join('?' * len(nomes_alvo))})" if nomes_alvo else "") + ")"
+            fala_dele = e_o_nome.replace("f.name", "speaker_id")
+            citacoes = busca_pessoas.falas_que_citam(conn, project_id, alvos) if alvos and media_type in (None, "", "video", "interview") else []
+
             # 1. Busca rostos identificados pelo nome no SQLite
             if not media_type or media_type == "photo":
-                cursor.execute("""
+                cursor.execute(f"""
                     SELECT f.id as face_id, f.photo_id, p.filename, p.filepath, p.description, p.tags
                     FROM face f
                     JOIN photo p ON f.photo_id = p.id
-                    WHERE f.project_id = ? AND f.name LIKE ? AND f.name != 'Não Relevante' AND f.name != 'Não é Rosto'
-                """, (project_id, f"%{query}%"))
+                    WHERE f.project_id = ? AND {e_o_nome} AND f.name != 'Não Relevante' AND f.name != 'Não é Rosto'
+                """, (project_id, f"%{query}%", *nomes_alvo))
                 photo_rows = cursor.fetchall()
                 for pr in photo_rows:
                     # Obter todos os rostos rotulados nesta foto
@@ -227,21 +255,22 @@ class RAGService:
                     })
                 
             if not media_type or media_type in ["video", "broll"]:
-                cursor.execute("""
+                cursor.execute(f"""
                     SELECT f.id as face_id, f.video_id, f.timestamp, v.filename, v.filepath, v.description, v.tags
                     FROM face f
                     JOIN video v ON f.video_id = v.id
-                    WHERE f.project_id = ? AND f.name LIKE ? AND f.name != 'Não Relevante' AND f.name != 'Não é Rosto'
-                """, (project_id, f"%{query}%"))
+                    WHERE f.project_id = ? AND {e_o_nome} AND f.name != 'Não Relevante' AND f.name != 'Não é Rosto'
+                """, (project_id, f"%{query}%", *nomes_alvo))
                 video_face_rows = cursor.fetchall()
+                # Descrição real dos quadros, do Qdrant: uma leitura para todos os vídeos
+                quadros_do_video: Dict[int, List[Any]] = {}
+                if video_face_rows:
+                    for ponto in SemanticSearch.get_instance().quadros_dos_videos(project_id, {r["video_id"] for r in video_face_rows}):
+                        quadros_do_video.setdefault(ponto.payload.get("video_id"), []).append(ponto)
                 for vr in video_face_rows:
-                    # Obter a descrição real do frame a partir do Qdrant
-                    frame_desc = ""
-                    try:
-                        search_engine = SemanticSearch.get_instance()
-                        frame_desc = search_engine.get_video_vision_frame_description(project_id, vr["video_id"], vr["timestamp"])
-                    except Exception:
-                        pass
+                    perto = min(((abs((p.payload.get("start_time") or 0.0) - (vr["timestamp"] or 0.0)), p.payload.get("text") or "")
+                                 for p in quadros_do_video.get(vr["video_id"], ())), default=(9.0, ""), key=lambda x: x[0])
+                    frame_desc = perto[1] if perto[0] < 1.0 else ""
                     
                     if not frame_desc:
                         frame_desc = vr["description"] or "Trecho de vídeo sem descrição."
@@ -282,12 +311,12 @@ class RAGService:
 
             # 2. Busca trechos falados pelo nome do falante (speaker_id)
             if not media_type or media_type in ["video", "interview"]:
-                cursor.execute("""
+                cursor.execute(f"""
                     SELECT DISTINCT video_id, speaker_id, MIN(start_time) as min_start, MAX(end_time) as max_end
                     FROM transcript
-                    WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) AND speaker_id LIKE ?
+                    WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) AND {fala_dele}
                     GROUP BY video_id, speaker_id
-                """, (project_id, f"%{query}%"))
+                """, (project_id, f"%{query}%", *nomes_alvo))
                 speaker_rows = cursor.fetchall()
                 for sr in speaker_rows:
                     cursor.execute("""
@@ -314,9 +343,10 @@ class RAGService:
         # 3. Busca semântica no Qdrant
         results = []
         try:
-            search_engine = SemanticSearch.get_instance()
-            qdrant_limit = max(200, offset * 5 + limit * 10)
-            results = search_engine.search(project_id, query, media_type=media_type, limit=qdrant_limit)
+            if not so_pessoa:
+                search_engine = SemanticSearch.get_instance()
+                qdrant_limit = max(200, offset * 5 + limit * 10)
+                results = search_engine.search(project_id, query, media_type=media_type, limit=qdrant_limit)
         except QdrantUnavailableError as qe:
             index_status = "unavailable"
             warning = f"Índice de busca indisponível — {qe}"
@@ -331,7 +361,7 @@ class RAGService:
         try:
             S_clip = SettingsService.get_settings(project_id)
             img_weight = S_clip.get("search.image_weight")
-            if S_clip.get("clip.enabled") and img_weight > 0 and media_type != "interview":
+            if S_clip.get("clip.enabled") and img_weight > 0 and media_type != "interview" and not so_pessoa:
                 from src.search.image_semantic import ImageSearch
                 for vh in ImageSearch.get_instance().search_text(project_id, query, limit=30):
                     vp = dict(vh.get("payload") or {})
@@ -350,7 +380,7 @@ class RAGService:
 
         # 4. Mescla resultados agrupando ocorrências por mídia
         media_groups = {} # key -> list of results
-        all_candidates = face_results + speaker_results + results + visual_results
+        all_candidates = face_results + speaker_results + citacoes + results + visual_results
         
         for r in all_candidates:
             payload = r.get("payload", {})
@@ -418,6 +448,9 @@ class RAGService:
                                 payload["proxy_path"] = f"/proxies/{proxy_relative}"
                             else:
                                 payload["proxy_path"] = None
+                elif m_type == "doc":
+                    doc_row = cursor.execute("SELECT doc_type FROM production_doc WHERE id = ?", (payload.get("doc_id"),)).fetchone()
+                    payload["doc_type"] = doc_row["doc_type"] if doc_row else None
                 elif m_type == "broll" or m_type == "video":
                     video_id = payload.get("video_id")
                     timestamp = payload.get("start_time")
@@ -439,6 +472,9 @@ class RAGService:
                         raw_desc = payload.get("text", "")
                         payload["text"] = enrich_description(raw_desc, names, text_replacements=replacements)
 
+
+        if alvos:
+            final_results = RAGService._intercalar_origens(final_results)
 
         # 6. Diversificação MMR: evita que resultados quase idênticos monopolizem o topo
         try:
@@ -465,6 +501,8 @@ class RAGService:
                 r["explanation"] = "Presença confirmada do personagem no frame (reconhecimento facial)."
             elif payload.get("match_source") == "speaker":
                 r["explanation"] = "Trecho do depoimento falado pelo personagem pesquisado."
+            elif payload.get("match_source") == "mention":
+                r["explanation"] = payload.get("porque") or "Fala que cita a pessoa pesquisada."
             elif payload.get("match_source") == "clip":
                 r["explanation"] = f"Correspondência visual (CLIP) de {score_val*100:.0f}% com os termos da busca."
             else:

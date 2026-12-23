@@ -203,8 +203,8 @@ console.log("  ✔ Arraste fluido de par A/V e transição de cursores grab/grab
 console.log("\n4. Validando cache-busters no index.html...");
 const htmlPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "index.html");
 const html = readFileSync(htmlPath, "utf8");
-assert.ok(/styles\.css\?v=(?:3[6-9]|[4-9]\d)/.test(html), "styles.css deve estar em ?v>=36");
-assert.ok(/main\.js\?v=(?:3[6-9]|[4-9]\d)/.test(html), "main.js deve estar em ?v>=36");
+assert.ok(/styles\.css\?v=(?:3[6-9]|[4-9]\d|\d{3,})/.test(html), "styles.css deve estar em ?v>=36");
+assert.ok(/main\.js\?v=(?:3[6-9]|[4-9]\d|\d{3,})/.test(html), "main.js deve estar em ?v>=36");
 console.log("  ✔ Cache-busters atualizados para v>=36.");
 
 console.log("\n============================================================");

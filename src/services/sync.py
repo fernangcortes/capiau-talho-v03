@@ -229,7 +229,7 @@ def _enqueue_qdrant_outbox(
 
 
 class SyncService:
-    # Ordem topológica das 29 tabelas pertencentes a um projeto
+    # Ordem topológica das 30 tabelas pertencentes a um projeto
     PROJECT_TABLES: Tuple[str, ...] = (
         "project",
         "media_bin",
@@ -255,6 +255,7 @@ class SyncService:
         "relation",
         "project_setting",
         "transcript_entity",
+        "transcript_correcao",
         "video_metadata_history",
         "audio_render",
         "detected_object",
@@ -294,6 +295,7 @@ class SyncService:
         "relation": "relations",
         "project_setting": "project_setting",
         "transcript_entity": "transcript_entity",
+        "transcript_correcao": "transcript_correcao",
         "video_metadata_history": "video_metadata_history",
         "audio_render": "audio_render",
         "detected_object": "detected_object",
@@ -323,7 +325,7 @@ class SyncService:
 
     @classmethod
     def get_project_all_data(cls, project_id: int) -> Optional[Dict[str, Any]]:
-        """Coleta todas as 29 tabelas relacionais do projeto e broll_frames do Qdrant."""
+        """Coleta todas as 30 tabelas relacionais do projeto e broll_frames do Qdrant."""
         with get_db() as conn:
             cursor = conn.cursor()
 
@@ -381,6 +383,10 @@ class SyncService:
                 "project_setting": ("SELECT * FROM project_setting WHERE project_id = ? ORDER BY key", (project_id,)),
                 "transcript_entity": (
                     "SELECT * FROM transcript_entity WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) ORDER BY id",
+                    (project_id,),
+                ),
+                "transcript_correcao": (
+                    "SELECT * FROM transcript_correcao WHERE video_id IN (SELECT id FROM video WHERE project_id = ?) ORDER BY id",
                     (project_id,),
                 ),
                 "video_metadata_history": (
@@ -1015,6 +1021,12 @@ class SyncService:
                         overrides={"video_id": new_vid},
                     )
 
+                # 24b. transcript_correcao: como o transcritor tinha escrito cada nome corrigido
+                for tc in cls._extract_table_rows(data, "transcript_correcao"):
+                    new_vid = video_id_map.get(int(tc["video_id"])) if tc.get("video_id") is not None else None
+                    if new_vid:
+                        _insert_mapped_row(cursor, "transcript_correcao", cols_cache["transcript_correcao"], tc, overrides={"video_id": new_vid})
+
                 # 25. video_metadata_history
                 for vmh in cls._extract_table_rows(data, "video_metadata_history"):
                     old_vid = vmh.get("video_id")
@@ -1116,12 +1128,12 @@ class SyncService:
                                 _atomic_copy_file(src_photo, dest_photo, created_files)
                                 copied_files.append(str(dest_photo))
 
-                # Prepara diálogos das entrevistas antes do commit (usados após o commit)
-                interview_dialogues: List[Tuple[int, List[Dict[str, Any]]]] = []
+                # Prepara as falas das entrevistas antes do commit (usados após o commit)
+                interview_words: List[Tuple[int, List[Dict[str, Any]]]] = []
                 for new_vid_id in interview_video_ids:
-                    dialogues = NarrativeRepository.get_transcript_dialogues(conn, new_vid_id)
-                    if dialogues:
-                        interview_dialogues.append((new_vid_id, dialogues))
+                    palavras = NarrativeRepository.get_transcript_words(conn, new_vid_id)
+                    if palavras:
+                        interview_words.append((new_vid_id, palavras))
 
                 conn.commit()
             except Exception:
@@ -1176,13 +1188,13 @@ class SyncService:
             except Exception as q_err:
                 pending_outbox_items.append(("doc", new_doc_id, "index_doc", str(q_err)))
 
-        for new_vid_id, dialogues in interview_dialogues:
+        for new_vid_id, palavras in interview_words:
             if init_err is not None:
                 pending_outbox_items.append(("video", new_vid_id, "index_transcript", init_err))
                 continue
             try:
                 _ensure_qdrant_available(search_engine)
-                search_engine.index_transcript_chunks(new_project_id, new_vid_id, dialogues, "interview")
+                search_engine.index_transcript_chunks(new_project_id, new_vid_id, palavras, "interview")
             except Exception as q_err:
                 pending_outbox_items.append(("video", new_vid_id, "index_transcript", str(q_err)))
 
@@ -1333,10 +1345,10 @@ class SyncService:
                                 d_row["content"],
                             )
                     elif op == "index_transcript" and media_id is not None:
-                        dialogues = NarrativeRepository.get_transcript_dialogues(conn, media_id)
-                        if dialogues:
+                        palavras = NarrativeRepository.get_transcript_words(conn, media_id)
+                        if palavras:
                             search_engine.index_transcript_chunks(
-                                proj_id, media_id, dialogues, "interview"
+                                proj_id, media_id, palavras, "interview"
                             )
                     else:
                         raise ValueError(f"Operação de outbox desconhecida: {op}")

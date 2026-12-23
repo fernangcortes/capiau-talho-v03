@@ -145,6 +145,7 @@
         const root = $("[data-bs]");
         if (!root) return;
         const qEl = $("[data-bs-q]", root), caret = $(".bs-caret", root), count = $("[data-bs-count]", root);
+        const modo = $("[data-bs-modo]", root), total = (d) => d.exata || `${d.res.length} trechos`;
         const list = $("[data-bs-results]", root), sim = $("[data-bs-sim]", root);
         const simBtn = $("[data-bs-simbtn]", root), simRow = $("[data-bs-simrow]", root);
         const pills = $$("[data-q]", root);
@@ -165,13 +166,21 @@
                 { t: "Oficina: mãos ajustando o toca-discos", tc: "00:27:40:11", k: ["visual"], th: "workshop", s: 0.84 },
                 { t: "Ana fala da coleção de discos", tc: "00:33:18:05", k: ["speech"], th: "warm", s: 0.71 }],
               sim: ["vinyl", "workshop", "warm", "street"] },
+            // Entre aspas: palavras exatas na fala, com total e sem pontuação de semelhança
+            { q: "“som foi” “câmera foi”", exata: "42 trechos em 36 vídeos", res: [
+                { t: "“…silêncio no set. <b>Som foi</b>. Claquete…”", tc: "00:00:41:10", k: ["speech"], th: "night" },
+                { t: "“Tá valendo? <b>Câmera foi</b>, ação!”", tc: "00:04:58:14", k: ["speech"], th: "director" },
+                { t: "“…<b>câmera foi</b>. Pode ir, gente…”", tc: "00:12:03:02", k: ["speech"], th: "warm" }],
+              sim: [] },
         ];
         const fmt = (v) => v.toFixed(2).replace(".", ",");
         let qi = 0, ph = 0, auto = true, built = 0, stat = true;
         const build = (i) => {
             const d = Q[i];
-            list.innerHTML = d.res.map((r, k) => `<li class="bs-res" style="--i: ${k}"><span class="th th--${r.th}"></span><span class="bs-res__main"><span class="bs-res__t">${r.t}</span><span class="bs-res__m"><span class="mono">${r.tc}</span>${r.k.map((x) => `<span class="bs-k ${KIND[x][0]}">${KIND[x][1]}</span>`).join("")}</span></span><span class="bs-score"><b>${fmt(r.s)}</b><i style="--s: ${r.s}"></i></span></li>`).join("");
+            list.innerHTML = d.res.map((r, k) => `<li class="bs-res" style="--i: ${k}"><span class="th th--${r.th}"></span><span class="bs-res__main"><span class="bs-res__t">${r.t}</span><span class="bs-res__m"><span class="mono">${r.tc}</span>${r.k.map((x) => `<span class="bs-k ${KIND[x][0]}">${KIND[x][1]}</span>`).join("")}</span></span>${d.exata ? "" : `<span class="bs-score"><b>${fmt(r.s)}</b><i style="--s: ${r.s}"></i></span>`}</li>`).join("");
             simRow.innerHTML = d.sim.map((s) => `<span class="th th--${s}"></span>`).join("");
+            sim.hidden = !!d.exata;
+            modo.textContent = d.exata ? "palavras exatas" : "por significado";
             built = i;
         };
         const setPressed = () => pills.forEach((p, k) => p.setAttribute("aria-pressed", String(k === qi)));
@@ -183,7 +192,7 @@
             $$(".bs-res", list).forEach((li) => li.classList.add("is-on"));
             sim.classList.add("is-on", "is-btn");
             simBtn.classList.remove("is-press");
-            count.textContent = `${Q[qi].res.length} trechos`;
+            count.textContent = total(Q[qi]);
         };
         const start = (i) => {
             qi = i; ph = 0; setPressed();
@@ -205,7 +214,7 @@
             if (ph >= te + 0.1 && ph < te + 0.35) count.textContent = "buscando…";
             if (ph >= te + 0.35 && list.firstElementChild && !list.firstElementChild.classList.contains("is-on")) {
                 $$(".bs-res", list).forEach((li) => li.classList.add("is-on"));
-                count.textContent = `${d.res.length} trechos`;
+                count.textContent = total(d);
             }
             if (ph >= te + 1.4) sim.classList.add("is-btn");
             simBtn.classList.toggle("is-press", ph >= te + 1.9 && ph < te + 2.15);

@@ -76,8 +76,8 @@ assert.ok(slipBtnMatch, "Botão #btn-tool-slip deve existir no index.html");
 const slipBtnHTML = slipBtnMatch[0];
 assert.ok(slipBtnHTML.includes("data-tooltip"), "#btn-tool-slip deve conter data-tooltip explicativo");
 assert.ok(slipBtnHTML.includes("<svg"), "#btn-tool-slip deve conter SVG inline para fidelidade vetorial");
-assert.ok(/styles\.css\?v=(?:2[5-9]|[3-9]\d)/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=25");
-assert.ok(/main\.js\?v=(?:2[5-9]|[3-9]\d)/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=25");
+assert.ok(/styles\.css\?v=(?:2[5-9]|[3-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de styles.css deve estar em ?v>=25");
+assert.ok(/main\.js\?v=(?:2[5-9]|[3-9]\d|\d{3,})/.test(htmlContent), "Cache-buster de main.js deve estar em ?v>=25");
 console.log("  ✔ Elemento #btn-tool-slip, SVG inline e cache-busters v>=25 validados.");
 
 // 1.2 Regras CSS no styles.css

@@ -306,10 +306,10 @@ class TestFacialBiometrics512:
 # ── Testes 4: Governança de Prompts & Personas Editoriais ─────────────────────
 
 class TestPromptGovernanceAndPersonas:
-    def test_catalog_has_all_20_prompts(self):
-        """Verifica a integridade absoluta dos 20 prompts oficiais do PROMPT_REGISTRY."""
+    def test_catalog_has_all_prompts(self):
+        """Verifica a integridade absoluta dos 21 prompts oficiais do PROMPT_REGISTRY."""
         expected_prompts = {
-            "vision", "photo_vision", "triage", "triage_batch_title", "enrichment_rewrite",
+            "vision", "photo_vision", "triage", "triage_batch_title", "enrichment_rewrite", "video_names",
             "interview_summary", "broll_summary", "video_summary", "theme_naming", "theme_clustering",
             "script_format_detect", "script_extract", "timeline_suggestion",
             "persona.montadora", "persona.diretora", "persona.sound_designer", "persona.colorista",
@@ -317,10 +317,10 @@ class TestPromptGovernanceAndPersonas:
         }
         actual_prompts = set(PROMPT_REGISTRY.keys())
         assert actual_prompts == expected_prompts, f"Diferença no catálogo de prompts: {actual_prompts ^ expected_prompts}"
-        assert len(PROMPT_REGISTRY) == 20
+        assert len(PROMPT_REGISTRY) == 21
 
     def test_all_prompts_pass_template_validation(self):
-        """Valida que todos os 20 prompts possuem seus placeholders obrigatórios presentes."""
+        """Valida que todos os prompts possuem seus placeholders obrigatórios presentes."""
         for prompt_id, entry in PROMPT_REGISTRY.items():
             valid, err = validate_template(prompt_id, entry["default"])
             assert valid is True, f"Falha de validação no prompt '{prompt_id}': {err}"
@@ -464,7 +464,7 @@ class TestSettingsDynamicResolution:
     def test_settings_registry_has_2026_keys(self):
         reg_map = get_registry_map()
         expected_keys = [
-            "api.gemini_key", "api.typesafe_key",
+            "api.gemini_key", "api.deepseek_key", "api.typesafe_key",
             "api.assemblyai_key", "api.deepgram_key", "api.auphonic_key",
             "object.detector_engine", "object.min_confidence", "object.classes_filter",
             "triage.system1_enabled", "triage.escalation_threshold",
@@ -474,7 +474,7 @@ class TestSettingsDynamicResolution:
         for k in expected_keys:
             assert k in reg_map, f"Configuração obrigatória '{k}' não registrada no SETTINGS_REGISTRY"
         removed_keys = [
-            "api.anthropic_key", "api.deepseek_key", "api.nvidia_nim_key", "api.local_vlm_endpoint",
+            "api.anthropic_key", "api.nvidia_nim_key", "api.local_vlm_endpoint",
             "object.execution_mode", "object.auto_crop", "object.link_script_props",
             "faces.recognition_confidence",
         ]

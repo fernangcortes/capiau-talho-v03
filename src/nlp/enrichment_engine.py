@@ -161,11 +161,20 @@ def _rewrite_with_fallback(
     return enrich_description(original, names, text_replacements=replacements)
 
 
+def _ja_tem_os_nomes(atual: str, cru: str, entities: List[Dict[str, str]], anteriores: Any) -> bool:
+    """Dispensa a IA: a descrição original já traz todos os nomes, ou o texto já foi reescrito
+    com exatamente estas pessoas."""
+    nomes = [e["name"] for e in entities]
+    if isinstance(anteriores, list) and anteriores:
+        return set(anteriores) == set(nomes)
+    return atual.strip() == cru.strip() and all(n in atual for n in nomes)
+
+
 def enrich_video_frames(project_id: int, video_id: int, only_timestamps: Optional[List[float]] = None, tolerance: float = 5.0, task_key: Optional[str] = None) -> int:
     """Enriquece e reindexa as descrições de frames de um vídeo B-roll.
 
     only_timestamps: restringe aos frames próximos desses tempos. None = varre o vídeo inteiro.
-    Retorna o número de frames reescritos.
+    Retorna o número de frames reescritos ou devolvidos ao texto original.
     """
     from src.search.semantic import SemanticSearch
     from src.core.tasks import TASK_MANAGER
@@ -181,6 +190,7 @@ def enrich_video_frames(project_id: int, video_id: int, only_timestamps: Optiona
 
     # 1. Coleta todas as informações necessárias do SQLite de forma rápida
     tasks = []
+    restaurar = []
     with get_db() as conn:
         for point in points:
             payload = point.payload or {}
@@ -193,16 +203,20 @@ def enrich_video_frames(project_id: int, video_id: int, only_timestamps: Optiona
             data = EntityRepository.get_entities_for_media(conn, video_id=video_id, timestamp=ts, tolerance=tolerance)
             entities = data["entities"]
             replacements = data["replacements"]
-            if not entities and not replacements:
-                continue
-
             raw_text = payload.get("raw_text") or payload.get("text") or ""
             if not raw_text:
+                continue
+            if not entities and not replacements:
+                # Como em enrich_photo: nome que não vale mais sai, e volta o texto original
+                if payload.get("enrich_key") and payload.get("text") != raw_text:
+                    restaurar.append((point, raw_text))
                 continue
 
             key = _enrich_key(raw_text, entities, replacements)
             if payload.get("enrich_key") == key:
                 continue  # já enriquecido com este mesmo conjunto de entidades
+            if not replacements and _ja_tem_os_nomes(payload.get("text") or "", raw_text, entities, payload.get("entity_names")):
+                continue
 
             tasks.append({
                 "point": point,
@@ -213,10 +227,14 @@ def enrich_video_frames(project_id: int, video_id: int, only_timestamps: Optiona
                 "key": key
             })
 
+    for point, raw_text in restaurar:
+        limpo = {k: v for k, v in (point.payload or {}).items() if k not in ("enrich_key", "entity_names")}
+        search_engine.update_point_text(point.id, limpo, raw_text)
+
     if not tasks:
         msg = f"[VIDEO #{video_id}] Todos os frames já estão com descrições atualizadas."
         if task_key: TASK_MANAGER.add_log(task_key, msg, "INFO")
-        return 0
+        return len(restaurar)
 
     if task_key:
         TASK_MANAGER.add_log(task_key, f"[VIDEO #{video_id}] {len(tasks)} frames requerem reescrita por LLM.", "SCAN")
@@ -269,7 +287,55 @@ def enrich_video_frames(project_id: int, video_id: int, only_timestamps: Optiona
             results = pool.map(_process_task, tasks)
             updated = sum(1 for r in results if r)
 
-    return updated
+    return updated + len(restaurar)
+
+
+def revisar_texto_do_video(project_id: int, video_id: int, task_key: Optional[str] = None) -> bool:
+    """Põe os nomes confirmados no título, na descrição e no resumo, sem refazer o texto.
+
+    Texto escrito por uma pessoa não é tocado. A versão anterior fica no histórico do vídeo.
+    """
+    from src.core.tasks import TASK_MANAGER
+    from src.db.repositories.media import MediaRepository
+    from src.nlp.llm_text import call_text_llm
+    from src.nlp.prompt_templates import get_video_names_prompt
+    from src.search.semantic import SemanticSearch
+    from src.services.settings_service import SettingsService
+
+    with get_db() as conn:
+        row = conn.execute("SELECT title, description, summary, tags, metadata_origem FROM video WHERE id = ?", (video_id,)).fetchone()
+    if not row or row["metadata_origem"] == "humano" or not (row["summary"] or row["description"]):
+        return False
+    quadros = sorted(((p.payload or {}) for p in SemanticSearch.get_instance().get_video_vision_points(project_id, video_id)),
+                     key=lambda q: q.get("start_time") or 0.0)
+    quadros = [q for q in quadros if q.get("entity_names")]
+    nomes = sorted({n for q in quadros for n in q["entity_names"]})
+    atual = {"titulo": row["title"] or "", "descricao": row["description"] or "", "resumo": row["summary"] or ""}
+    if not nomes or all(n in " ".join(atual.values()) for n in nomes):
+        return False
+    passo = max(1, -(-len(quadros) // 40))
+    linhas = "\n".join(f"[{q.get('start_time') or 0:.1f}s] {q.get('text', '')}" for q in quadros[::passo])
+    dados, _ = call_text_llm(get_video_names_prompt(json.dumps(atual, ensure_ascii=False, indent=1), nomes, linhas, project_id),
+                             project_id=project_id, log_prefix="Nomes", max_tokens=3000, timeout=60,
+                             nivel_raciocinio=SettingsService.get_settings(project_id).get("llm.text_reasoning"))
+    novo = {k: (dados or {}).get(k) for k in atual}
+    if isinstance(novo["resumo"], list):
+        novo["resumo"] = "\n".join(str(x) if str(x).startswith("-") else f"- {x}" for x in novo["resumo"])
+    for k, antes in atual.items():
+        # Resposta vazia, cortada ou reescrita demais: fica o texto que estava
+        if not isinstance(novo[k], str) or not antes or not novo[k].strip() \
+                or not 0.6 * len(antes) - 20 <= len(novo[k].strip()) <= 1.6 * len(antes) + 40:
+            novo[k] = antes
+        novo[k] = novo[k].strip()
+    if novo == {k: v.strip() for k, v in atual.items()}:
+        return False
+    with get_db() as conn:
+        tags = json.loads(row["tags"] or "[]")
+        MediaRepository.update_video_metadata(conn, video_id, novo["descricao"], novo["resumo"], tags, title=novo["titulo"])
+        conn.commit()
+    if task_key:
+        TASK_MANAGER.add_log(task_key, f"[VIDEO #{video_id}] Título e resumo com os nomes: {', '.join(nomes)}", "SUCCESS")
+    return True
 
 
 def enrich_photo(project_id: int, photo_id: int, task_key: Optional[str] = None) -> bool:
@@ -314,6 +380,12 @@ def enrich_photo(project_id: int, photo_id: int, task_key: Optional[str] = None)
         enriched = raw
     else:
         names = [e["name"] for e in entities]
+        if not replacements:
+            ponto = SemanticSearch.get_instance().get_photo_point(project_id, photo_id)
+            anteriores = (ponto.payload or {}).get("entity_names") if ponto else None
+            if _ja_tem_os_nomes(current, raw, entities, anteriores):
+                if task_key: TASK_MANAGER.add_log(task_key, f"[PHOTO #{photo_id}] Nomes já estão na descrição.", "INFO")
+                return False
         if task_key:
             TASK_MANAGER.add_log(task_key, f"[PHOTO #{photo_id}] Solicitando reescrita LLM para entidades: {names}", "PHOTO")
 
@@ -441,16 +513,27 @@ def enrich_project(project_id: int, task_key: Optional[str] = None) -> Dict[str,
 
     photos_done = 0
     frames_done = 0
+    videos_done = 0
     try:
         with get_db() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM photo WHERE project_id = ?", (project_id,))
             photo_ids = [r["id"] for r in cursor.fetchall()]
+            from src.nlp.nomes_nos_textos import limpar_provisorios
+            limpos = limpar_provisorios(conn, project_id)
+            conn.commit()
             cursor.execute("SELECT id FROM video WHERE project_id = ?", (project_id,))
             video_ids = [r["id"] for r in cursor.fetchall()]
 
         total_items = len(photo_ids) + len(video_ids)
         processed = 0
+        if limpos:
+            from src.search.semantic import SemanticSearch
+            SemanticSearch.get_instance().trocar_nos_textos(project_id, limpos)
+            TASK_MANAGER.add_log(task_key, f"[SCAN] Nomes provisórios sem dono retirados de {len(limpos)} mídias.", "SCAN")
+
+        from src.services.nomes_sync import conferir_falas
+        conferir_falas(project_id, task_key)
 
         TASK_MANAGER.add_log(task_key, f"[SCAN] Total a verificar no projeto: {len(photo_ids)} fotos e {len(video_ids)} vídeos.", "SCAN")
 
@@ -473,12 +556,15 @@ def enrich_project(project_id: int, task_key: Optional[str] = None) -> Dict[str,
                 TASK_MANAGER.update_progress(task_key, round((processed / max(total_items, 1)) * 100.0, 1), "cancelled", task_type="enrich")
                 return {"photos": photos_done, "frames": frames_done}
 
-            frames_done += enrich_video_frames(project_id, vid, task_key=task_key)
+            quadros = enrich_video_frames(project_id, vid, task_key=task_key)
+            frames_done += quadros
+            if quadros:
+                videos_done += revisar_texto_do_video(project_id, vid, task_key=task_key)
             processed += 1
             percent = round((processed / max(total_items, 1)) * 100.0, 1)
             TASK_MANAGER.update_progress(task_key, percent, "running", task_type="enrich")
 
-        summary = f"[FINISHED] Sincronização do Projeto #{project_id} finalizada: {photos_done} fotos e {frames_done} frames atualizados no Qdrant."
+        summary = f"[FINISHED] Sincronização do Projeto #{project_id} finalizada: {photos_done} fotos, {frames_done} quadros e {videos_done} títulos/resumos atualizados."
         TASK_MANAGER.update_progress(task_key, 100.0, "finished", task_type="enrich", log_message=summary)
     except Exception as e:
         err_summary = f"[ERROR] Erro no enriquecimento do projeto #{project_id}: {e}"

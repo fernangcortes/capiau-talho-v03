@@ -478,6 +478,21 @@ CREATE TABLE IF NOT EXISTS video_metadata_history (
 );
 CREATE INDEX IF NOT EXISTS idx_vmh_video ON video_metadata_history(video_id, created_at DESC);
 
+-- Nome corrigido na fala transcrita (nlp/vocabulario.py): `transcript` guarda a palavra
+-- certa e aqui fica como o transcritor escreveu, para conferir e desfazer. Plano 4G.
+CREATE TABLE IF NOT EXISTS transcript_correcao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES video(id) ON DELETE CASCADE,
+    start_time REAL NOT NULL,
+    end_time REAL NOT NULL,
+    antes TEXT NOT NULL,
+    depois TEXT NOT NULL,
+    origem TEXT NOT NULL DEFAULT 'local',      -- quem corrigiu: local, api, mcp, humano, motor
+    status TEXT NOT NULL CHECK(status IN ('aplicada','sugerida','rejeitada','desfeita')) DEFAULT 'aplicada',
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_transcript_correcao_video ON transcript_correcao(video_id, start_time);
+
 -- Renderizacoes e analises de audio por intervalo de clipe
 -- (plano de ajustes de áudio, não versionado, secao 3 e Etapa 1). Na ETAPA 1 a linha guarda
 -- so o diagnostico: chain_json='[]', status='ready' e

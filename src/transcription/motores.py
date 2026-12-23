@@ -13,7 +13,7 @@ import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.media.ffmpeg import FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 
@@ -83,6 +83,7 @@ class OpcoesASR:
     max_falantes: Optional[int] = None
     detectar_entidades: bool = False
     whisper_modelo: str = "large-v3-turbo"
+    vocabulario: List[str] = field(default_factory=list)  # nomes do projeto (nlp/vocabulario.py)
 
 
 @dataclass
@@ -146,10 +147,32 @@ def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Opt
     return PlanoASR(transcricao=transcricao, diarizacao=diarizacao, avisos=avisos)
 
 
+# -- Nomes do projeto ----------------------------------------------------------------
+
+ASSEMBLYAI_MAX_TERMOS = 1000
+DEEPGRAM_MAX_LETRAS = 1000  # o teto é 500 tokens por pedido; nome próprio gasta cerca de 1 a cada 2 letras
+
+
+def vocabulario_do_motor(motor: str, termos: Sequence[str]) -> Optional[List[str]]:
+    """Os nomes que cabem no pedido deste motor; None quando ele não recebe nomes."""
+    if motor == MOTOR_ASSEMBLYAI:
+        return list(termos)[:ASSEMBLYAI_MAX_TERMOS]
+    if motor != MOTOR_DEEPGRAM:
+        return None
+    cabem, letras = [], 0
+    for t in termos:
+        letras += len(t) + 1
+        if letras > DEEPGRAM_MAX_LETRAS:
+            break
+        cabem.append(t)
+    return cabem
+
+
 # -- AssemblyAI ---------------------------------------------------------------------
 
 def montar_config_assemblyai(plano: PlanoASR, idioma: str, separar_falantes: bool,
-                             detectar_entidades: bool, max_falantes: Optional[int]) -> Dict[str, Any]:
+                             detectar_entidades: bool, max_falantes: Optional[int],
+                             vocabulario: Sequence[str] = ()) -> Dict[str, Any]:
     """Argumentos do ``aai.TranscriptionConfig`` para o plano resolvido.
 
     ``max_falantes`` vira teto (não número exato): ``speakers_expected``
@@ -166,6 +189,8 @@ def montar_config_assemblyai(plano: PlanoASR, idioma: str, separar_falantes: boo
     }
     if diarizar and max_falantes:
         cfg["speaker_options"] = {"max_speakers_expected": int(max_falantes)}
+    if vocabulario:
+        cfg["keyterms_prompt"] = vocabulario_do_motor(MOTOR_ASSEMBLYAI, vocabulario)
     return cfg
 
 
@@ -180,7 +205,7 @@ def transcrever_assemblyai(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chav
     import assemblyai as aai
 
     cfg = montar_config_assemblyai(plano, opcoes.idioma, opcoes.diarizar, opcoes.detectar_entidades,
-                                   opcoes.max_falantes)
+                                   opcoes.max_falantes, opcoes.vocabulario)
     if "speaker_options" in cfg:
         cfg["speaker_options"] = aai.SpeakerOptions(**cfg["speaker_options"])
     aai.settings.api_key = chave
@@ -215,12 +240,15 @@ def transcrever_assemblyai(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chav
 
 # -- Deepgram -----------------------------------------------------------------------
 
-def parametros_deepgram(plano: PlanoASR, opcoes: OpcoesASR) -> Dict[str, str]:
+def parametros_deepgram(plano: PlanoASR, opcoes: OpcoesASR) -> Dict[str, Any]:
     # Sem smart_format: ele liga a conversão para numerais, que em português troca o
     # artigo "uma" por "1" ("1 marca chinesa") -- medido em clipe real em 05/10/2026.
     params = {"model": DEEPGRAM_MODELO, "language": opcoes.idioma, "punctuate": "true"}
     if opcoes.diarizar and plano.diarizacao == DIARIZACAO_PROPRIA:
         params["diarize_model"] = "latest"
+    termos = vocabulario_do_motor(MOTOR_DEEPGRAM, opcoes.vocabulario)
+    if termos:
+        params["keyterm"] = termos  # o requests repete o parâmetro, um por termo
     return params
 
 
@@ -601,7 +629,7 @@ def repeticao_em_loop(palavras: List[Dict[str, Any]], max_n: int = 4, limite: in
 # AssemblyAI Universal-3.5 Pro: transcrição 0,21 + diarização 0,02 + entidades 0,08.
 # Deepgram Nova-3 pré-gravado, monolíngue: US$ 0,0043/min, diarização incluída.
 PRECO_HORA_USD = {
-    MOTOR_ASSEMBLYAI: {"base": 0.21, "diarizacao": 0.02, "entidades": 0.08},
+    MOTOR_ASSEMBLYAI: {"base": 0.21, "diarizacao": 0.02, "entidades": 0.08, "vocabulario": 0.05},
     MOTOR_DEEPGRAM: {"base": 0.0043 * 60},
 }
 
@@ -616,6 +644,8 @@ def preco_hora_usd(plano: PlanoASR, opcoes: OpcoesASR) -> float:
         total += tabela.get("diarizacao", 0.0)
     if opcoes.detectar_entidades:
         total += tabela.get("entidades", 0.0)
+    if opcoes.vocabulario:
+        total += tabela.get("vocabulario", 0.0)
     return round(total, 4)
 
 

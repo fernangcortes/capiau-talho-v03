@@ -17,6 +17,11 @@ class PipelineError(CapIAuError):
     pass
 
 
+class ThemeNamingError(PipelineError):
+    """A IA não nomeou todos os grupos: o recálculo para sem tocar nos temas atuais."""
+    pass
+
+
 class SearchError(CapIAuError):
     """Exceção para falhas ocorridas em buscas SQLite ou no Qdrant."""
     pass

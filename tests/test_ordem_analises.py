@@ -22,9 +22,7 @@ def banco(monkeypatch):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA_SQL)
-    # Coluna legada que o face_engine ainda usa (o banco real tem; o SCHEMA_SQL não)
-    conn.execute("ALTER TABLE face ADD COLUMN embedding TEXT")
-    conn.execute("ALTER TABLE video ADD COLUMN metadata_origem TEXT DEFAULT 'ia'")  # idem, só por migração
+    conn.execute("ALTER TABLE video ADD COLUMN metadata_origem TEXT DEFAULT 'ia'")  # no banco real vem por migração
     conn.execute("INSERT INTO project (id, name) VALUES (1, 'teste')")
     conn.execute("""INSERT INTO video (id, project_id, filename, filepath, hash, duration, category, video_type, status)
                     VALUES (7, 1, 'take.mp4', 'C:/nao/existe/take.mp4', 'h7', 20.0, 'cena', 'broll', 'analyzed')""")

@@ -17,7 +17,7 @@
     <!-- FontAwesome para ícones premium -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Estilos Customizados -->
-    <link rel="stylesheet" href="styles.css?v=98">
+    <link rel="stylesheet" href="styles.css?v=100">
     <link rel="stylesheet" href="theme.css?v=5">
     <script src="js/themeBoot.js?v=2"></script>
 </head>
@@ -104,12 +104,13 @@
 
             <div class="search-area glassmorphism">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input type="text" id="semantic-search-input" placeholder="Buscar falas ou B-roll…">
+                <input type="text" id="semantic-search-input" placeholder="Buscar falas ou B-roll…" data-tooltip="Entre aspas, acha todas as falas com as palavras exatas: &quot;som foi&quot; &quot;câmera foi&quot;">
                 <select id="search-filter" aria-label="Tipo de mídia">
                     <option value="">Todas as Mídias</option>
                     <option value="interview">Entrevistas (ASR)</option>
                     <option value="broll">Bastidores (B-roll)</option>
                     <option value="photo">Fotos de Set</option>
+                    <option value="person">Pessoas (rosto e fala)</option>
                 </select>
                 <!-- A busca roda no Enter; o botão fica para quem chama .click() -->
                 <button id="btn-search" class="btn-primary" hidden aria-hidden="true" tabindex="-1">
@@ -619,6 +620,10 @@
                                         <option value="other">Outros Documentos</option>
                                     </select>
                                 </div>
+                                <button id="btn-preparar-nomes" class="btn-secondary" aria-expanded="false" title="Elenco e equipe antes de transcrever: o transcritor recebe os nomes com a grafia certa" style="font-size: var(--fs-11); padding: var(--sp-8) var(--sp-12); display:flex; align-items:center; justify-content:center; gap:var(--sp-6);">
+                                    <i class="fa-solid fa-users"></i> Preparar nomes para transcrever
+                                </button>
+                                <div id="elenco-faixa" class="elenco-faixa" style="display:none;"></div>
                                 <button id="btn-open-credits-normalizer" class="btn-secondary" style="font-size: var(--fs-11); padding: var(--sp-8) var(--sp-12); display:flex; align-items:center; justify-content:center; gap:var(--sp-6); border: 1px solid var(--t-line-strong, rgba(245,158,11,0.4)); background: var(--t-tint-2, rgba(245,158,11,0.08)); color: #f59e0b; cursor: pointer; border-radius: 4px;">
                                     <i class="fa-solid fa-address-book"></i> Ficha Técnica & Créditos (IA)
                                 </button>
@@ -1588,11 +1593,16 @@
                                 <button id="btn-lote-fotos" class="flat-sub-btn violet-btn" data-tooltip="Analisar as fotos em lote no Google: metade do preço, resposta em até 24 h. Clique de novo para ver se está pronto e aplicar.">
                                     <i class="fa-solid fa-layer-group"></i> <span class="btn-text">Fotos em lote</span>
                                 </button>
+                                <button id="btn-lotes" class="flat-sub-btn violet-btn" aria-expanded="false" aria-controls="lotes-faixa" data-tooltip="Refazer só os quadros que citam um termo errado, ou os resumos, em lote e por menos da metade do preço">
+                                    <i class="fa-solid fa-rotate"></i> <span class="btn-text">Refazer em lote</span>
+                                </button>
                                 <button id="btn-reanalyze-beats-clip" class="flat-sub-btn violet-btn" data-tooltip="Reanalisar o clipe selecionado usando CLIP na deriva dos beats (mais preciso, porém mais lento)">
                                     <i class="fa-solid fa-clapperboard"></i> <span class="btn-text">Beats CLIP</span>
                                 </button>
                             </div>
                         </div>
+                        <!-- Refazer em lote (lotesPainel.js): abre aqui e empurra a lista -->
+                        <div id="lotes-faixa" class="lotes-faixa" style="display: none;"></div>
                         <!-- Feed de Visão IA -->
                         <div id="vision-feed-scroll" class="scrollable transcript-feed" style="flex: 1; overflow-y: auto; padding: var(--sp-14); min-height: 0;">
                             <div class="empty-state">
@@ -4145,7 +4155,7 @@
     </div>
 
     <!-- Lógica da Aplicação -->
-    <script type="module" src="js/main.js?v=83"></script>
+    <script type="module" src="js/main.js?v=87"></script>
 </body>
 </html>
 

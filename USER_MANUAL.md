@@ -33,6 +33,11 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Busca por palavras exatas na fala** | Escreva `"som foi" "câmera foi"` e veja todos os trechos em que aquilo foi dito, com o total. O Autoplay toca um atrás do outro, bom para compilados. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| **Nomes certos na fala e apelidos** | O Talho ensina os nomes do elenco ao transcritor e corrige a grafia que sair errada. Você pode cadastrar apelidos para a busca. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco) |
+| **Preparar nomes antes de transcrever** | Cole os créditos do filme, confira a lista e grave: o transcritor já começa sabendo os nomes do elenco, da equipe e das personagens. | [4.3](#43-nomes-e-apelidos-do-elenco) |
+| **Ficha técnica ligada ao cadastro** | A lista de nomes não some mais ao recarregar a página, e cada projeto mostra só os seus. A correção dos GCs não mexe em legendas nem capítulos. | [4.3](#43-nomes-e-apelidos-do-elenco), [17](#nomes-e-cargos-certos-nos-gcs) |
+| **Busca por pessoa** | O filtro **Pessoas** mostra onde alguém aparece, fala ou é citado, pelo nome, apelido ou personagem. | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
 | **Sequências em abas e clone isolado (IA)** | Várias timelines abertas ao mesmo tempo, copiar e colar entre elas e um clone para experimentar sem mexer na original. | [5.28](#528-várias-sequências-em-abas-e-clone-isolado-ia) |
 | **Índice de Sequência** | Uma tabela com todos os clipes e marcadores da timeline, com alertas de problemas (flash frames, micro-gaps, mídia offline, FPS diferente) e correção em lote. | [Seção 19](#19-índice-de-sequência) |
 | **Medidor estéreo, volume por pontos e Auto-Ducking** | O player ganhou medidor VU com pico e LED de clip; o volume pode variar por keyframes; a música abaixa sozinha sob a voz. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
@@ -43,6 +48,9 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 | **Movimento de câmera calibrado** | O detector foi recalibrado com marcações reais do *Making of Monstro*: agora separa planos estáveis, na mão, andando e gravações caóticas (provável REC sem querer), e acertou 79% em trechos novos, contra 24% antes. Fica desligado por padrão; o filtro de movimento está na busca visual da API e no agente. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **Modelos de IA atualizados** | O Gemini 2.5 Flash saiu do ar e foi trocado automaticamente pelo Gemini 3.1 Flash Lite na visão. Resumos e reescritas com o DeepSeek ficaram mais rápidos e baratos, com o raciocínio desligado por padrão. | [12.1](#121-modelos-de-visão-e-de-texto) |
 | **Gemini direto e fotos em lote** | Com a chave do Google AI Studio, as análises com modelos Gemini gastam o seu crédito do Google. As fotos podem ir em lote, pela metade do preço, com resposta em até 24 h. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [12.1](#121-modelos-de-visão-e-de-texto) |
+| **Refazer em lote** | A IA repetiu o mesmo engano em muitos vídeos? Escreva o termo errado e refaça só os quadros que o citam. Os resumos dos vídeos também podem ir em lote. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
+| **Entrevistas e conversa de set nos temas** | O recálculo dos temas reserva espaço para as falas de entrevista e para a conversa gravada nos B-rolls. Antes, os quadros e fotos ficavam com quase todo o espaço. | [2.4](#24-agrupamento-em-temas) |
+| **Temas protegidos quando a IA falha** | Se a IA não der nome a todos os grupos (por exemplo, com a chave no limite de gasto), o recálculo para, os temas atuais ficam como estavam e o motivo aparece na aba Tarefas. | [2.4](#24-agrupamento-em-temas) |
 | **Agentes externos (MCP)** | Claude Code, Cursor, Gemini CLI e outros clientes podem consultar o acervo e a timeline do Talho. | [Seção 20](#20-agentes-externos-mcp-e-webmcp) |
 | **Segurança local** | O servidor só aceita a própria máquina e as ações sensíveis pedem um token, que a interface busca sozinha. | [Seção 18](#18-instalação-e-inicialização-resumo) |
 
@@ -65,14 +73,15 @@ O caminho completo, do material bruto ao arquivo final:
 |---|---|---|
 | 1. Preparar | Dê nomes úteis aos arquivos e coloque-os em `watch/` | [Seção 1](#1-estrutura-de-pastas-e-organização-das-mídias) |
 | 2. Ingerir | Menu **Importar** › **Escanear a pasta watch/** | [2.1](#21-ingestão-de-mídias) |
-| 3. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
-| 4. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
-| 5. Buscar | Busca por significado e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
-| 6. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
-| 7. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
-| 8. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
-| 9. Salvar | Dê nome à sequência e clique em **Salvar** | [8.2](#82-salvamento-permanente-e-exportação) |
-| 10. Entregar | **Exportar vídeo** (MP4) ou enviar XML/OTIO/EDL ao seu editor | [Seção 16](#16-exportar-vídeo-render-da-timeline-em-mp4), [8.2](#82-salvamento-permanente-e-exportação) |
+| 3. Preparar nomes | Opcional: na aba **Docs**, **Preparar nomes para transcrever**, com os créditos ou uma lista | [4.3](#43-nomes-e-apelidos-do-elenco) |
+| 4. Transcrever | **Transcrever Vídeo Atual** e corrigir falantes | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
+| 5. Decupar | Análise visual dos B-rolls e fotos, rostos e temas | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos), [Seção 4](#4-mapeamento-de-rostos-objetos-e-desambiguação-rápida) |
+| 6. Buscar | Busca por significado, por palavras exatas ou por pessoa, e playlist de resultados | [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| 7. Montar | Arraste para a timeline, use a montagem de 3 pontos, peça ajuda ao agente | [Seção 3](#3-assistente-conversacional-de-edição-chat-agente-e-ghost-clips), [Seção 5](#5-timeline-multipista-gaps-sync-lock-e-jl-cuts) |
+| 8. Refinar | Velocidade, congelar quadro, recorte, títulos | [5.19](#519-velocidade-do-clipe-reprodução-reversa-e-preenchimento-de-lacunas), [Seção 11](#11-viewport-estável-alças-de-transformação-e-recorte-crop), [Seção 17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas) |
+| 9. Tratar o áudio | Diagnóstico, preset, prévia de 15 s | [Seção 6](#6-tratamento-de-áudio-diagnóstico-presets-e-comparação-ab) |
+| 10. Salvar | Dê nome à sequência e clique em **Salvar** | [8.2](#82-salvamento-permanente-e-exportação) |
+| 11. Entregar | **Exportar vídeo** (MP4) ou enviar XML/OTIO/EDL ao seu editor | [Seção 16](#16-exportar-vídeo-render-da-timeline-em-mp4), [8.2](#82-salvamento-permanente-e-exportação) |
 
 ---
 
@@ -146,6 +155,7 @@ Para a IA classificar seus clipes logo na ingestão:
 6. **Inspetor de Balão (waveform).** Clique com o botão direito sobre o nome de um falante em um balão de transcrição. Uma gaveta lateral mostra o **Inspetor de Fala**, com uma forma de onda interativa:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
+7. **Nomes certos na fala.** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI ou o Deepgram, que passam a reconhecê-los. Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo: "Rada" vira "Radha" se é assim que está no elenco. Por isso, vale pôr os nomes **antes** de transcrever: cole os créditos em [Preparar nomes](#43-nomes-e-apelidos-do-elenco). A janela da transcrição em lote diz quantos nomes serão ensinados. Se o projeto não tiver nenhum, ela e os botões de transcrever um vídeo só oferecem **Preparar nomes**; você também pode transcrever assim mesmo.
 
 > **Atenção:** a transcrição local conta agora com o **NVIDIA Parakeet TDT 0.6B v3** (`nvidia_parakeet`, 670 MB em *Configurações > Modelos locais*, ~13–15× tempo real na CPU em entrevistas limpas, sem separar falantes por conta própria). Para bastidor muito ruidoso ou com vozes sobrepostas, a **AssemblyAI** (nuvem, padrão) e o Whisper `large-v3-turbo` têm menor taxa de perda. Ao editar uma fala no texto, o Talho preserva os tempos das palavras inalteradas e refina bordas pela energia do áudio (com opção neural PT-BR sob demanda em Modelos locais).
 
@@ -154,25 +164,61 @@ Para a IA classificar seus clipes logo na ingestão:
 1. Os vídeos de B-roll são **segmentados em cortes reais** (shots). Planos-sequência longos são subdivididos em *beats* quando o conteúdo visual muda, e, se a opção *Segmentação: classificar movimento de câmera* estiver ligada, o sistema classifica o movimento de câmera de cada trecho: **estável** (tripé ou mão firme), **na mão**, **provável deslocamento** ou **provável REC sem querer** (movimento caótico). Em computador mais forte, *Segmentação: pares de quadros por trecho no movimento* mede mais quadros (padrão 10, até 60). A direção do pan e o zoom ainda não são detectados. Um quadro representativo de cada segmento é enviado ao modelo de visão configurado (padrão: Gemini 3.1 Flash Lite, direto no Google se houver chave, ou via OpenRouter). Cada resultado de busca abre exatamente o trecho do corte, não um intervalo arbitrário.
 2. A IA gera descrições narrativas e etiquetas visuais automáticas (ex.: câmera, luz, dolly).
 3. As fotos de set passam pela mesma análise e ficam catalogadas na aba **Fotos** com descrições ricas.
-4. **Fotos em lote no Google (metade do preço).** Exige a chave do Google e um modelo Gemini na visão. No painel **Controles Visão IA**, clique em **Fotos em lote** (ícone de camadas): o sistema mostra quantas fotos vão, o modelo e o custo estimado, e só envia depois da sua confirmação. A resposta chega em até 24 h, em geral bem antes, e você pode fechar o programa. Clique de novo no botão para ver se terminou e **aplicar**; nada muda nas fotos antes disso. Enquanto as respostas são gravadas, a busca semântica fica fora do ar e volta sozinha. Fotos de uma mesma rajada vão como um pedido só. Vídeos ainda não vão em lote.
-5. **Busca visual e "Encontrar Similares"** (sem custo de API): todo quadro de vídeo e foto também é indexado localmente por um modelo CLIP multilíngue. Isso permite buscar por conceito puramente visual (ex.: *"contraluz na janela"*) e usar o botão **Encontrar Similares**, disponível ao passar o mouse sobre os cartões de foto, no rodapé do visualizador (lightbox) e na aba **IA** do Inspetor de Mídia (que usa o quadro atual do player como referência).
+4. **Fotos em lote no Google (metade do preço).** Exige a chave do Google e um modelo Gemini na visão. No painel **Controles Visão IA**, clique em **Fotos em lote** (ícone de camadas): o sistema mostra quantas fotos vão, o modelo e o custo estimado, e só envia depois da sua confirmação. A resposta chega em até 24 h, em geral bem antes, e você pode fechar o programa. Clique de novo no botão para ver se terminou e **aplicar**; nada muda nas fotos antes disso. Enquanto as respostas são gravadas, a busca semântica fica fora do ar e volta sozinha. Fotos de uma mesma rajada vão como um pedido só. A primeira análise de um vídeo ainda não vai em lote.
+5. **Refazer em lote.** Na aba **Visão**, clique em **Refazer em lote** (ícone de seta circular). A faixa que se abre tem duas partes:
+   - **Quadros que citam:** para quando a IA repetiu um engano, como chamar toda lente de "33mm". Escreva o termo e veja quantos quadros e vídeos o citam, até três exemplos e o custo estimado. Se quiser, explique o engano em **Observação para a IA**; ela só usa a observação se combinar com a imagem. Exige a chave do Google e um modelo Gemini na visão.
+   - **Resumos dos vídeos:** cria os resumos que faltam ou, com **Refazer também os que já existem**, refaz todos. Título, descrição e resumo que você escreveu à mão ficam como estão. Usa o modelo de texto das Configurações, pela OpenRouter ou pelo Google.
+
+   O botão **Enviar** já mostra a quantidade e envia na hora, sem outra confirmação. A resposta chega em até 24 h, em geral bem antes, e você pode fechar o programa. Depois, abra a faixa de novo e clique em **Aplicar**; nada muda no projeto antes disso. **Descartar** desiste do lote, mas o que já foi processado pode ser cobrado. Durante o envio e a gravação das respostas, a busca semântica fica fora do ar e volta sozinha.
+6. **Busca visual e "Encontrar Similares"** (sem custo de API): todo quadro de vídeo e foto também é indexado localmente por um modelo CLIP multilíngue. Isso permite buscar por conceito puramente visual (ex.: *"contraluz na janela"*) e usar o botão **Encontrar Similares**, disponível ao passar o mouse sobre os cartões de foto, no rodapé do visualizador (lightbox) e na aba **IA** do Inspetor de Mídia (que usa o quadro atual do player como referência).
 
 ### 2.4 Agrupamento em temas
 
-1. Depois de transcrever as entrevistas principais, clique em **Organizar com IA** no cabeçalho.
-2. A IA lê as transcrições e propõe de 5 a 10 temas sobre o making of (ex.: *Lentes Anamórficas*, *Fotografia*, *Roteiro*), usando o modelo de texto configurado (veja a [seção 12](#12-seleção-de-modelos-de-ia-e-gestão-de-tarefas)).
+1. Depois de transcrever as entrevistas e analisar os B-rolls e as fotos, clique em **Organizar com IA** no cabeçalho.
+2. O Talho junta os trechos parecidos no seu próprio computador. A IA só dá nome a cada grupo (ex.: *Lentes Anamórficas*, *Fotografia*, *Roteiro*), com o modelo de texto configurado (veja a [seção 12](#12-seleção-de-modelos-de-ia-e-gestão-de-tarefas)).
 3. Os temas aparecem na aba **Temas** da barra lateral esquerda.
+
+Cada tipo de material tem seu próprio limite de grupos, e ficam os maiores: 40 para quadros e fotos, 20 para falas de entrevista e 10 para a conversa gravada nos B-rolls. Assim, um acervo com muitas imagens não deixa as entrevistas sem tema. Os limites ficam em **Configurações**, categoria **Temas & Busca** (Modo Profissional); com 0, aquele tipo de fala não cria temas.
+
+**Atenção:** cada recálculo refaz os trechos de todos os temas do projeto e apaga os temas que ficarem vazios. Transcrições, resumos e o índice de busca não mudam.
+
+**Se a IA falhar:** o Talho pede de novo, em até 3 rodadas, só os nomes que faltaram. Se algum grupo continuar sem nome, ou se não houver chave da OpenRouter, o recálculo para e os temas atuais ficam como estavam. A aba **Tarefas** mostra um cartão "Temas não recalculados" com o motivo, como o limite de gasto da chave. Resolva a causa e clique de novo em **Organizar com IA**.
 
 ### 2.5 Busca semântica híbrida e controles de playlist
 
-No campo de busca do topo, pesquise por conceitos (ex.: *"diretor falando sobre iluminação"* ou *"câmeras no set"*). A busca por significado retorna falas de entrevistas, quadros de B-roll e fotos no painel direito. Clicar em um resultado abre a mídia correspondente.
+O campo do topo procura de três jeitos. Digite, aperte `Enter`, e os resultados abrem no painel **Busca**, à direita.
+
+| Você quer… | Digite | O que volta |
+|---|---|---|
+| Achar **um** momento de que lembra mais ou menos | `diretor falando sobre iluminação` | Falas, B-rolls e fotos parecidos com a ideia, do mais para o menos parecido |
+| Reunir **todas** as vezes em que disseram algo | `"som foi" "câmera foi"` (com aspas) | A lista completa, com o total: *42 trechos em 36 vídeos* |
+| Achar onde uma pessoa aparece, fala ou é citada | `Ana`, com o filtro **Pessoas (rosto e fala)** | Rostos, falas dela e falas que a citam |
+
+**Por significado ou por palavras exatas?** A busca por significado entende a ideia, mas ordena por semelhança e nunca garante que mostrou tudo. A busca exata conta: ou a frase foi dita, ou não foi. Para um bordão de set, uma palavra-chave ou um compilado, use as aspas.
+
+**Como funciona a busca exata:**
+
+- Cada par de aspas é uma frase. Com várias, vale **qualquer uma** delas.
+- Maiúsculas, acentos e pontuação não importam: `camera foi` acha *"Câmera… foi!"*.
+- Só vale a palavra inteira, na mesma ordem. `corta` não acha *cortar*; escreva `"corta" "cortar"`.
+- O botão de **aspas**, no alto dos resultados, liga e desliga esse modo sem redigitar. Com ele ligado, separe as frases por vírgula.
+- Os ícones ao lado filtram por entrevistas, B-roll, fotos ou pessoas.
+- Acima de 500 trechos, aparecem os 500 primeiros e o total real.
+- Ela procura no que a **transcrição** escreveu. Vídeo sem transcrição não aparece, e uma palavra transcrita errada precisa ser procurada do jeito que está escrita, ou corrigida antes.
+- Não usa IA, não custa nada e funciona mesmo quando o índice de busca está indisponível.
+
+**Para montar um compilado:** busque as frases entre aspas, confira o total, clique em **Autoplay** e assista aos trechos em sequência. Se vier pouco, acrescente variações, como `"foi som"` ou `"câmera rodando"`.
+
+**Acervo indexado antes de 22/12/2026:** a busca por significado só conhecia o começo das falas longas. Para corrigir, feche o Talho e rode `python -m scripts.reindexar_falas --project N` (o número do projeto). A transcrição não muda.
+
+O que vale para todas:
 
 - **Agrupamento por arquivo.** Os resultados são deduplicados por mídia. Ocorrências adicionais do mesmo vídeo ficam numa seção expansível sob o cartão principal (**Ver mais ocorrências**).
 - **Pré-visualização ao passar o mouse.** Após 400 ms sobre um resultado, aparece um popover com um loop mudo de 5 segundos do trecho (ou a foto).
 - **Playlist e autoplay.** No topo dos resultados há os botões Retroceder, Autoplay e Avançar. Clicar em um cartão o destaca e ativa a playlist. No Autoplay, os vídeos tocam nos pontos certos e passam sozinhos ao próximo; as fotos ficam 4 segundos dentro da área do player.
 - **Abrir fotos no player.** Marque **Abrir fotos no player de vídeo** (na aba de fotos da biblioteca ou na barra de opções da busca; as duas caixas ficam sincronizadas) para que o clique em uma foto abra no player, e não no visualizador.
 - **Busca por similaridade em lote.** Selecione vários cartões na biblioteca e dispare a busca por similaridade visual; o sistema lista as mídias do acervo que mais se parecem com o conjunto.
-- **Explicações da busca (RAG).** Nos resultados da busca e nas recomendações da IA, uma breve justificativa diz *por que* aquele corte foi considerado relevante.
+- **Por que este resultado?** Na busca por significado, passe o mouse na nota do cartão para ver o tipo de correspondência: rosto, fala, imagem ou significado.
 - **Filtro por status.** O botão de status da barra da biblioteca alterna, a cada clique, entre *Todos os arquivos*, *Apenas analisados (IA)*, *Não analisados (pendentes)* e *Arquivos com erro*.
 
 ---
@@ -233,6 +279,33 @@ Na aba **Grupos de Rostos**, clique em **Desambiguação Rápida** para abrir o 
 - **Contexto ao passar o mouse.** Se uma miniatura estiver desfocada ou muito próxima, deixe o mouse sobre o cartão: um popover mostra a foto original completa ou um trecho de vídeo de 5 s em loop ao redor daquele quadro.
 - **Marcar como objeto ou rejeitar.** Clique no ícone vermelho de banir no canto do cartão. O diálogo pergunta se o elemento é um objeto relevante do cenário. Se for (ex.: câmera), digite o nome. Se for só ruído visual, deixe em branco e confirme: o elemento fica como *Não Relevante* e é ignorado pelas descrições da IA.
 - **Seleção em massa.** Selecione vários cartões e, na barra inferior, digite um nome e clique em **Aplicar** para nomear todos de uma vez. Se o nome já pertencer a outro grupo, os grupos são mesclados em segundo plano. **Descartar** rejeita todas as marcações selecionadas.
+
+### 4.3 Nomes e apelidos do elenco
+
+**Preparar os nomes antes de transcrever.** Na aba **Docs**, clique em **Preparar nomes para transcrever**. É opcional: sem isso, você transcreve direto e nomeia depois.
+
+1. **Créditos ou lista de nomes.** Cole o texto ou escolha um documento já enviado e clique em **Ler nomes**. A leitura acontece no seu computador, sem custo. Ela entende linhas como *Karin — NOME DA ATRIZ* e *Direção: Nome Sobrenome*. No elenco, a personagem entra junto com quem a interpreta.
+2. **Conferir.** Desmarque quem não interessa. A seta de cada linha abre função, personagem e apelidos. Em **Adicionar alguém à mão**, escreva quem faltou.
+   - Se os créditos e o cadastro escrevem o nome de jeitos diferentes, os dois aparecem lado a lado, com o dos créditos já marcado.
+   - Se só o primeiro nome bate (*Rafael* e *Raphael Seabra*), o Talho pergunta se é a mesma pessoa. Sem resposta, essa linha não é gravada.
+3. **Gravar.** Nada muda no projeto antes deste botão. Uma grafia corrigida vale também para rostos, falas e descrições. Cuidado ao dizer que duas pessoas do cadastro são a mesma: elas são juntadas, e isso não se desfaz.
+
+Depois de gravar, os nomes aparecem na lista ao nomear um rosto, com a função e a personagem ao lado.
+
+**Ver a lista pronta.** Na aba **Docs**, **Ficha Técnica & Créditos (IA)** mostra as pessoas confirmadas do projeto, com função e apelidos. Ela é só para consulta: **Editar em Preparar nomes** abre a tela acima. É dessa lista que saem os nomes e cargos dos GCs ([seção 17](#nomes-e-cargos-certos-nos-gcs)).
+
+**Corrigir depois.** Na aba **Docs**, clique em **Entidades do Projeto** para ver as pessoas, os objetos e as locações do projeto. O lápis de cada linha abre a edição.
+
+- **Nome.** É a grafia oficial. Ao corrigir o nome de uma pessoa, a troca vale para os rostos, as falas dela e as descrições.
+- **Apelidos.** Escreva os outros nomes da pessoa, separados por vírgula (ex.: *Suzy, Su*). A busca por pessoa passa a achar as falas que usam o apelido. Na fala, o apelido fica como foi dito; nos resumos escritos pela IA, ele é trocado pelo nome do cadastro.
+
+**O que o Talho corrige sozinho na fala.** Só a palavra que soa igual a um nome do elenco e está escrita de outro jeito. Ele não mexe quando:
+
+- o nome tem menos de 4 letras, ou só o acento é diferente;
+- duas pessoas do projeto têm nomes que soam iguais (*Luis* e *Luiz*);
+- o sobrenome indica outra pessoa (*Tiago Leifert* não vira *Thiago*).
+
+A conferência das falas já transcritas roda sozinha pouco depois de você nomear alguém ou mudar um apelido, e também em **Sincronizar Nomes nas Descrições**. As trocas aparecem na aba **Tarefas**. Quando a troca mudaria o nome, e não só a grafia, ela fica listada ali como dúvida e nada é alterado. O texto original de cada palavra corrigida fica guardado no projeto, mas ainda não há botão para desfazer.
 
 ---
 
@@ -1235,9 +1308,17 @@ O **Catálogo de Fontes** reúne tipografias por categoria (*Serif*, *Sans-Serif
 - Animação de posição X/Y, escala, opacidade, fade-in e fade-out, com curvas *Linear*, *Ease-In*, *Ease-Out* e *Ease-In-Out*.
 - Presets prontos, como *Typewriter*, *Slide & Fade*, *Minimal Clean* e *Documentary Gold*.
 
-### Normalizador de créditos
+### Nomes e cargos certos nos GCs
 
-Na aba **Títulos & Créditos**, cole o texto bruto da equipe e do elenco, ou use os dados dos personagens do projeto. O normalizador padroniza espaçamentos e hierarquias e calcula a duração correta na timeline.
+A **Ficha Técnica** (na aba de títulos ou na aba **Docs**) mostra as pessoas confirmadas no cadastro do projeto. Para colar os créditos do filme ou mudar um nome, use **Preparar nomes** ([4.3](#43-nomes-e-apelidos-do-elenco)).
+
+**Validar e Corrigir Todos os GCs da Timeline** troca o nome e o cargo de cada GC pelos do cadastro:
+
+- vale o nome inteiro, um apelido ou uma parte do nome (*Moura* vira *Ana Moura*). Um pedaço de palavra não conta: *Último dia* não vira *Tim*;
+- se mais de uma pessoa servir, o GC fica como está;
+- legendas, capítulos, citações e títulos livres não são alterados;
+- quem é do elenco recebe a personagem como cargo;
+- um GC com uma frase que cita alguém (*Conversa com Ana Moura*) fica só com o nome da pessoa. Confira depois; `Ctrl+Z` desfaz.
 
 ### Exportação de legendas e títulos
 
@@ -1268,7 +1349,7 @@ Em resumo:
 
 O **Índice** é uma aba do painel direito com uma tabela de tudo o que está na timeline ativa: clipes, lacunas e marcadores, com entrada, saída, duração, fonte e cor. Clicar numa linha leva a agulha até o item; ler a tabela não muda nada na timeline.
 
-- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia), **`FALA SOBREPOSTA`** (quando o corte intercepta trechos com vozes simultâneas registrados em `dialogue_utterance`), selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**) com botões diretos para **Refazer proxy**, **Converter** ou desligar, e revisão de **legendas (`4B-idx`)** com os selos **`>17 CPS`**, **`>42×2`**, **`PISCA CORTE`** e **`ÓRFÃ`**.
+- **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros; o respiro entre legendas não conta), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia), **`FALA SOBREPOSTA`** (quando o corte intercepta trechos com vozes simultâneas registrados em `dialogue_utterance`), selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**) com botões diretos para **Refazer proxy**, **Converter** ou desligar, e revisão de **legendas (`4B-idx`)** com os selos **`>17 CPS`**, **`>42×2`**, **`PISCA CORTE`** e **`ÓRFÃ`**.
 - **Filtros e busca:** chips filtram por tipo de alerta, incluindo **`Legendas`** e **`Leg. c/ aviso`**; a busca procura por nome. Os selos **`ESCUTAR`**, **`CONFIRMAR`** e **`REVISADO`** são clicáveis e alternam o status de revisão da legenda (desfeito com um único `Ctrl+Z`).
 - **Seleção:** clique, `Ctrl`+clique e `Shift`+clique. Na tabela, `↑`/`↓` andam, `Enter` salta, `T` vai ao próximo To-Do e `Espaço` conclui ou reabre um To-Do.
 - **Lote:** com linhas marcadas ou um filtro ativo, aparece a barra de lote: aplicar cor, ativar ou desativar, remover flash frames, unir cortes inúteis, fechar micro-gaps, concluir To-Dos e remover. Cada ação é **um único** `Ctrl+Z`.

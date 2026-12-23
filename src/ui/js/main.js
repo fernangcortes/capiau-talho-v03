@@ -17,12 +17,16 @@ import { ThemeManager } from "./themeManager.js";
 import { initAutosave, triggerAutosave } from "./timelineAutosave.js";
 import { initSequenceTabs } from "./sequenceTabs.js";
 import { initExportVideoPanel } from "./exportVideo.js";
+import { initLotesPainel } from "./lotesPainel.js";
+import { initElencoPainel } from "./elencoPainel.js";
+import { CREDITS_NORMALIZER } from "./creditsNormalizer.js";
 import { LOG_MANAGER } from "./logManager.js";
 import { initTabsCustomization, setTabVisibility } from "./tabsCustomization.js";
 import { initHeaderMenus } from "./headerMenus.js";
 import { PanelRail } from "./panelRail.js";
 import { AppearanceWindow } from "./appearanceWindow.js";
 import { TEXT_AI_ENGINE } from "./textAIEngine.js";
+import { destacarExata, pedeBuscaExata, resumoExata } from "./buscaExata.js";
 import { TITLES_TAB } from "./titlesTab.js";
 import { LEGENDAS_UI } from "./legendasUI.js";
 import { carregarFontesDoProjeto } from "./fontManager.js";
@@ -46,11 +50,18 @@ function highlightTerms(text, query) {
     return highlightedText;
 }
 
-function highlightAndScrollToDialogue(startTime) {
+/** Abre a transcrição do vídeo ativo na fala daquele tempo, esperando ela carregar. */
+function highlightAndScrollToDialogue(startTime, prazo = Date.now() + 10000) {
     const btnTabTranscript = document.getElementById("btn-tab-transcript");
     if (btnTabTranscript) btnTabTranscript.click();
-    
-    setTimeout(() => {
+
+    const videoId = STATE.activeVideo?.id;
+    const quandoCarregar = () => {
+        if (STATE.activeVideo?.id !== videoId || Date.now() > prazo) return; // trocou de vídeo ou não há fala
+        if (STATE.activeTranscriptVideoId !== videoId) {
+            setTimeout(quandoCarregar, 100);
+            return;
+        }
         const blocks = document.querySelectorAll(".transcript-bubble");
         let targetBlock = null;
         let minDiff = Infinity;
@@ -60,7 +71,8 @@ function highlightAndScrollToDialogue(startTime) {
             if (idx !== null) {
                 const d = STATE.activeTranscript[idx];
                 if (d) {
-                    const diff = Math.abs(d.start_time - startTime);
+                    // Dentro da fala vale 0: num bloco longo, o começo pode estar bem antes
+                    const diff = Math.max(d.start_time - startTime, startTime - d.end_time, 0);
                     if (diff < minDiff) {
                         minDiff = diff;
                         targetBlock = b;
@@ -76,11 +88,13 @@ function highlightAndScrollToDialogue(startTime) {
                 targetBlock.classList.remove("highlight-glow");
             }, 3000);
         }
-    }, 500);
+    };
+    setTimeout(quandoCarregar, 100);
 }
 
 const SEARCH_STATE = {
     query: "",
+    exata: null, // totais da busca por palavras exatas; null na busca semântica
     offset: 0,
     limit: 30,
     hasMore: true,
@@ -527,6 +541,41 @@ async function runAiCategorization() {
     }
 }
 
+/** Texto do resultado com as palavras marcadas: as posições exatas ou os termos da consulta. */
+function destacarResultado(item) {
+    return SEARCH_STATE.exata
+        ? destacarExata(item.text || "", item.destaques, escapeHtml)
+        : highlightTerms(item.text || "", SEARCH_STATE.query);
+}
+
+/** Rótulo e ícone de cada tipo de documento do projeto (mesmos valores do seletor de importação). */
+const TIPOS_DE_DOCUMENTO = {
+    script: ["Roteiro", "fa-scroll"],
+    outline: ["Pauta", "fa-list-ol"],
+    credits: ["Ficha técnica", "fa-file-lines"],
+    notes: ["Notas de produção", "fa-clipboard"],
+    other: ["Documento", "fa-file-lines"],
+};
+
+/** Instante da fala no resultado: a busca exata começa o trecho um pouco antes das palavras. */
+function tempoDaFala(item) {
+    return item.fala_em ?? item.start_time;
+}
+
+/** Primeira página da consulta atual, no modo em que ela está (semântico ou exato). */
+async function fetchSearchFirstPage() {
+    const { query, activeMediaFilter, limit } = SEARCH_STATE;
+    if (SEARCH_STATE.exata) {
+        const data = await CapIAuAPI.searchExata(query, STATE.currentProjectId, activeMediaFilter);
+        SEARCH_STATE.exata = data;
+        SEARCH_STATE.hasMore = false; // a lista exata vem inteira
+        return data;
+    }
+    const data = await CapIAuAPI.search(query, STATE.currentProjectId, activeMediaFilter, limit, 0);
+    if ((data.results || []).length < limit) SEARCH_STATE.hasMore = false;
+    return data;
+}
+
 function applyFiltersAndRenderCards() {
     const searchContainer = getActiveElement("search-container");
     if (!searchContainer) return;
@@ -535,6 +584,9 @@ function applyFiltersAndRenderCards() {
     if (!resultsList) return;
     
     resultsList.innerHTML = "";
+
+    const resumo = searchContainer.querySelector(".search-exata-resumo");
+    if (resumo) resumo.textContent = SEARCH_STATE.exata ? resumoExata(SEARCH_STATE.exata) : "";
     
     // 1. Limpar a playlist de busca
     SEARCH_STATE.playlistItems = [];
@@ -542,8 +594,8 @@ function applyFiltersAndRenderCards() {
     // Filtragem
     let filtered = SEARCH_STATE.loadedResults;
     
-    // 1. Filtro por Tipo de Mídia
-    if (SEARCH_STATE.activeMediaFilter) {
+    // 1. Filtro por Tipo de Mídia ("person" não é mídia: o servidor já devolve só rosto, fala e citação)
+    if (SEARCH_STATE.activeMediaFilter && SEARCH_STATE.activeMediaFilter !== "person") {
         filtered = filtered.filter(r => {
             let mType = r.payload.media_type || "interview";
             if (mType === "video") mType = "interview";
@@ -626,10 +678,26 @@ function applyFiltersAndRenderCards() {
             scoreClass = "medium";
         }
         const explanationTooltip = r.explanation ? `data-tooltip="${escapeHtml(r.explanation)}"` : '';
-        const scoreBadge = `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}% Match</span>`;
+        const scoreBadge = SEARCH_STATE.exata ? "" : `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}% Match</span>`;
         
         // Match highlights
-        const highlightedText = highlightTerms(r.payload.text || "", SEARCH_STATE.query);
+        const highlightedText = destacarResultado(r.payload);
+
+        if (mediaType === "doc") {
+            // Trecho de documento: não toca, então fica fora da playlist e não tem prévia
+            const [rotulo, icone] = TIPOS_DE_DOCUMENTO[r.payload.doc_type] || TIPOS_DE_DOCUMENTO.other;
+            const arquivo = escapeHtml(r.payload.filename || "");
+            card.innerHTML = `
+                <div class="bubble-meta" style="margin-bottom: var(--sp-4); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6);">
+                    <span class="speaker-name" style="color:var(--text-secondary); font-weight:600; font-size:var(--fs-10);"><i class="fa-solid ${icone}"></i> ${rotulo}</span>
+                    ${scoreBadge}
+                </div>
+                <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
+                <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Documento: ${arquivo}">Documento: ${arquivo}</div>
+            `;
+            resultsList.appendChild(card);
+            return;
+        }
         
         if (isPhoto) {
             const photoId = r.payload.photo_id;
@@ -725,6 +793,7 @@ function applyFiltersAndRenderCards() {
                     </div>
                 </div>
                 <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
+                ${r.payload.match_source === "mention" && r.explanation ? `<div class="resultado-porque" style="font-size:var(--fs-9); color:var(--accent); margin-top:var(--sp-2);">${escapeHtml(r.explanation)}</div>` : ""}
                 <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); display:flex; justify-content:space-between; align-items:center; width:100%; gap:var(--sp-6);">
                     <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)">Vídeo: ${videoDisplayTitle} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)</span>
                     <div style="display:flex; gap:var(--sp-2); align-items:center; flex-shrink:0;">
@@ -788,7 +857,7 @@ function applyFiltersAndRenderCards() {
                     const targetVid = STATE.allVideos.find(v => v.id === vidId);
                     if (targetVid) {
                         STATE.activeVideo = targetVid;
-                        highlightAndScrollToDialogue(r.payload.start_time);
+                        highlightAndScrollToDialogue(tempoDaFala(r.payload));
                     }
                 });
             }
@@ -848,13 +917,13 @@ function applyFiltersAndRenderCards() {
                                 <i class="fa-solid fa-circle-play"></i> ${formatTimecode(occ.start_time)}
                             </span>
                             <div style="display: flex; gap: var(--sp-6); align-items: center;">
-                                <span class="match-badge ${subScoreClass}" style="font-size: var(--fs-8); padding: var(--sp-1) var(--sp-4); line-height: 1;"><i class="fa-solid fa-fire"></i> ${(occ.score * 100).toFixed(0)}%</span>
+                                ${SEARCH_STATE.exata ? "" : `<span class="match-badge ${subScoreClass}" style="font-size: var(--fs-8); padding: var(--sp-1) var(--sp-4); line-height: 1;"><i class="fa-solid fa-fire"></i> ${(occ.score * 100).toFixed(0)}%</span>`}
                                 <button class="view-occ-context-btn" data-tooltip="Ver no Contexto" style="background:none; border:none; color:var(--accent); cursor:pointer; font-size:var(--fs-10); padding:var(--sp-2); display:flex; align-items:center; justify-content:center;">
                                     <i class="fa-solid fa-eye"></i>
                                 </button>
                             </div>
                         </div>
-                        <div style="color: var(--text-secondary); line-height: 1.3;">${highlightTerms(occ.text || "", SEARCH_STATE.query)}</div>
+                        <div style="color: var(--text-secondary); line-height: 1.3;">${destacarResultado(occ)}</div>
                     `;
                     
                     // Adicionar à playlist
@@ -911,7 +980,7 @@ function applyFiltersAndRenderCards() {
                             const targetVid = STATE.allVideos.find(v => v.id === vidId);
                             if (targetVid) {
                                 STATE.activeVideo = targetVid;
-                                highlightAndScrollToDialogue(occ.start_time);
+                                highlightAndScrollToDialogue(tempoDaFala(occ));
                             }
                         });
                     }
@@ -1003,15 +1072,19 @@ function renderSearchResults(query) {
     searchContainer.innerHTML = `
         <div class="transcription-actions" style="border:none; padding: var(--sp-6) var(--sp-12); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); flex-shrink: 0;">
             <h4 style="font-size:var(--fs-11); color:var(--accent); display: flex; align-items: center; gap: var(--sp-4); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px;" data-tooltip="Resultados para: &quot;${escapeHtml(query)}&quot;">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> "${query}"
+                <i class="fa-solid ${SEARCH_STATE.exata ? "fa-quote-left" : "fa-wand-magic-sparkles"}"></i> ${SEARCH_STATE.exata ? escapeHtml(query) : `"${escapeHtml(query)}"`}
             </h4>
             <div class="search-type-tabs" style="margin: 0; padding: 0; border: none; gap: var(--sp-4); display: flex; align-items: center; flex-shrink: 0;">
+                ${SEARCH_STATE.query ? `<button type="button" class="search-type-tab search-exata-toggle ${SEARCH_STATE.exata ? "active" : ""}" aria-pressed="${!!SEARCH_STATE.exata}" data-tooltip="${SEARCH_STATE.exata ? "Voltar à busca por significado" : "Palavras exatas: todas as falas em que isto foi dito"}" style="width: 24px; height: 24px; font-size: var(--fs-11); padding: 0;"><i class="fa-solid fa-quote-left"></i></button>` : ""}
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === '' ? 'active' : ''}" data-type="" data-tooltip="Todas as Mídias" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-border-all"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'interview' ? 'active' : ''}" data-type="interview" data-tooltip="Entrevistas (ASR)" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-microphone-lines"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'broll' ? 'active' : ''}" data-type="broll" data-tooltip="Bastidores (B-roll)" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-video"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'photo' ? 'active' : ''}" data-type="photo" data-tooltip="Fotos de Set" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-camera"></i></div>
+                <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'person' ? 'active' : ''}" data-type="person" data-tooltip="Pessoas: onde ela aparece, fala ou é citada" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-user"></i></div>
             </div>
         </div>
+
+        <div class="search-exata-resumo" style="padding: 0 var(--sp-12) var(--sp-6) var(--sp-12); font-size: var(--fs-10); font-weight: 600; color: var(--text-secondary); flex-shrink: 0;"${SEARCH_STATE.exata ? "" : " hidden"}></div>
 
         <div class="search-playlist-controls" style="display: none; align-items: center; justify-content: space-between; background: transparent; border: none; margin: 0 var(--sp-12) var(--sp-6) var(--sp-12); padding: 0; font-size: var(--fs-11); flex-shrink: 0; flex-wrap: wrap; gap: var(--sp-6);">
             <div style="display: flex; align-items: center; gap: var(--sp-4);">
@@ -1078,13 +1151,27 @@ function renderSearchResults(query) {
         });
     }
 
-    const tabs = searchContainer.querySelectorAll(".search-type-tab");
+    searchContainer.querySelector(".search-exata-toggle")?.addEventListener("click", () => {
+        runSemanticSearch({
+            query: SEARCH_STATE.query,
+            filter: SEARCH_STATE.activeMediaFilter,
+            exata: !SEARCH_STATE.exata
+        });
+    });
+
+    const tabs = searchContainer.querySelectorAll(".search-type-tab[data-type]");
     tabs.forEach(tab => {
         tab.addEventListener("click", async () => {
             tabs.forEach(t => t.classList.remove("active"));
             tab.classList.add("active");
             
             const selectedType = tab.getAttribute("data-type");
+            if (selectedType === "person" && SEARCH_STATE.exata) {
+                // "Pessoas" é outra busca: sai do modo exato e procura o nome, sem as aspas
+                const nome = SEARCH_STATE.query.replace(/["“”«»]/g, " ").replace(/\s+/g, " ").trim();
+                await runSemanticSearch({ query: nome, filter: "person", exata: false });
+                return;
+            }
             SEARCH_STATE.activeMediaFilter = selectedType;
 
             SEARCH_STATE.activeContextFilters.clear();
@@ -1094,7 +1181,7 @@ function renderSearchResults(query) {
             // Resultado de busca em lote: a aba re-consulta a rota similar-batch
             // com o filtro de tipo (substitui o antigo dropdown de destino)
             if (SEARCH_STATE.similarBatchContext) {
-                await runSimilarBatch(selectedType || null);
+                await runSimilarBatch(selectedType === "person" ? null : selectedType || null);
                 return;
             }
 
@@ -1109,18 +1196,8 @@ function renderSearchResults(query) {
             }
             
             try {
-                const data = await CapIAuAPI.search(
-                    SEARCH_STATE.query,
-                    STATE.currentProjectId,
-                    SEARCH_STATE.activeMediaFilter,
-                    SEARCH_STATE.limit,
-                    SEARCH_STATE.offset
-                );
-                const results = data.results || [];
-                SEARCH_STATE.loadedResults = results;
-                if (results.length < SEARCH_STATE.limit) {
-                    SEARCH_STATE.hasMore = false;
-                }
+                const data = await fetchSearchFirstPage();
+                SEARCH_STATE.loadedResults = data.results || [];
                 updateContextPills();
                 applyFiltersAndRenderCards();
             } catch (err) {
@@ -1141,24 +1218,32 @@ function renderSearchResults(query) {
     }
 }
 
-async function runSemanticSearch() {
+/**
+ * Roda a busca do cabeçalho. Consulta só com frases entre aspas vai para a busca exata.
+ * @param {{query?: string, filter?: string, exata?: boolean}} [opts] - repete uma busca trocando o modo
+ */
+async function runSemanticSearch(opts = {}) {
     const searchInput = document.getElementById("semantic-search-input");
     const filterSelect = document.getElementById("search-filter");
     if (!searchInput) return;
 
-    const query = searchInput.value.trim();
+    const query = opts.query ?? searchInput.value.trim();
     if (!query) return;
     
-    const filter = filterSelect ? filterSelect.value : "";
+    const exata = opts.exata ?? pedeBuscaExata(query);
+    let filter = opts.filter ?? (filterSelect ? filterSelect.value : "");
+    if (exata && filter === "person") filter = ""; // palavras exatas filtram por mídia, não por pessoa
     const searchContainer = getActiveElement("search-container");
     if (searchContainer) {
-        searchContainer.innerHTML = "<div class='loading' style='padding: var(--sp-14);'>Buscando conceitos na biblioteca...</div>";
+        searchContainer.innerHTML = "<div class='loading' style='padding: var(--sp-14);'>" + (exata ? "Procurando as palavras nas falas..." : "Buscando conceitos na biblioteca...") + "</div>";
     }
     
     STATE.currentRightTab = "search";
     if (window.expandRightPanel) window.expandRightPanel();
 
     SEARCH_STATE.query = query;
+    SEARCH_STATE.exata = exata ? {} : null;
+    SEARCH_STATE.playlistIndex = -1; // lista nova: "próximo" começa do primeiro
     SEARCH_STATE.similarBatchContext = null; // sai do modo lote: abas voltam à busca normal
     SEARCH_STATE.offset = 0;
     SEARCH_STATE.hasMore = true;
@@ -1171,22 +1256,18 @@ async function runSemanticSearch() {
     SEARCH_STATE.showAllTags = false;
 
     try {
-        const data = await CapIAuAPI.search(query, STATE.currentProjectId, filter, SEARCH_STATE.limit, SEARCH_STATE.offset);
-        const results = data.results || [];
-        SEARCH_STATE.loadedResults = results;
+        const data = await fetchSearchFirstPage();
+        SEARCH_STATE.loadedResults = data.results || [];
         SEARCH_STATE.indexStatus = data.index_status || "ok";
         SEARCH_STATE.indexWarning = data.warning || null;
-        if (results.length < SEARCH_STATE.limit) {
-            SEARCH_STATE.hasMore = false;
-        }
         
         renderSearchResults(query);
     } catch (err) {
-        console.error("Erro na busca semântica:", err);
+        console.error("Erro na busca:", err);
         SEARCH_STATE.indexStatus = "unavailable";
         SEARCH_STATE.indexWarning = err.message;
         if (searchContainer) {
-            searchContainer.innerHTML = `<div class='error' style='padding: var(--sp-14);'>Erro na busca semântica: ${err.message}</div>`;
+            searchContainer.innerHTML = `<div class='error' style='padding: var(--sp-14);'>Erro na busca: ${escapeHtml(err.message)}</div>`;
         }
     }
 }
@@ -1208,6 +1289,7 @@ async function showSimilarMedia(kind, id, opts = {}) {
     if (window.expandRightPanel) window.expandRightPanel();
 
     SEARCH_STATE.query = "";
+    SEARCH_STATE.exata = null;
     SEARCH_STATE.similarBatchContext = null; // sai do modo lote: abas voltam à busca normal
     SEARCH_STATE.offset = 0;
     SEARCH_STATE.hasMore = false; // resultado fechado: sem paginação/infinite scroll
@@ -1425,6 +1507,7 @@ async function runSimilarBatch(mediaTypeFilter = null) {
     }
 
     SEARCH_STATE.query = "";
+    SEARCH_STATE.exata = null;
     SEARCH_STATE.offset = 0;
     SEARCH_STATE.hasMore = false;
     SEARCH_STATE.isLoading = false;
@@ -1945,6 +2028,9 @@ window.addEventListener("DOMContentLoaded", () => {
 
     // Painel de Exportação de Vídeo: auto-ligado ao #btn-export-video (js/exportVideo.js)
     initExportVideoPanel();
+    initLotesPainel();
+    initElencoPainel();
+    CREDITS_NORMALIZER.init(); // ficha técnica e correção dos GCs leem o mesmo cadastro
 
     // Botão de Render Cache: In para Out (ou sequência inteira)
     const btnRenderCache = document.getElementById("btn-render-cache-timeline");

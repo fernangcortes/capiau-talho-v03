@@ -216,6 +216,19 @@ grupos formados).
       Reduz o número total de temas do projeto, ideal para rough cuts
       rápidos de longas-metragens.
 
+  - Vale para quadros, fotos e fala de B-roll. As entrevistas usam
+    `themes.cluster_distance_interview` (padrão 0.50).
+
+- **themes.max_clusters, themes.max_clusters_interview e
+  themes.max_clusters_broll_speech (Vagas por Origem)**
+
+  - *Padrão:* 40 (quadros e fotos), 20 (entrevistas) e 10 (fala de B-roll).
+
+  - *Impacto:* Imagem, entrevista e fala de B-roll são agrupadas em
+    separado, e cada uma mantém só os seus maiores grupos. Com 0, a fala
+    daquela origem não cria temas. Mais vagas significam mais temas na
+    lista e mais chamadas à IA para dar nomes.
+
 - **themes.match_threshold (Similaridade para Atribuição Incremental)**
 
   - *Padrão:* 0.60 (Similaridade cosseno).
@@ -622,7 +635,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 192 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 199 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -633,9 +646,11 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `api.deepgram_key` | Chave Deepgram | (segredo) |  | simple | global |  | Chave do Deepgram (transcrição Nova-3 em nuvem). Armazenada localmente; se vazia, usa DEEPGRAM_API_KEY do .env. |
 | `api.auphonic_key` | Chave Auphonic | (segredo) |  | simple | global |  | Chave de API do serviço de nuvem Auphonic, que faz o que falta aqui dentro: tira reverb, equilibra o timbre e melhora voz de arquivo (plano gratuito de 2 h por mês). Fica guardada só neste computador; se ficar vazia, os recursos de nuvem ficam desligados. |
 | `api.gemini_key` | Chave Google Gemini | (segredo) |  | simple | global |  | Chave do Google AI Studio. Com ela, as análises com modelos Gemini gastam o seu crédito do Google, e o lote de fotos (metade do preço) fica disponível. |
+| `api.deepseek_key` | Chave DeepSeek | (segredo) |  | simple | global |  | Chave da própria DeepSeek (platform.deepseek.com/api_keys). Só é usada se 'Modelos DeepSeek: por onde chamar' estiver em 'Direto na DeepSeek'. |
 | `api.typesafe_key` | Chave TypeSafe AI | (segredo) |  | simple | global |  | Chave para o Jev (Sistema 1 comercial de baixa latência e safety gatekeeper). |
 | `llm.text_model` | Modelo de texto | `CONFIG.TEXT_MODEL` |  | simple | both |  | Modelo de IA usado para resumos, temas, sugestões de timeline e a conversa do Welcome Hub, via OpenRouter. Padrão: DeepSeek V4.1 Flash (rápido e barato); DeepSeek V4 Pro entrega mais qualidade a um custo maior. |
 | `llm.gemini_route` | Modelos Gemini: por onde chamar | `auto` | `auto`, `openrouter` | simple | global |  | Com a chave do Google cadastrada, visão, resumos, reescritas e detecção de objetos com modelos Gemini usam o seu crédito do AI Studio. Se o Google falhar, a chamada vai pela OpenRouter. |
+| `llm.deepseek_route` | Modelos DeepSeek: por onde chamar | `openrouter` | `openrouter`, `direta` | simple | global |  | Vale para resumos, reescritas e nomes. Direto na DeepSeek custa quase o mesmo, mas dobra de preço em dias úteis das 22h à 1h e das 3h às 7h (Brasília). Se ela falhar, a chamada vai pela OpenRouter. |
 | `llm.text_reasoning` | Modelo de texto: raciocínio em resumos e reescritas | `none` | `none`, `low`, `medium`, `high`, `padrao` | pro | both |  | Quanto o modelo 'pensa' antes de escrever um resumo ou pôr os nomes numa descrição. Pensar é cobrado e gasta o limite da resposta: no padrão do DeepSeek, parte das descrições voltava vazia. Não afeta a conversa nem o agente de edição. |
 | `llm.vision_model` | Modelo de visão | `CONFIG.VISION_MODEL` |  | simple | both |  | Modelo de IA que descreve imagens (frames de B-roll e fotos de set). As opções ':free' não custam nada, mas têm limite de pedidos por dia da OpenRouter (1000/dia só se a conta já tiver US$10+ em compras acumuladas, senão 50/dia) e podem falhar com timeout sob carga — por isso o 'Modelo de reserva' abaixo existe. |
 | `llm.vision_model_fallback` | Modelo de visão: reserva | `CONFIG.VISION_MODEL_FALLBACK` |  | simple | both |  | Entra em ação só depois que o modelo principal falhar 'Tentativas antes da reserva' vezes seguidas. Pensado para um modelo grátis como principal e um pago e confiável como rede de segurança. |
@@ -661,6 +676,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `asr.language` | Idioma da transcrição | `pt` | `pt`, `en`, `es` | simple | both | sim | Idioma falado nos vídeos. Afeta apenas transcrições novas. |
 | `asr.speaker_labels` | Identificar falantes (diarização) | ligado |  | pro | both | sim | Separa automaticamente quem está falando (Falante A, Falante B...). Afeta apenas transcrições novas. |
 | `asr.entity_detection` | Detectar nomes e lugares na fala | ligado |  | pro | both | sim | Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas. |
+| `asr.vocabulary` | Ensinar os nomes do projeto ao transcritor | ligado |  | simple | both | sim | Manda junto com o áudio os nomes de pessoas, apelidos e personagens do projeto, para saírem com a grafia certa. Vale na AssemblyAI (+US$ 0,05 por hora de áudio) e no Deepgram. Com qualquer motor, a grafia também é conferida depois, sem custo. |
 | `vad.energy_floor` | VAD: piso de energia | `250.0` | 50.0 a 1000.0 | pro | both | sim | Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições). |
 | `vad.speech_ratio_min` | VAD: proporção mínima de fala | `0.04` | 0.0 a 0.5 | pro | both | sim | Fração mínima do vídeo com fala para o B-roll ser transcrito. |
 | `vad.max_energy_min` | VAD: pico mínimo de energia | `350.0` | 50.0 a 2000.0 | pro | both | sim | Volume de pico mínimo para o B-roll ser considerado com fala. |
@@ -696,7 +712,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `vision.max_tokens` | Visão: teto de tokens da resposta | `800` | 100 a 4000 | pro | both |  | Limite de tamanho da descrição gerada pela IA. Uma descrição curta cabe em poucas centenas de tokens. |
 | `summary.temperature` | Resumos: criatividade (temperature) | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao gerar descrição, sumário e tags dos vídeos. |
 | `summary.timeout` | Resumos: timeout (s) | `30` | 5 a 300 | pro | both |  | Tempo máximo de espera pela geração de resumo de cada vídeo. |
-| `summary.transcript_max_chars` | Resumos: máx. de caracteres enviados | `25000` | 2000 a 100000 | pro | both |  | Limite de texto da transcrição enviado à IA por resumo. Maior = mais contexto e mais custo. |
+| `summary.transcript_max_chars` | Resumos: máx. de caracteres enviados | `200000` | 2000 a 400000 | pro | both |  | Limite de texto da fala (e, à parte, da descrição dos quadros) enviado à IA por resumo. O padrão comporta mais de 3 horas de entrevista; acima dele vai uma amostra do vídeo inteiro, não só o começo. Uma entrevista de 1 hora custa menos de US$ 0,01. |
 
 #### Timeline & Sugestões (`timeline`)
 
@@ -821,8 +837,11 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `search.mmr_lambda` | Busca: relevância × diversidade (MMR) | `0.7` | 0.0 a 1.0 | pro | both |  | Equilíbrio dos resultados de busca: 1.0 = só relevância (resultados podem se repetir), 0.0 = máxima variedade. O padrão 0.7 evita listas de resultados quase idênticos. |
 | `themes.match_threshold` | Temas: similaridade p/ atribuição | `0.6` | 0.3 a 0.95 | pro | both |  | Semelhança mínima para um trecho novo entrar num tema já existente. Maior = temas mais rígidos. |
 | `themes.cluster_distance` | Temas: distância máx. de agrupamento | `0.45` | 0.1 a 0.9 | pro | both |  | Distância máxima entre trechos para caírem no mesmo grupo. Menor = mais temas, menores. |
+| `themes.cluster_distance_interview` | Temas: distância máx. entre falas de entrevista | `0.5` | 0.1 a 0.9 | pro | both |  | Distância máxima entre falas de entrevista para caírem no mesmo grupo. Acima de 0,60 os assuntos se misturam. |
 | `themes.min_item_chars` | Temas: mín. de caracteres por trecho | `40` | 0 a 500 | pro | both |  | Trechos mais curtos que isso são ignorados como ruído. |
-| `themes.max_clusters` | Temas: teto de grupos por rodada | `40` | 5 a 200 | pro | both |  | Número máximo de grupos criados por clusterização (mantém os maiores). |
+| `themes.max_clusters` | Temas: vagas para grupos de imagem | `40` | 5 a 200 | pro | both |  | Quantos grupos de quadros e fotos viram tema a cada recálculo (ficam os maiores). |
+| `themes.max_clusters_interview` | Temas: vagas para grupos de entrevista | `20` | 0 a 200 | pro | both |  | Quantos grupos de falas de entrevista viram tema a cada recálculo (ficam os maiores). 0 = entrevistas não criam temas. |
+| `themes.max_clusters_broll_speech` | Temas: vagas para grupos de fala de B-roll | `10` | 0 a 200 | pro | both |  | Quantos grupos da conversa gravada nos B-rolls viram tema a cada recálculo (ficam os maiores). 0 = essa fala não cria temas. |
 | `themes.naming_batch_size` | Temas: grupos por chamada de nomeação | `18` | 4 a 60 | pro | both |  | Quantos grupos são nomeados pela IA por chamada. Maior = menos chamadas e mais custo por chamada. |
 | `themes.title_merge_threshold` | Temas: fusão por título | `0.82` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre títulos para dois temas serem fundidos. |
 | `themes.centroid_merge_threshold` | Temas: fusão por conteúdo | `0.86` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre conteúdos para dois temas serem fundidos. |
@@ -837,6 +856,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 
 | Chave | Nome no painel | Padrão | Faixa / opções | Nível | Escopo | Reprocessa | O que faz |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `enrichment.auto_names` | Levar o nome às descrições sozinho | ligado |  | simple | both |  | Ao dar nome a um rosto ou grupo, a IA reescreve em segundo plano as descrições em que a pessoa aparece, e também título e resumo do vídeo. Desligado, só o nome antigo ou provisório é trocado (sem custo), e o resto espera o botão 'Sincronizar Nomes nas Descrições'. |
 | `faces.detector_score` | Confiança mínima de detecção | `0.6` | 0.1 a 0.95 | pro | both | sim | Quão confiante o detector precisa estar para registrar um rosto. Menor = detecta mais rostos (e mais falsos positivos). Afeta apenas novas detecções. |
 | `faces.nms_threshold` | Supressão de detecções sobrepostas (NMS) | `0.3` | 0.1 a 0.9 | pro | both | sim | Controle técnico de como detecções sobrepostas do mesmo rosto são fundidas. Afeta apenas novas detecções. |
 | `faces.blur_threshold` | Limite de desfoque | `15.0` | 1.0 a 100.0 | pro | both | sim | Rostos mais borrados que este limite podem ser descartados em cenas com multidão. Afeta apenas novas detecções. |

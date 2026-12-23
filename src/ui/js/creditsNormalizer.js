@@ -1,6 +1,22 @@
 // creditsNormalizer.js - Central de Ficha Técnica, Extração por IA e Normalização de Nomes e GCs
 import { STATE } from "./state.js";
 import { TIMELINE_STATE, TIMELINE_HISTORY } from "./timelineState.js";
+import { CapIAuAPI } from "./api.js";
+import { abrirPreparoDeNomes } from "./elencoPainel.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** "Entrevista_ANA-01" → "entrevista ana 01": palavras inteiras, sem acento nem pontuação. */
+const emPalavras = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const contemPalavras = (texto, trecho) => Boolean(trecho) && ` ${texto} `.includes(` ${trecho} `);
+
+/** Linha do cadastro (POST .../elenco/conferir) → pessoa da ficha. Quem é do elenco aparece no GC com a personagem. */
+function pessoaDaFicha(l) {
+    const personagem = l.personagem?.nome || "";
+    const funcao = l.funcao || "";
+    const role = personagem ? (/^elenco\b/i.test(funcao) ? funcao.replace(/^elenco\b/i, personagem) : funcao || personagem) : funcao;
+    return { name: l.nome, role, variations: l.apelidos || [] };
+}
 
 // Helper: Formatação de Nome Próprio (Title Case) com partículas e siglas preservadas
 export function toTitleCaseName(name) {
@@ -83,7 +99,7 @@ const IGNORE_LINES_PATTERNS = [
     /^performada por/i
 ];
 
-function isLikelyRole(text) {
+export function isLikelyRole(text) {
     if (!text) return false;
     const lower = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     return ROLE_KEYWORDS.some(kw => {
@@ -126,6 +142,13 @@ function expandNames(rawNamesStr) {
     return finalNames;
 }
 
+/** "ELENCO" ou "Direção de fotografia" sozinho numa linha: título de seção sem o "#" do Markdown. */
+function isPlainHeading(line) {
+    const texto = line.replace(/[*_:]/g, "").trim();
+    if (!texto || texto.split(/\s+/).length > 6 || /[—–·•|,\t…]|\s-\s|\s{3,}|\.{3,}|:\s*\S/.test(line)) return false;
+    return /^(elenco|cast|equipe|equipe técnica|ficha técnica|apoio|agradecimentos|realização|patrocínio)$/i.test(texto) || isLikelyRole(texto);
+}
+
 function findCreditSeparator(item) {
     const dashMatch = item.match(/\s*([—–])\s*/);
     if (dashMatch) {
@@ -146,54 +169,81 @@ export class CreditsNormalizer {
     constructor() {
         this.isOpen = false;
         this.modalEl = null;
-        this.extractionModalEl = null;
         this.searchQuery = "";
-        this.extractedReviewItems = [];
+        this.credits = [];
+        this.creditsProject = null; // projeto de onde `credits` veio
+        this.loadError = "";
+        this.loadSeq = 0;
+    }
+
+    /** Lê o cadastro ao abrir o app, ao trocar de projeto e depois de gravar em "Preparar nomes". */
+    init() {
+        STATE.on("projectChanged", () => this.loadOfficialCredits());
+        STATE.on("elencoAtualizado", () => this.loadOfficialCredits());
+        return this.loadOfficialCredits();
+    }
+
+    /** A ficha não guarda lista própria: mostra as pessoas confirmadas do cadastro. Só lê. */
+    async loadOfficialCredits() {
+        const projeto = STATE.currentProjectId;
+        const pedido = ++this.loadSeq;
+        let credits = null, erro = "";
+        try {
+            const { linhas } = await CapIAuAPI.checkCast(projeto);
+            credits = linhas.filter(l => l.cadastro?.status === "confirmed").map(pessoaDaFicha)
+                .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+        } catch (e) {
+            erro = e.message || "sem resposta do servidor";
+        }
+        if (pedido !== this.loadSeq || projeto !== STATE.currentProjectId) return; // chegou tarde: outro pedido vale
+        this.loadError = erro;
+        if (credits) {
+            this.credits = credits;
+            this.creditsProject = projeto;
+        }
+        if (this.isOpen) this.render();
     }
 
     getOfficialCredits() {
-        if (STATE.projectData && Array.isArray(STATE.projectData.official_credits)) {
-            return STATE.projectData.official_credits;
-        }
-        return [];
-    }
-
-    saveOfficialCredits(creditsList) {
-        STATE.projectData = STATE.projectData || {};
-        STATE.projectData.official_credits = creditsList;
-        STATE.emit("officialCreditsUpdated", creditsList);
+        return this.creditsProject === STATE.currentProjectId ? this.credits : [];
     }
 
     /**
-     * Busca por correspondência aproximada (fuzzy match) de um nome digitado ou falado.
+     * Pessoa do cadastro citada em um GC ou título, por palavras inteiras ("Tim" não casa com "Último").
+     * Se mais de uma pessoa servir, devolve null: quem decide é o usuário.
      */
     findMatchingCredit(query) {
-        if (!query || typeof query !== "string") return null;
-        const cleanQuery = query.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const list = this.getOfficialCredits();
+        const texto = emPalavras(typeof query === "string" ? query : "");
+        if (!texto) return null;
+        const lista = this.getOfficialCredits().map(item => ({ item, nome: emPalavras(item.name) }));
+        const unico = (achados) => (achados.length === 1 ? achados[0].item : null);
 
-        // 1. Busca exata ou variações
-        for (const item of list) {
-            const cleanName = item.name.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-            if (cleanName === cleanQuery) return item;
+        // 1. O nome inteiro ou um apelido
+        const nomeIgual = lista.filter(p => p.nome === texto);
+        if (nomeIgual.length) return unico(nomeIgual);
+        const apelidoIgual = lista.filter(p => p.item.variations.some(v => emPalavras(v) === texto));
+        if (apelidoIgual.length) return unico(apelidoIgual);
 
-            if (Array.isArray(item.variations)) {
-                for (const v of item.variations) {
-                    const cleanVar = v.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-                    if (cleanVar === cleanQuery) return item;
-                }
-            }
-        }
+        // 2. O texto cita o nome. "Entrevista Ana Moura" é a Ana Moura, mesmo havendo uma "Ana" no cadastro
+        const citados = lista.filter(p => contemPalavras(texto, p.nome));
+        if (citados.length) return unico(citados.filter(p => !citados.some(o => o.nome !== p.nome && contemPalavras(o.nome, p.nome))));
 
-        // 2. Busca parcial (contém)
-        for (const item of list) {
-            const cleanName = item.name.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-            if (cleanQuery.includes(cleanName) || cleanName.includes(cleanQuery)) {
-                return item;
-            }
-        }
+        // 3. O texto é uma parte do nome: "Moura" → "Ana Moura"
+        return unico(lista.filter(p => contemPalavras(p.nome, texto)));
+    }
 
-        return null;
+    /** Corrige nome e função dos GCs. Legendas, capítulos e outros textos ficam como estão. */
+    corrigirGCs(clips) {
+        let corrigidos = 0;
+        clips.forEach(clip => {
+            if (clip.type !== "text" || clip.legenda || (clip.textCategory || "lower_third") !== "lower_third") return;
+            const match = this.findMatchingCredit(clip.text);
+            if (!match || (clip.text === match.name && (!match.role || clip.subtext === match.role))) return;
+            clip.text = match.name;
+            if (match.role) clip.subtext = match.role;
+            corrigidos++;
+        });
+        return corrigidos;
     }
 
     /**
@@ -222,8 +272,13 @@ export class CreditsNormalizer {
                     currentSecLines = [];
                 }
                 currentSecTitle = trimmed.replace(/^#+\s*/, '').replace(/[*_]/g, '').trim();
+            } else if (isPlainHeading(trimmed)) {
+                if (currentSecLines.length > 0) sections.push({ title: currentSecTitle, lines: currentSecLines });
+                currentSecLines = [];
+                currentSecTitle = trimmed.replace(/[*_:]/g, "").trim();
             } else {
-                currentSecLines.push(trimmed);
+                // Colunas de PDF e pontilhado ("Karin ........ ATRIZ") separam função e nome
+                currentSecLines.push(/[—–]/.test(trimmed) ? trimmed : trimmed.replace(/\s*(?:\.{3,}|…+|\t+|\s{3,})\s*/, " — "));
             }
         }
         if (currentSecLines.length > 0) {
@@ -255,7 +310,8 @@ export class CreditsNormalizer {
             let subContext = "";
 
             for (let item of rawItems) {
-                item = item.replace(/^[*_~`]+|[*_~`]+$/g, '').trim();
+                // "**Acessibilidade** — Libras: NOME": o negrito é o subtítulo e precisa chegar inteiro lá embaixo
+                if (!/^\*\*[^*]+\*\*\s*\S/.test(item)) item = item.replace(/^[*_~`]+|[*_~`]+$/g, '').trim();
                 if (!item || item.length < 3) continue;
 
                 if (IGNORE_LINES_PATTERNS.some(p => p.test(item))) continue;
@@ -449,6 +505,7 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
     openModal() {
         this.isOpen = true;
         this.render();
+        this.loadOfficialCredits(); // um rosto nomeado há pouco já aparece
     }
 
     closeModal() {
@@ -457,257 +514,6 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
             this.modalEl.parentNode.removeChild(this.modalEl);
         }
         this.modalEl = null;
-    }
-
-    // Modal Dedicada de Extração Interativa com IA
-    openExtractionModal(initialText = "") {
-        if (!this.extractionModalEl) {
-            this.extractionModalEl = document.createElement("div");
-            this.extractionModalEl.id = "credits-ai-extractor-modal";
-            this.extractionModalEl.className = "nle-modal-overlay";
-            this.extractionModalEl.style.cssText = "position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(10px); z-index: 1050; display: flex; align-items: center; justify-content: center; padding: 20px;";
-            document.body.appendChild(this.extractionModalEl);
-        }
-
-        this.extractedReviewItems = initialText ? this.extractCreditsFromText(initialText) : [];
-        this.renderExtractionModal(initialText);
-    }
-
-    closeExtractionModal() {
-        if (this.extractionModalEl && this.extractionModalEl.parentNode) {
-            this.extractionModalEl.parentNode.removeChild(this.extractionModalEl);
-        }
-        this.extractionModalEl = null;
-        this.extractedReviewItems = [];
-    }
-
-    renderExtractionModal(currentRawText = "") {
-        if (!this.extractionModalEl) return;
-
-        const count = this.extractedReviewItems.length;
-
-        this.extractionModalEl.innerHTML = `
-            <div class="nle-modal-container" style="background: var(--bg-glass-active, #181524); border: 1px solid var(--border-glass); border-radius: 8px; width: 980px; max-width: 96vw; height: 740px; max-height: 92vh; display: flex; flex-direction: column; box-shadow: var(--shadow-premium); overflow: hidden;">
-                <!-- Header -->
-                <div style="padding: var(--sp-14) var(--sp-18); border-bottom: 1px solid var(--border-glass); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3);">
-                    <div style="display: flex; align-items: center; gap: var(--sp-10);">
-                        <i class="fa-solid fa-wand-magic-sparkles" style="color: #f59e0b; font-size: var(--fs-16);"></i>
-                        <h2 style="font-size: var(--fs-14); font-weight: 700; color: #fff; margin: 0;">Extração Inteligente de Ficha Técnica & Créditos</h2>
-                    </div>
-                    <button id="btn-close-extraction-modal" class="btn-flat-action" style="background: transparent; border: none; color: var(--text-secondary); cursor: pointer; padding: var(--sp-4) var(--sp-8); font-size: var(--fs-14);"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-
-                <!-- Body (Split Layout: Textarea + Live Preview) -->
-                <div style="flex: 1; display: flex; gap: var(--sp-14); padding: var(--sp-14) var(--sp-18); overflow: hidden; min-height: 0;">
-                    <!-- Coluna da Esquerda: Área de Colagem -->
-                    <div style="flex: 1; display: flex; flex-direction: column; gap: var(--sp-10); min-width: 0;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <label style="font-size: var(--fs-11); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.5px;">Cole o Documento / Créditos</label>
-                            <span style="font-size: var(--fs-10); color: var(--text-muted);">Markdown, rolos de créditos, roteiros ou TXT</span>
-                        </div>
-                        <textarea id="ai-extract-textarea" placeholder="Cole aqui o texto dos créditos finais, roteiro de elenco ou ficha técnica completa..." style="flex: 1; background: rgba(0,0,0,0.35); border: 1px solid var(--border-glass); border-radius: 6px; padding: var(--sp-12); font-family: monospace; font-size: var(--fs-11); color: #fff; line-height: 1.4; resize: none; outline: none; white-space: pre;">${currentRawText}</textarea>
-                        <button id="btn-run-ai-extract" class="btn-primary" style="height: 34px; font-size: var(--fs-12); font-weight: 700; background: linear-gradient(135deg, #f59e0b, #d97706); color: #000; border: none; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: var(--sp-8);">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i> Analisar com IA & Padronizar
-                        </button>
-                    </div>
-
-                    <!-- Coluna da Direita: Tabela de Pré-visualização & Ajustes -->
-                    <div style="flex: 1.25; display: flex; flex-direction: column; gap: var(--sp-10); min-width: 0; background: rgba(0,0,0,0.2); border: 1px solid var(--border-glass); border-radius: 6px; padding: var(--sp-12);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-glass); padding-bottom: var(--sp-8);">
-                            <div style="font-size: var(--fs-11); font-weight: 700; color: var(--accent);">
-                                ${count > 0 ? `${count} Pessoa(s) e Cargo(s) Detectados` : 'Aguardando Análise'}
-                            </div>
-                            ${count > 0 ? `
-                                <div style="display: flex; gap: var(--sp-8); align-items: center;">
-                                    <label style="font-size: var(--fs-10); color: var(--text-muted); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4);">
-                                        <input type="checkbox" id="chk-extract-select-all" checked> Marcar Todos
-                                    </label>
-                                </div>
-                            ` : ''}
-                        </div>
-
-                        <div style="flex: 1; overflow-y: auto;">
-                            ${count === 0 ? `
-                                <div style="text-align: center; padding: var(--sp-56) var(--sp-20); color: var(--text-muted); font-size: var(--fs-12); display: flex; flex-direction: column; align-items: center; gap: var(--sp-10);">
-                                    <i class="fa-solid fa-file-lines" style="font-size: var(--fs-32); opacity: 0.3;"></i>
-                                    <div>Cole o documento ao lado e clique em <strong>"Analisar com IA"</strong>.</div>
-                                    <div style="font-size: var(--fs-10); color: var(--text-secondary); max-width: 320px;">O motor detecta automaticamente seções de elenco, direção, equipe, expande múltiplos nomes e formata acentuações.</div>
-                                </div>
-                            ` : `
-                                <table style="width: 100%; border-collapse: collapse; font-size: var(--fs-11); text-align: left;">
-                                    <thead>
-                                        <tr style="border-bottom: 1px solid var(--border-glass); color: var(--text-muted); font-size: var(--fs-10); text-transform: uppercase;">
-                                            <th style="padding: var(--sp-6) var(--sp-4); width: 28px; text-align: center;"></th>
-                                            <th style="padding: var(--sp-6) var(--sp-8); width: 44%;">Nome Padronizado</th>
-                                            <th style="padding: var(--sp-6) var(--sp-8); width: 44%;">Função / Cargo</th>
-                                            <th style="padding: var(--sp-6) var(--sp-4); width: 28px; text-align: center;"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        ${this.extractedReviewItems.map((item, idx) => `
-                                            <tr style="border-bottom: 1px solid var(--t-line-weak, rgba(255,255,255,0.03)); opacity: ${item.selected ? 1 : 0.45};">
-                                                <td style="padding: var(--sp-6) var(--sp-4); text-align: center;">
-                                                    <input type="checkbox" class="extract-item-chk" data-idx="${idx}" ${item.selected ? 'checked' : ''}>
-                                                </td>
-                                                <td style="padding: var(--sp-4) var(--sp-6);">
-                                                    <input type="text" class="nle-input-flat extract-edit-name" data-idx="${idx}" value="${item.name}" style="width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-11); color: #fff; font-weight: 600;">
-                                                </td>
-                                                <td style="padding: var(--sp-4) var(--sp-6);">
-                                                    <input type="text" class="nle-input-flat extract-edit-role" data-idx="${idx}" value="${item.role}" style="width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-11); color: var(--accent);">
-                                                </td>
-                                                <td style="padding: var(--sp-4); text-align: center;">
-                                                    <button class="btn-remove-extract-item" data-idx="${idx}" style="background: none; border: none; color: var(--color-rose); cursor: pointer; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-10);"><i class="fa-solid fa-xmark"></i></button>
-                                                </td>
-                                            </tr>
-                                        `).join('')}
-                                    </tbody>
-                                </table>
-                            `}
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Footer -->
-                <div style="padding: var(--sp-12) var(--sp-18); border-top: 1px solid var(--border-glass); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3);">
-                    <div style="display: flex; gap: var(--sp-16); align-items: center;">
-                        <label style="font-size: var(--fs-11); color: #fff; display: flex; align-items: center; gap: var(--sp-6); cursor: pointer;">
-                            <input type="radio" name="import-mode" value="replace" checked>
-                            <span><strong>Substituir</strong> Ficha Oficial (Limpa anteriores)</span>
-                        </label>
-                        <label style="font-size: var(--fs-11); color: var(--text-secondary); display: flex; align-items: center; gap: var(--sp-6); cursor: pointer;">
-                            <input type="radio" name="import-mode" value="merge">
-                            <span>Adicionar aos nomes já cadastrados</span>
-                        </label>
-                    </div>
-
-                    <div style="display: flex; gap: var(--sp-8);">
-                        <button id="btn-cancel-extraction" class="btn-secondary" style="font-size: var(--fs-11); height: 32px; padding: 0 var(--sp-14); border: 1px solid var(--border-glass); color: #fff; cursor: pointer; border-radius: 4px;">
-                            Cancelar
-                        </button>
-                        <button id="btn-confirm-import-credits" class="btn-primary" ${count === 0 ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : ''} style="font-size: var(--fs-11); font-weight: 700; height: 32px; padding: 0 var(--sp-18); border: none; --primary-bg: var(--accent); --primary-ink: #000; cursor: pointer; border-radius: 4px; display: flex; align-items: center; gap: var(--sp-6);">
-                            <i class="fa-solid fa-file-import"></i> Importar para a Ficha Técnica
-                        </button>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        this.bindExtractionModalEvents();
-    }
-
-    bindExtractionModalEvents() {
-        if (!this.extractionModalEl) return;
-
-        const btnClose = this.extractionModalEl.querySelector("#btn-close-extraction-modal");
-        if (btnClose) btnClose.onclick = () => this.closeExtractionModal();
-
-        const btnCancel = this.extractionModalEl.querySelector("#btn-cancel-extraction");
-        if (btnCancel) btnCancel.onclick = () => this.closeExtractionModal();
-
-        const textarea = this.extractionModalEl.querySelector("#ai-extract-textarea");
-        const btnRun = this.extractionModalEl.querySelector("#btn-run-ai-extract");
-
-        if (btnRun && textarea) {
-            btnRun.onclick = () => {
-                const text = textarea.value.trim();
-                if (!text) {
-                    if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                        window.showToast("Cole o texto antes de executar a análise.", "warning");
-                    }
-                    return;
-                }
-                this.extractedReviewItems = this.extractCreditsFromText(text);
-                this.renderExtractionModal(text);
-            };
-        }
-
-        const chkSelectAll = this.extractionModalEl.querySelector("#chk-extract-select-all");
-        if (chkSelectAll) {
-            chkSelectAll.onchange = (e) => {
-                const val = e.target.checked;
-                this.extractedReviewItems.forEach(it => it.selected = val);
-                this.renderExtractionModal(textarea ? textarea.value : "");
-            };
-        }
-
-        this.extractionModalEl.querySelectorAll(".extract-item-chk").forEach(chk => {
-            chk.onchange = (e) => {
-                const idx = parseInt(chk.dataset.idx, 10);
-                if (this.extractedReviewItems[idx]) {
-                    this.extractedReviewItems[idx].selected = e.target.checked;
-                    this.renderExtractionModal(textarea ? textarea.value : "");
-                }
-            };
-        });
-
-        this.extractionModalEl.querySelectorAll(".extract-edit-name").forEach(inp => {
-            inp.onchange = (e) => {
-                const idx = parseInt(inp.dataset.idx, 10);
-                if (this.extractedReviewItems[idx]) {
-                    this.extractedReviewItems[idx].name = toTitleCaseName(e.target.value.trim());
-                    this.extractedReviewItems[idx].variations = [this.extractedReviewItems[idx].name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")];
-                }
-            };
-        });
-
-        this.extractionModalEl.querySelectorAll(".extract-edit-role").forEach(inp => {
-            inp.onchange = (e) => {
-                const idx = parseInt(inp.dataset.idx, 10);
-                if (this.extractedReviewItems[idx]) {
-                    this.extractedReviewItems[idx].role = formatRoleName(e.target.value.trim());
-                }
-            };
-        });
-
-        this.extractionModalEl.querySelectorAll(".btn-remove-extract-item").forEach(btn => {
-            btn.onclick = () => {
-                const idx = parseInt(btn.dataset.idx, 10);
-                this.extractedReviewItems.splice(idx, 1);
-                this.renderExtractionModal(textarea ? textarea.value : "");
-            };
-        });
-
-        const btnImport = this.extractionModalEl.querySelector("#btn-confirm-import-credits");
-        if (btnImport) {
-            btnImport.onclick = () => {
-                const selectedItems = this.extractedReviewItems.filter(it => it.selected && it.name);
-                if (selectedItems.length === 0) {
-                    if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                        window.showToast("Selecione pelo menos um nome para importar.", "warning");
-                    }
-                    return;
-                }
-
-                const modeRadio = this.extractionModalEl.querySelector("input[name='import-mode']:checked");
-                const mode = modeRadio ? modeRadio.value : "replace";
-
-                let finalCredits = [];
-                if (mode === "merge") {
-                    const current = this.getOfficialCredits();
-                    finalCredits = [...current];
-                    selectedItems.forEach(item => {
-                        const existingIdx = finalCredits.findIndex(c => c.name.toLowerCase() === item.name.toLowerCase());
-                        if (existingIdx === -1) {
-                            finalCredits.push(item);
-                        } else {
-                            if (item.role && !finalCredits[existingIdx].role) {
-                                finalCredits[existingIdx].role = item.role;
-                            }
-                        }
-                    });
-                } else {
-                    finalCredits = selectedItems;
-                }
-
-                this.saveOfficialCredits(finalCredits);
-                this.closeExtractionModal();
-                this.render();
-
-                if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                    window.showToast(`${selectedItems.length} nome(s) padronizados e salvos na Ficha Técnica Oficial!`, "success");
-                }
-            };
-        }
     }
 
     render() {
@@ -737,7 +543,7 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
                 <div style="padding: var(--sp-12) var(--sp-18); border-bottom: 1px solid var(--border-glass); display: flex; flex-direction: column; gap: var(--sp-10); background: rgba(0,0,0,0.12);">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--sp-12);">
                         <div style="font-size: var(--fs-11); color: var(--text-secondary); line-height: 1.4;">
-                            A lista oficial de créditos é utilizada pela Inteligência Artificial para identificar entrevistados na agulha e padronizar nomes e cargos em Lower Thirds (GCs).
+                            Estes são os nomes do cadastro do projeto. Eles identificam quem está na agulha e corrigem nomes e cargos nos GCs. Para mudar um nome ou uma função, use <strong>Preparar nomes</strong>.
                         </div>
                         <button id="btn-download-credits-template" class="btn-secondary" style="font-size: var(--fs-11); height: 28px; padding: 0 var(--sp-10); display: flex; align-items: center; gap: var(--sp-6); white-space: nowrap; border: 1px solid var(--border-glass); color: var(--accent); cursor: pointer; border-radius: 4px;">
                             <i class="fa-solid fa-download"></i> Baixar Modelo TXT
@@ -748,19 +554,11 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
                     <div style="display: flex; gap: var(--sp-10); align-items: center;">
                         <div class="search-area glassmorphism" style="flex: 1; display: flex; align-items: center; gap: var(--sp-8); height: 30px; padding: 0 var(--sp-10);">
                             <i class="fa-solid fa-magnifying-glass" style="color: var(--text-muted); font-size: var(--fs-11);"></i>
-                            <input type="text" id="credits-search-input" placeholder="Buscar por nome ou cargo oficial..." value="${this.searchQuery}" style="flex: 1; background: transparent; border: none; outline: none; font-size: var(--fs-11); color: #fff;">
+                            <input type="text" id="credits-search-input" placeholder="Buscar por nome ou cargo oficial..." value="${esc(this.searchQuery)}" style="flex: 1; background: transparent; border: none; outline: none; font-size: var(--fs-11); color: #fff;">
                         </div>
 
-                        <button id="btn-paste-credits-text" class="btn-primary" style="font-size: var(--fs-11); height: 30px; padding: 0 var(--sp-12); display: flex; align-items: center; gap: var(--sp-6); background: var(--t-tint-3, rgba(245,158,11,0.15)); border: 1px solid var(--t-line-strong, rgba(245,158,11,0.4)); color: #f59e0b; cursor: pointer; border-radius: 4px;">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i> Colar e Extrair com IA
-                        </button>
-
-                        <button id="btn-add-single-credit" class="btn-secondary" style="font-size: var(--fs-11); height: 30px; padding: 0 var(--sp-12); display: flex; align-items: center; gap: var(--sp-6); border: 1px solid var(--border-glass); color: #fff; cursor: pointer; border-radius: 4px;">
-                            <i class="fa-solid fa-plus"></i> Novo Nome
-                        </button>
-
-                        <button id="btn-clear-all-credits" class="btn-secondary" title="Limpar todos os nomes da ficha oficial" style="font-size: var(--fs-11); height: 30px; padding: 0 var(--sp-10); border: 1px solid var(--t-line-strong, rgba(244,63,94,0.3)); background: var(--t-tint-1, rgba(244,63,94,0.06)); color: var(--color-rose); cursor: pointer; border-radius: 4px;">
-                            <i class="fa-solid fa-trash-can"></i>
+                        <button id="btn-edit-credits" class="btn-primary" style="font-size: var(--fs-11); height: 30px; padding: 0 var(--sp-12); display: flex; align-items: center; gap: var(--sp-6); background: var(--t-tint-3, rgba(245,158,11,0.15)); border: 1px solid var(--t-line-strong, rgba(245,158,11,0.4)); color: #f59e0b; cursor: pointer; border-radius: 4px;">
+                            <i class="fa-solid fa-users"></i> Editar em Preparar nomes
                         </button>
                     </div>
                 </div>
@@ -770,35 +568,29 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
                     ${filtered.length === 0 ? `
                         <div style="text-align: center; padding: var(--sp-48) var(--sp-20); color: var(--text-muted); font-size: var(--fs-12); display: flex; flex-direction: column; align-items: center; gap: var(--sp-10);">
                             <i class="fa-solid fa-address-book" style="font-size: var(--fs-32); opacity: 0.3;"></i>
-                            <div>Nenhum nome cadastrado na Ficha Técnica Oficial deste projeto.</div>
-                            <div style="font-size: var(--fs-11); color: var(--text-secondary);">Clique em <strong>"Colar e Extrair com IA"</strong> para analisar seu documento ou rolo de créditos automaticamente.</div>
+                            <div>${this.loadError ? `Não deu para ler o cadastro: ${esc(this.loadError)}` : credits.length ? "Nenhum nome encontrado nesta busca." : "Nenhum nome no cadastro deste projeto."}</div>
+                            ${credits.length || this.loadError ? "" : `<div style="font-size: var(--fs-11); color: var(--text-secondary);">Clique em <strong>"Editar em Preparar nomes"</strong> para colar os créditos do filme ou digitar os nomes.</div>`}
                         </div>
                     ` : `
                         <table style="width: 100%; border-collapse: collapse; font-size: var(--fs-12); text-align: left;">
                             <thead>
                                 <tr style="border-bottom: 1px solid var(--border-glass); color: var(--text-muted); font-size: var(--fs-10); text-transform: uppercase;">
                                     <th style="padding: var(--sp-8) var(--sp-10); width: 35%;">Nome Completo Oficial</th>
-                                    <th style="padding: var(--sp-8) var(--sp-10); width: 35%;">Cargo / Função / Identificação</th>
-                                    <th style="padding: var(--sp-8) var(--sp-10); width: 20%;">Variações Fonéticas</th>
-                                    <th style="padding: var(--sp-8) var(--sp-10); width: 10%; text-align: center;">Ações</th>
+                                    <th style="padding: var(--sp-8) var(--sp-10); width: 40%;">Cargo / Função / Identificação</th>
+                                    <th style="padding: var(--sp-8) var(--sp-10); width: 25%;">Apelidos</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 ${filtered.map(item => `
                                     <tr style="border-bottom: 1px solid var(--t-line-weak, rgba(255,255,255,0.03)); transition: background 0.15s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
                                         <td style="padding: var(--sp-8) var(--sp-10); font-weight: 600; color: #fff;">
-                                            <input type="text" class="nle-input-flat edit-credit-name" data-id="${item.id}" value="${item.name}" style="width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-12); color: #fff; outline: none;">
+                                            ${esc(item.name)}
                                         </td>
                                         <td style="padding: var(--sp-8) var(--sp-10); color: var(--accent);">
-                                            <input type="text" class="nle-input-flat edit-credit-role" data-id="${item.id}" value="${item.role || ''}" placeholder="Ex: Entrevistado / Diretor" style="width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-11); color: var(--accent); outline: none;">
+                                            ${esc(item.role) || "--"}
                                         </td>
                                         <td style="padding: var(--sp-8) var(--sp-10); color: var(--text-muted); font-size: var(--fs-10);">
-                                            ${(item.variations || []).join(', ') || '--'}
-                                        </td>
-                                        <td style="padding: var(--sp-8) var(--sp-10); text-align: center;">
-                                            <button class="btn-delete-credit" data-id="${item.id}" title="Excluir da ficha oficial" style="background: none; border: none; color: var(--color-rose); cursor: pointer; padding: var(--sp-2) var(--sp-6); font-size: var(--fs-11);">
-                                                <i class="fa-solid fa-trash-can"></i>
-                                            </button>
+                                            ${esc(item.variations.join(', ')) || '--'}
                                         </td>
                                     </tr>
                                 `).join('')}
@@ -810,7 +602,7 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
                 <!-- Footer com Ações Globais -->
                 <div style="padding: var(--sp-12) var(--sp-18); border-top: 1px solid var(--border-glass); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.2);">
                     <span style="font-size: var(--fs-11); color: var(--text-muted);">
-                        ${credits.length} pessoa(s) e cargo(s) cadastrados oficialmente
+                        ${credits.length} pessoa(s) no cadastro
                     </span>
                     <div style="display: flex; gap: var(--sp-8);">
                         <button id="btn-normalize-all-gcs" class="btn-secondary" style="font-size: var(--fs-11); height: 32px; padding: 0 var(--sp-14); border: 1px solid var(--t-line-strong, rgba(245,158,11,0.4)); background: var(--t-tint-2, rgba(245,158,11,0.08)); color: #f59e0b; cursor: pointer; border-radius: 4px; display: flex; align-items: center; gap: var(--sp-6);">
@@ -855,102 +647,14 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
             };
         }
 
-        // Colar documento com IA (Abre Modal Dedicada de Extração)
-        const btnPaste = this.modalEl.querySelector("#btn-paste-credits-text");
-        if (btnPaste) {
-            btnPaste.onclick = () => this.openExtractionModal();
-        }
-
-        // Limpar toda a ficha
-        const btnClear = this.modalEl.querySelector("#btn-clear-all-credits");
-        if (btnClear) {
-            btnClear.onclick = async () => {
-                const ok = await (window.showConfirmPopover || showConfirmPopover)({
-                    targetEl: btnClear,
-                    title: "Limpar Ficha Técnica?",
-                    message: "Tem certeza que deseja limpar todos os nomes da Ficha Técnica Oficial?",
-                    confirmText: "Limpar Tudo",
-                    danger: true
-                });
-                if (ok) {
-                    this.saveOfficialCredits([]);
-                    this.render();
-                    if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                        window.showToast("Ficha Técnica esvaziada.", "info", btnClear);
-                    }
-                }
+        // Os nomes têm um lugar só para editar: a faixa "Preparar nomes" da aba Docs
+        const btnEdit = this.modalEl.querySelector("#btn-edit-credits");
+        if (btnEdit) {
+            btnEdit.onclick = () => {
+                this.closeModal();
+                abrirPreparoDeNomes();
             };
         }
-
-        // Adicionar único nome manual
-        const btnAdd = this.modalEl.querySelector("#btn-add-single-credit");
-        if (btnAdd) {
-            btnAdd.onclick = async () => {
-                const name = await (window.showPromptDialog || showPromptDialog)({
-                    targetEl: btnAdd,
-                    title: "Adicionar Pessoa à Ficha Técnica",
-                    message: "Digite o nome completo da pessoa:",
-                    confirmText: "Avançar"
-                });
-                if (name && name.trim()) {
-                    const role = await (window.showPromptDialog || showPromptDialog)({
-                        targetEl: btnAdd,
-                        title: "Cargo ou Função",
-                        message: "Cargo / Função / Identificação:",
-                        defaultValue: "Personagem / Entrevistado(a)",
-                        confirmText: "Adicionar"
-                    });
-                    const cleanName = toTitleCaseName(name.trim());
-                    const current = this.getOfficialCredits();
-                    current.push({
-                        id: `cred_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                        name: cleanName,
-                        role: formatRoleName(role || "Personagem / Entrevistado(a)"),
-                        variations: [cleanName.normalize("NFD").replace(/[\u0300-\u036f]/g, "")],
-                        notes: "Adicionado manualmente"
-                    });
-                    this.saveOfficialCredits(current);
-                    this.render();
-                }
-            };
-        }
-
-        // Edição inline de nome
-        this.modalEl.querySelectorAll(".edit-credit-name").forEach(inp => {
-            inp.onchange = () => {
-                const id = inp.dataset.id;
-                const current = this.getOfficialCredits();
-                const item = current.find(c => c.id === id);
-                if (item) {
-                    item.name = toTitleCaseName(inp.value.trim());
-                    item.variations = [item.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")];
-                    this.saveOfficialCredits(current);
-                }
-            };
-        });
-
-        // Edição inline de cargo
-        this.modalEl.querySelectorAll(".edit-credit-role").forEach(inp => {
-            inp.onchange = () => {
-                const id = inp.dataset.id;
-                const current = this.getOfficialCredits();
-                const item = current.find(c => c.id === id);
-                if (item) {
-                    item.role = formatRoleName(inp.value.trim());
-                    this.saveOfficialCredits(current);
-                }
-            };
-        });
-
-        // Excluir crédito
-        this.modalEl.querySelectorAll(".btn-delete-credit").forEach(btn => {
-            btn.onclick = () => {
-                const id = btn.dataset.id;
-                const current = this.getOfficialCredits().filter(c => c.id !== id);
-                this.saveOfficialCredits(current);
-                this.render();
-            };
-        });
 
         // Normalizar todos os GCs da Timeline
         const btnNormAll = this.modalEl.querySelector("#btn-normalize-all-gcs");
@@ -958,29 +662,14 @@ Direção de Arte — JÚLIA LIBÂNIO · Figurino — JÚLIA STAVROS
             btnNormAll.onclick = () => {
                 TIMELINE_HISTORY.begin();
                 const cuts = [...STATE.activeTimelineCuts];
-                let correctedCount = 0;
-
-                cuts.forEach(clip => {
-                    if (clip.type === "text") {
-                        const match = this.findMatchingCredit(clip.text);
-                        if (match) {
-                            if (clip.text !== match.name || (match.role && clip.subtext !== match.role)) {
-                                clip.text = match.name;
-                                if (match.role && (!clip.subtext || clip.textCategory === "lower_third")) {
-                                    clip.subtext = match.role;
-                                }
-                                correctedCount++;
-                            }
-                        }
-                    }
-                });
+                const correctedCount = this.corrigirGCs(cuts);
 
                 STATE.activeTimelineCuts = cuts;
                 TIMELINE_HISTORY.commit();
                 STATE.emit("timelineCutsUpdated", cuts);
 
                 if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                    window.showToast(`${correctedCount} Lower Third(s) corrigidos e padronizados com a Ficha Oficial!`, "success");
+                    window.showToast(`${correctedCount} GC(s) corrigido(s) com os nomes do cadastro.`, "success");
                 }
             };
         }

@@ -93,12 +93,13 @@ PROMPT_REGISTRY: Dict[str, Dict[str, Any]] = {
             "context_block": "Bloco contendo objetos/locais e rostos confirmados na cena."
         },
         "default": """Você é um assistente de catalogação de material audiovisual, especialista em cinema. Descreva o que esta imagem realmente mostra — NÃO presuma que se trata de bastidores, making of ou set de filmagem; pode ser uma conversa informal, um registro pessoal, uma cena da obra ou qualquer outra coisa.
+Nomeie normalmente o que estiver claro na imagem. Se ela estiver escura ou borrada demais para reconhecer um objeto, descreva a forma e a posição dele, sem adivinhar o que é. Só cite marca ou modelo se estiver escrito e legível na imagem.
 {context_block}
 Responda estritamente em Português e em formato JSON com a seguinte estrutura (não inclua marcações markdown adicionais, apenas o JSON puro):
 {
   "descricao": "Uma frase concisa e específica descrevendo o que está acontecendo e quem ou o que aparece, usando nomes próprios do contexto quando aplicável",
   "pessoas": ["nomes próprios ou descrições curtas das pessoas visíveis, ex: 'Fernando' ou 'homem de boné'"],
-  "objetos": ["APENAS objetos relevantes para a cena ou listados no contexto do projeto; não liste itens banais de fundo"],
+  "objetos": ["APENAS objetos que você realmente vê e que importam para a cena; não liste itens banais de fundo"],
   "tags": ["3 a 6 tags específicas sobre a AÇÃO, o LOCAL e o CONTEXTO (ex: 'ensaio de coreografia', 'cozinha', 'entardecer'); PROIBIDO tags genéricas como 'making of', 'bastidores', 'set de filmagem', 'cinema', 'filmagem', 'vídeo', 'foto'"]
 }"""
     },
@@ -216,9 +217,38 @@ REGRAS:
 3. NÃO invente ações ou detalhes que não estejam na descrição original.
 4. Mantenha a frase concisa e natural em Português.
 5. Se um nome já estiver presente na descrição original, mantenha-o.
+6. O nome tem de combinar com o termo trocado ("um homem", "uma mulher"). Se houver mais de uma pessoa a quem ele possa pertencer e nada indicar qual, não escolha: mantenha os termos genéricos e diga só que a pessoa está presente (ex: "..., entre eles Fulano").
 
 Responda estritamente em JSON puro (sem markdown):
 {"descricao": "a descrição reescrita"}"""
+    },
+    "video_names": {
+        "label": "Nomes no Título e no Resumo do Vídeo",
+        "category": "vision",
+        "variables": {
+            "textos_json": "Título, descrição e resumo atuais do vídeo, em JSON.",
+            "nomes_block": "Pessoas e objetos confirmados que aparecem no vídeo.",
+            "quadros_block": "Descrição dos quadros em que eles aparecem, já com os nomes."
+        },
+        "default": """Os textos abaixo descrevem um vídeo e foram escritos antes de se saber quem aparece nele. Agora há nomes confirmados. Devolva os MESMOS textos, trocando só os termos genéricos pelos nomes.
+
+TEXTOS ATUAIS:
+{textos_json}
+
+CONFIRMADOS NO VÍDEO:
+{nomes_block}
+
+QUADROS EM QUE APARECEM (com o tempo):
+{quadros_block}
+
+REGRAS:
+1. Troque um termo genérico ("um homem", "duas mulheres", "a equipe") por um nome só quando os quadros deixarem claro que é a mesma pessoa. Na dúvida, ou se o nome não combinar com o termo ("um homem" e um nome de mulher), mantenha o texto.
+2. Não troque "Falante A", "Falante B": os quadros não dizem quem fala.
+3. Não acrescente ações, frases nem tópicos. Mantenha a ordem, o número de tópicos e o que não mudou, palavra por palavra.
+4. Um título de 3 a 6 palavras só recebe nome se ele for o centro da ação.
+
+Responda só com o JSON puro, com as mesmas chaves:
+{"titulo": "...", "descricao": "...", "resumo": "..."}"""
     },
     "timeline_suggestion": {
         "label": "IA de Sugestões de Timeline",
