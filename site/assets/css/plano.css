@@ -609,6 +609,7 @@
 
 .pl-cards {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 22px;
 }
 .pl-stage-card {
@@ -639,6 +640,7 @@
     align-items: center;
     gap: 10px;
 }
+.pl-stage-card__idwrap .chip { white-space: normal; }
 .pl-code-badge {
     font: 700 0.86rem/1 var(--font-mono);
     padding: 6px 11px;
@@ -662,6 +664,7 @@
     font-size: clamp(1.3rem, 1.1rem + 0.7vw, 1.7rem);
 }
 .pl-stage-card__origin {
+    overflow-wrap: anywhere;
     margin-top: 6px;
     font: 400 0.8rem/1.4 var(--font-mono);
     color: var(--fg-3);
@@ -852,6 +855,7 @@
 .pl-stage-foot {
     margin-top: 16px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
 .pl-files {
@@ -863,6 +867,7 @@
     color: var(--fg-3);
 }
 .pl-files code {
+    overflow-wrap: anywhere;
     font: 500 0.76rem/1.3 var(--font-mono);
     padding: 3px 7px;
     border-radius: 5px;

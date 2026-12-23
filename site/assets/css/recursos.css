@@ -94,7 +94,7 @@
 .rc-copy { min-width: 0; }
 .rc-copy .section-title { margin-top: 16px; font-size: clamp(2rem, 1.35rem + 2vw, 3.05rem); }
 .rc-copy .lead { margin-top: 18px; }
-.rc-points { margin-top: 26px; display: grid; gap: 12px; }
+.rc-points { margin-top: 26px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .rc-points li { position: relative; padding-left: 26px; color: var(--fg-2); }
 .rc-points li::before {
     content: ""; position: absolute; left: 1px; top: 0.72em;

@@ -411,6 +411,7 @@ html[data-motion="off"] .motion-icon-play { display: block; }
     padding: 0.12em 0.4em; border-radius: 5px;
     background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line-1);
     color: var(--fg-1);
+    overflow-wrap: anywhere;
 }
 
 /* topo das páginas internas */
@@ -587,6 +588,11 @@ kbd, .kbd {
     transition: transform var(--dur-2) var(--ease-out);
 }
 .faq[open] summary::after { transform: rotate(45deg); }
+/* no celular a pergunta corre como texto: em flex, cada <code> virava uma coluna e estourava a tela */
+@media (max-width: 520px) {
+    .faq summary { display: block; position: relative; padding-right: 54px; }
+    .faq summary::after { position: absolute; right: 22px; top: 18px; }
+}
 .faq__body { padding: 0 22px 20px; color: var(--fg-2); }
 .faq__body > * + * { margin-top: 0.8em; }
 .faq[open] .faq__body { animation: talho-panel-in 0.4s var(--ease-out); }

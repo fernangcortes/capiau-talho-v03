@@ -1896,7 +1896,7 @@ body[data-page="inicio"] {
     .priv-row__local, .priv-row__cloud { min-height: 58px; padding: 9px 10px; }
     .priv-row__icon { display: none; }
     .priv-row strong { font-size: 0.86rem; }
-    .priv-row small { font-size: 0.72rem; }
+    .priv-row small { font-size: 0.72rem; overflow-wrap: anywhere; }
     .priv-row__packet { width: 9px; height: 9px; padding: 0; font-size: 0; }
     .priv-row__lane--stop i { width: 20px; height: 20px; margin: -10px 0 0 -10px; }
 }
@@ -1935,7 +1935,7 @@ body[data-page="inicio"] {
     text-transform: uppercase;
     color: var(--fg-3);
 }
-.exp-seq__tracks { position: relative; display: grid; gap: 5px; margin-top: 14px; }
+.exp-seq__tracks { position: relative; display: grid; gap: 5px; margin-top: 14px; overflow-x: clip; }
 .exp-seq__track {
     position: relative;
     display: block;
