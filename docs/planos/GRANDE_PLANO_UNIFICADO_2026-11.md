@@ -274,20 +274,20 @@
    | **Marcadores e guias** | 6 arquivos; 51 guias no projeto do Monstro | Marcadores existem | Só ligar na importação |
    | **Legendas e títulos** | Final Cut, Resolve, Premiere; 19 no Monstro | Títulos e legendas existem | Só ligar na importação |
    | **Projeto `.kdenlive` direto** | Formato do próprio usuário | Existe (`f1a85dd`, 22/12/2026) | Nada: o painel lê o projeto direto |
-   | **Legenda em arquivo à parte** | Todo projeto do Kdenlive (`.ass` ao lado do `.kdenlive`) | Legendas existem; não há leitura de `.ass`/`.srt` | Aceitar o arquivo de legenda junto do projeto e também sozinho |
+   | **Legenda em arquivo à parte** | Todo projeto do Kdenlive (`.ass` ao lado do `.kdenlive`) | Entra junto do `.kdenlive` (`legendas_import.py`) | Importar um `.ass`/`.srt` sozinho para a timeline aberta |
 
    #### Efeitos muito usados: o que trazer e o que criar (22/12/2026)
 
-   Pedido do usuário: ter no plano a lista dos efeitos mais usados. Os números são de clipes com o efeito no projeto `mkof-26082026-2.kdenlive` (47 efeitos fora da importação) e nos arquivos públicos de teste. Nada aqui está aprovado.
+   Pedido do usuário: ter no plano a lista dos efeitos mais usados. No `.kdenlive`, 39 dos 47 já entram (`kdenlive_imagem.py`); nos outros formatos, a ligação ainda falta. Os números são de clipes com o efeito no projeto `mkof-26082026-2.kdenlive` (47 efeitos fora da importação) e nos arquivos públicos de teste. Nada aqui está aprovado.
 
    | Efeito | Quanto apareceu | No Talho hoje | O que falta |
    | :--- | :--- | :--- | :--- |
-   | **Posição e tamanho fixos** (Transformar) | 29 no Monstro (18 vídeos, 11 títulos); 36 num `.fcpxml` do Resolve; 126 num `.xml` do Premiere (inclui os que podem estar no valor padrão) | Existe (`transform`) | Só ligar na importação, convertendo a geometria |
-   | **Zoom e posição animados** | 4 fotos no Monstro | Só fixo | Animar o `transform` (linha acima, "Zoom e posição animados") |
+   | **Posição e tamanho fixos** (Transformar) | 29 no Monstro (18 vídeos, 11 títulos); 36 num `.fcpxml` do Resolve; 126 num `.xml` do Premiere (inclui os que podem estar no valor padrão) | Existe (`transform`) | Kdenlive: feito. Ligar no `.xml`, `.fcpxml` e `.otio` |
+   | **Zoom e posição animados** | 4 fotos no Monstro | Foto: Ken Burns; vídeo: só fixo | Kdenlive: feito em foto. Animar o `transform` em vídeo (linha acima) |
    | **Balanço de cor** (sombras, médios e altas luzes) | 8 no Monstro | Não existe | Ferramenta nova; encaixa junto de temperatura e matiz (`G5`) |
-   | **Brilho e contraste** | 3 no Monstro | Existe (`color`) | Só ligar na importação; calibrar a escala de cada editor |
-   | **Desfoque** | 2 no Monstro | Existe (`color.blur`) | Só ligar na importação; calibrar a escala |
-   | **Entrada por composição entre pistas** (*wipe* sem máscara) | 1 no Monstro | Existe como fade | Converter em fade de entrada ou saída |
+   | **Brilho e contraste** | 3 no Monstro | Existe (`color`) | Kdenlive: feito (clarear muito só se aproxima). Calibrar os outros editores |
+   | **Desfoque** | 2 no Monstro | Existe (`color.blur`) | Kdenlive: feito. Calibrar os outros editores |
+   | **Entrada por composição entre pistas** (*wipe* sem máscara) | 1 no Monstro | Existe como fade | Kdenlive: feito |
    | **Recorte** (Crop) | 2 no `.xml` do Premiere | Existe (`crop`) | Só ligar na importação |
 
    Comuns em qualquer editor, mas **não medidos** nesses arquivos; decidir caso a caso: estabilização, chroma key, máscara com desfoque (rosto ou placa), nitidez, vinheta, redução de ruído de vídeo e curvas de cor.
