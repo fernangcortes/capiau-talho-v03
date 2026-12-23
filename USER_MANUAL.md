@@ -33,6 +33,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **O painel diz por que não há transcrição** | Um vídeo sem fala sai da fila e aparece como **Sem fala, conferido em** tal dia. Se a transcrição falhou, o painel mostra o motivo e oferece **Tentar de novo**. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | **Lotes sem repetição e aviso do que vai para a nuvem** | **Tudo**, na transcrição, pula o que já tem fala, e a análise de imagem inclui o B-roll que foi transcrito antes. A tela inicial diz o que fica no computador e o que sai, conforme os motores escolhidos. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **Importar timeline do Kdenlive, Premiere, Resolve e Final Cut** | O projeto `.kdenlive` abre direto. Você confere mídias, títulos, marcadores e legendas antes de gravar, e o que faltar entra como offline, no lugar certo. | [8.3](#83-importação-de-timelines-o-caminho-inverso) |
 | **Volume do clipe até +15 dB** | Um clipe gravado baixo pode passar de 0 dB, com o mesmo som no player e no vídeo exportado. | [6.9](#69-medidor-volume-por-pontos-e-auto-ducking) |
@@ -159,6 +160,10 @@ Para a IA classificar seus clipes logo na ingestão:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
 7. **Nomes certos na fala.** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI ou o Deepgram, que passam a reconhecê-los. Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo: "Rada" vira "Radha" se é assim que está no elenco. Por isso, vale pôr os nomes **antes** de transcrever: cole os créditos em [Preparar nomes](#43-nomes-e-apelidos-do-elenco). A janela da transcrição em lote diz quantos nomes serão ensinados. Se o projeto não tiver nenhum, ela e os botões de transcrever um vídeo só oferecem **Preparar nomes**; você também pode transcrever assim mesmo.
+8. **Painel vazio, com o motivo.** Quando não há texto, o painel diz por quê:
+   - **Sem fala** ou **sem áudio:** o vídeo já foi conferido e não volta para a fila do lote. Se o detector de voz se enganou, clique em **Transcrever mesmo assim**.
+   - **A transcrição falhou:** o painel mostra o erro e o botão **Tentar de novo**. O vídeo continua na fila.
+   - Com o HD dos originais desligado, o Talho transcreve pela cópia leve (proxy), desde que ela tenha a duração inteira. Sem original e sem cópia inteira, ele avisa que falhou.
 
 > **Atenção:** a transcrição local conta agora com o **NVIDIA Parakeet TDT 0.6B v3** (`nvidia_parakeet`, 670 MB em *Configurações > Modelos locais*, ~13–15× tempo real na CPU em entrevistas limpas, sem separar falantes por conta própria). Para bastidor muito ruidoso ou com vozes sobrepostas, a **AssemblyAI** (nuvem, padrão) e o Whisper `large-v3-turbo` têm menor taxa de perda. Ao editar uma fala no texto, o Talho preserva os tempos das palavras inalteradas e refina bordas pela energia do áudio (com opção neural PT-BR sob demanda em Modelos locais).
 
@@ -1405,7 +1410,7 @@ No Chrome com suporte a **WebMCP**, a própria página do editor oferece algumas
 | Sintoma | O que verificar |
 |---|---|
 | Cliquei em **Escanear a pasta watch/** e nada apareceu | Confira se os arquivos estão em `watch/` e se o formato é de vídeo, áudio ou foto comum. Espere o fim da geração de proxies e veja a aba **Tarefas** e a aba **Logs**. |
-| A transcrição falha ou não começa | Verifique a chave `ASSEMBLYAI_API_KEY` (no `.env` ou nas Configurações) e a conexão com a internet. A transcrição local é experimental e pode ser muito lenta. |
+| A transcrição falha ou não começa | Leia o motivo no painel de transcrição e use **Tentar de novo**. Verifique também a chave `ASSEMBLYAI_API_KEY` (no `.env` ou nas Configurações) e a conexão com a internet. A transcrição local é experimental e pode ser muito lenta. |
 | Descrições de B-roll e fotos vazias ou com erro | Verifique `OPENROUTER_API_KEY` e o saldo da conta. Se estiver usando um modelo gratuito, troque para o padrão pago; veja a [seção 12](#12-seleção-de-modelos-de-ia-e-gestão-de-tarefas). |
 | O vídeo da timeline engasga na reprodução | Gere os proxies, desative as miniaturas das pistas ([5.15](#515-miniaturas-nas-pistas)) e confira a aba **Hardware & GPU** ([seção 13](#13-hardware-aceleração-por-gpu-e-fallback-automático)). |
 | Não consigo mover, aparar ou apagar um clipe | A pista pode estar travada pelo cadeado. Clique no cadeado da pista ou use `Shift+L` ([5.11](#511-controles-nativos-de-pistas-mute-solo-sync-lock-e-trava)). |
