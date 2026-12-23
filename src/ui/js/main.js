@@ -19,6 +19,7 @@ import { initSequenceTabs } from "./sequenceTabs.js";
 import { initExportVideoPanel } from "./exportVideo.js";
 import { initLotesPainel } from "./lotesPainel.js";
 import { initElencoPainel } from "./elencoPainel.js";
+import { CREDITS_NORMALIZER } from "./creditsNormalizer.js";
 import { LOG_MANAGER } from "./logManager.js";
 import { initTabsCustomization, setTabVisibility } from "./tabsCustomization.js";
 import { initHeaderMenus } from "./headerMenus.js";
@@ -2029,6 +2030,7 @@ window.addEventListener("DOMContentLoaded", () => {
     initExportVideoPanel();
     initLotesPainel();
     initElencoPainel();
+    CREDITS_NORMALIZER.init(); // ficha técnica e correção dos GCs leem o mesmo cadastro
 
     // Botão de Render Cache: In para Out (ou sequência inteira)
     const btnRenderCache = document.getElementById("btn-render-cache-timeline");
