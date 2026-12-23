@@ -460,6 +460,7 @@ export class FaceManager {
         }
 
         // Listen for project change to load face clusters
+        STATE.on("elencoAtualizado", () => this.loadFaceClusters()); // quem veio dos créditos já aparece ao nomear
         STATE.on("projectChanged", () => {
             this.allClusters = null;
             this.loadFaceClusters();
@@ -565,10 +566,12 @@ export class FaceManager {
                 return;
             }
 
-            const [clusters, speakers] = await Promise.all([
+            const [clusters, speakers, elenco] = await Promise.all([
                 CapIAuAPI.fetchFaceClusters(projectId),
-                CapIAuAPI.fetchProjectSpeakers(projectId).catch(() => [])
+                CapIAuAPI.fetchProjectSpeakers(projectId).catch(() => []),
+                CapIAuAPI.fetchEntities(projectId).catch(() => null)
             ]);
+            this.setElenco(elenco?.entities || []);
 
             this.allClusters = clusters;
             this.allSpeakers = speakers;
@@ -700,6 +703,18 @@ export class FaceManager {
         });
     }
 
+    /** Quem é cada nome da lista de sugestões: "Elenco · faz Karin". Rejeitado em Entidades não é sugerido. */
+    static setElenco(entidades) {
+        const papel = {};
+        for (const e of entidades) if (e.linked_entity_name) papel[e.linked_entity_name] = e.name;
+        this.elenco = new Map(entidades.map(e => [e.name, {
+            rejeitado: e.status === "rejected",
+            rotulo: e.realm === "story" && e.entity_type === "person"
+                ? `personagem${e.linked_entity_name ? ` de ${e.linked_entity_name}` : ""}`
+                : [e.role, papel[e.name] && `faz ${papel[e.name]}`].filter(Boolean).join(" · ")
+        }]));
+    }
+
     static updateSpeakersDatalist(speakers) {
         if (speakers) this.allSpeakers = speakers;
         const targetSpeakers = this.allSpeakers || [];
@@ -723,11 +738,13 @@ export class FaceManager {
                 datalist.innerHTML = "";
                 
                 const cleanSpeakers = Array.from(new Set(targetSpeakers))
-                    .filter(s => s && !s.startsWith("Pessoa Desconhecida") && !s.startsWith("SPEAKER_"));
+                    .filter(s => s && !s.startsWith("Pessoa Desconhecida") && !s.startsWith("SPEAKER_") && !this.elenco?.get(s)?.rejeitado);
 
                 cleanSpeakers.forEach(speaker => {
                     const option = doc.createElement("option");
                     option.value = speaker;
+                    const rotulo = this.elenco?.get(speaker)?.rotulo;
+                    if (rotulo) option.label = rotulo;
                     datalist.appendChild(option);
                 });
             } catch (err) {

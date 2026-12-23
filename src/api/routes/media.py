@@ -1033,8 +1033,11 @@ def launch_transcription_worker(
     S = SettingsService.get_settings(project_id)
     plano = resolver_motores(S.get("transcription.engine"), S.get("diarization.engine"), S.get("asr.language"),
                              S.get("asr.whisper_model"))
+    from src.services.elenco import nomes_para_transcrever
+    with get_db() as conn:
+        nomes = nomes_para_transcrever(conn, project_id, S)
     opcoes = OpcoesASR(diarizar=S.get("asr.speaker_labels"), detectar_entidades=S.get("asr.entity_detection"),
-                       vocabulario=["*"] if S.get("asr.vocabulary") else [])
+                       vocabulario=["*"] if nomes["ensinados"] else [])  # sem nome para mandar, não há cobrança
     horas = sum((r["duration"] or 0) for r in fila) / 3600
     custo = round(horas * preco_hora_usd(plano, opcoes), 2)
 
@@ -1046,6 +1049,7 @@ def launch_transcription_worker(
             "horas": round(horas, 2),
             "custo_estimado_usd": custo,
             "motor": plano.transcricao,
+            "nomes": nomes,
             "message": f"{len(fila)} clipe(s), {horas:.2f} h de áudio, ~US$ {custo:.2f} ({plano.transcricao}).",
         }
 

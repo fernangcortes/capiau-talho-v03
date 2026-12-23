@@ -298,7 +298,8 @@ export function showConfirmPopover(options = {}) {
  * @param {string} [options.cancelText="Cancelar"] - Texto do botão de cancelar
  * @param {boolean} [options.danger=true] - Se a ação é destrutiva
  * @param {string} [options.icon] - Ícone FontAwesome opcional
- * @returns {Promise<boolean>}
+ * @param {string} [options.extraText] - Terceiro botão (ex: "Preparar nomes"); devolve "extra"
+ * @returns {Promise<boolean|"extra">}
  */
 export function showConfirmModal(options = {}) {
     return new Promise((resolve) => {
@@ -333,11 +334,10 @@ export function showConfirmModal(options = {}) {
                     </div>
                     <button type="button" class="btn-close-modal" title="Fechar (Esc)">&times;</button>
                 </div>
-                <div class="modal-body" style="padding: var(--sp-14, 14px) 0; font-size: var(--fs-12, 12px); color: var(--text-secondary, #cbd5e1); line-height: 1.5; white-space: pre-wrap;">
-                    ${escapeHtml(message)}
-                </div>
+                <div class="modal-body" style="padding: var(--sp-14, 14px) 0; font-size: var(--fs-12, 12px); color: var(--text-secondary, #cbd5e1); line-height: 1.5; white-space: pre-wrap;">${escapeHtml(message)}</div>
                 <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: var(--sp-8, 8px); border-top: 1px solid var(--border-glass, rgba(255,255,255,0.08)); padding-top: var(--sp-12, 12px);">
                     <button type="button" class="nle-btn-popover nle-btn-cancel" style="padding: 6px 16px; font-size: var(--fs-12, 12px);">${escapeHtml(cancelText)}</button>
+                    ${options.extraText ? `<button type="button" class="nle-btn-popover nle-btn-cancel nle-btn-extra" style="padding: 6px 16px; font-size: var(--fs-12, 12px);">${escapeHtml(options.extraText)}</button>` : ""}
                     <button type="button" class="nle-btn-popover nle-btn-confirm ${danger ? "danger" : "primary"}" style="padding: 6px 18px; font-size: var(--fs-12, 12px); font-weight: 600;">${escapeHtml(confirmText)}</button>
                 </div>
             </div>
@@ -364,6 +364,7 @@ export function showConfirmModal(options = {}) {
                 e.stopPropagation();
                 cleanup(false);
             } else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey) {
+                if (doc.activeElement?.classList.contains("nle-btn-extra")) return; // o próprio botão responde ao Enter
                 if (doc.activeElement && doc.activeElement.classList.contains("nle-btn-cancel")) {
                     cleanup(false);
                 } else {
@@ -381,6 +382,7 @@ export function showConfirmModal(options = {}) {
         if (btnConfirm) btnConfirm.addEventListener("click", () => cleanup(true));
         if (btnCancel) btnCancel.addEventListener("click", () => cleanup(false));
         if (btnClose) btnClose.addEventListener("click", () => cleanup(false));
+        overlay.querySelector(".nle-btn-extra")?.addEventListener("click", () => cleanup("extra"));
 
         overlay.addEventListener("mousedown", (e) => {
             if (e.target === overlay) cleanup(false);

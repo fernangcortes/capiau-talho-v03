@@ -220,6 +220,8 @@ async def upload_document(
         file.filename,
         allowed_exts={".txt", ".fountain", ".fdx", ".pdf"},
     )
+    if doc_type == "credits":
+        doc_type = "other"  # o CHECK do banco ainda não aceita 'credits' (plano 4G, Gate H3): sem isto o envio dava erro 500
     max_doc_bytes = get_max_doc_upload_bytes()
     file_bytes = await read_upload_bounded(file, max_bytes=max_doc_bytes, label="documento")
     content = ""
