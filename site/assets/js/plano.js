@@ -288,6 +288,26 @@
             delivered: "Cada origem ganhou o seu limite: 40 grupos de imagem, 20 de fala de entrevista e 10 da conversa gravada nos B-rolls, ajustáveis nas Configurações. Se a IA não der nome a algum grupo, o Talho pede de novo só os que faltaram, em até 3 rodadas; se ainda faltar, o recálculo para, os temas atuais ficam como estavam e o motivo aparece na aba Tarefas.",
             changed: "A proteção nasceu de um susto: com a chave da OpenRouter no limite de gasto, o recálculo apagava os trechos e gravava 'Tema 1', 'Tema 2' por cima dos nomes bons.",
         },
+        {
+            id: "FILAS",
+            title: "Correção fora do plano — Lotes que não repetem trabalho e aviso do que vai para a nuvem (23/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "b836230 · 674a96e",
+            planned: "Não estava no plano: o botão Tudo, na transcrição, mandava de novo vídeos que já tinham fala gravada, e isso custa dinheiro na transcrição em nuvem.",
+            delivered: "O lote pula todo vídeo que já tem fala gravada, mesmo que a imagem tenha sido analisada depois. O B-roll que foi transcrito e nunca teve a imagem analisada agora entra em Analisar Pendentes. A tela inicial diz o que fica no computador e o que sai dele, conforme o motor de transcrição escolhido.",
+            changed: "Os dois enganos tinham a mesma causa: o status do vídeo guarda só a última etapa, e uma análise apagava o sinal da outra. A tela inicial dizia que a análise rodava toda nesta máquina, e não é assim: alguns quadros e as fotos sempre vão para a nuvem.",
+        },
+        {
+            id: "FALA",
+            title: "Adiantado fora do plano — O painel diz por que não há transcrição (23/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "f9bb9f5 · cae7fea",
+            planned: "Continuação da correção das filas: um vídeo sem fala e um vídeo em que a transcrição falhou ficavam iguais, e os dois voltavam sempre para a fila.",
+            delivered: "O Talho guarda o resultado de cada tentativa: com fala, sem fala, sem áudio ou falhou, com o motivo e a data. Quem não tem fala sai da fila; quem falhou continua nela. O painel vazio mostra o motivo e oferece Transcrever mesmo assim ou Tentar de novo. Com o HD dos originais desligado, a transcrição usa a cópia leve, desde que ela esteja inteira.",
+            changed: "Um arquivo que não abria, por exemplo com o HD desligado, passava por vídeo sem fala; agora fica como falha. A checagem que separa os mudos sem gastar nada (--so-detectar) existe só pelo terminal, ainda sem botão na tela.",
+        },
     ];
 
     const STAGES = [
