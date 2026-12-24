@@ -46,6 +46,32 @@ def test_apelido_que_desfazia_a_correcao_se_inverte():
     assert T.apelidos_depois_de_renomear([], "Bruno Zambier", "Bruno Wambier", ["Lia Zambier"]) == []
 
 
+def _r(errado, certo, **mais):
+    return {"errado": errado, "certo": certo, **mais}
+
+
+@pytest.mark.parametrize("velhos, antigo, novo, outros, esperado", [
+    # número de palavras diferente: o caso real, com o "Som" que os créditos não trazem
+    ([_r("Wambier", "Zambier"), _r("Wambi", "Zambier"), "Bruninho"], "Bruno Zambier Som", "Bruno Wambier", ["Ana"],
+     [_r("Wambi", "Wambier"), "Bruninho", _r("Zambier", "Wambier")]),
+    ([_r("Wambier", "Zambier")], "Bruno Zambier", "Bruno Carlos Wambier", [], [_r("Zambier", "Wambier")]),
+    # mesmo tamanho, com a regra no nome inteiro, em minúsculas ou em regex
+    ([_r("Bruno Wambier", "Bruno Zambier"), _r("wambier", "Zambier Som")], "Bruno Zambier Som", "Bruno Wambier Som", [],
+     [_r("wambier", "Wambier Som"), _r("Zambier", "Wambier")]),
+    ([_r("Bruno Wambier", "Bruno Zambier"), _r("[WV]ambier", "Zambier", regex=True)], "Bruno Zambier Som", "Bruno Wambier", [], []),
+    # apelido e grafia legítimos ficam, com ou sem o mesmo tamanho
+    (["Bruninho", _r("Bruninho", "Bruno"), _r("Vambier", "Wambier")], "Bruno Zambier Som", "Bruno Wambier", [],
+     ["Bruninho", _r("Bruninho", "Bruno"), _r("Vambier", "Wambier")]),
+    ([_r("Johnny Schneider", "Jones Schneider")], "Jones Ator Schneider", "Jones Ator", [], [_r("Johnny Schneider", "Jones Schneider")]),
+    # regra de outra pessoa não muda, e o sobrenome dela não vira regra
+    ([_r("Emily", "Millie"), _r("Wambier", "Zambier")], "Bruno Zambier Som", "Bruno Wambier", ["Lia Zambier", "Millie Arte"], [_r("Emily", "Millie")]),
+])
+def test_nenhuma_regra_leva_do_nome_novo_para_o_antigo(velhos, antigo, novo, outros, esperado):
+    copia = json.loads(json.dumps(velhos))
+    regras = T.apelidos_depois_de_renomear(velhos, antigo, novo, outros)
+    assert regras == esperado and velhos == copia
+
+
 def test_lista_inicial_so_vale_para_quem_esta_no_projeto(banco):  # noqa: F811
     banco.execute("INSERT INTO person (project_id, name) VALUES (1, 'Bruno Wambier Som')"); banco.commit()
     assert corrigir_texto("Emília ouviu Bruno Zambier", regras=carregar_regras(1, banco))[0] == "Emília ouviu Bruno Wambier"

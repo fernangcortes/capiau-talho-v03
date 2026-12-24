@@ -1426,6 +1426,7 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
             except ValueError:
                 lidos = []
             apelidos += lidos if isinstance(lidos, list) else []
+        havia_apelidos = bool(apelidos)
         apelidos = apelidos_depois_de_renomear(apelidos, old_name, new_name, outros)
 
         # 1. Atualizar na tabela face
@@ -1458,7 +1459,7 @@ def rename_project_name(project_id: int, request: RenameNameRequest):
                 cursor.execute("DELETE FROM person WHERE id = ?", (old_pid,))
             else:
                 cursor.execute("UPDATE person SET name = ? WHERE id = ?", (new_name, old_pid))
-        if apelidos:
+        if apelidos or havia_apelidos:  # lista que ficou vazia também se grava, senão a regra velha continua
             cursor.execute("UPDATE person SET aliases = ? WHERE project_id = ? AND name = ?",
                            (json.dumps(apelidos, ensure_ascii=False), project_id, new_name))
 

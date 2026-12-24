@@ -232,6 +232,16 @@ def trocar_no_projeto(conn: sqlite3.Connection, project_id: int, antigo: str, no
     return f, feito
 
 
+def _traz_de_volta(item: Any, antigo: str, novo: str) -> bool:
+    """A regra, aplicada ao nome novo como em todo texto gerado, repõe palavra que só o antigo tinha?"""
+    from src.nlp.name_fixer import _regra_de_alias, corrigir_texto
+    regra = _regra_de_alias(item, novo)
+    if not regra:
+        return False
+    palavras = lambda t: set(t.casefold().split())  # noqa: E731
+    return bool(palavras(corrigir_texto(novo, regras=dict([regra]))[0]) & (palavras(antigo) - palavras(novo)))
+
+
 def apelidos_depois_de_renomear(atuais: Any, antigo: str, novo: str, outros: Iterable[str]) -> List[Any]:
     """Vocabulário da pessoa depois da correção do nome.
 
@@ -240,6 +250,9 @@ def apelidos_depois_de_renomear(atuais: Any, antigo: str, novo: str, outros: Ite
     a, n = antigo.split(), novo.split()
     pares = [(x, y) for x, y in zip(a, n) if x != y] if len(a) == len(n) and is_identifying_name(antigo) else []
     lista = [i for i in atuais if i] if isinstance(atuais, list) else []
+    if len(a) != len(n):  # sem posição para comparar, a própria regra velha diz qual palavra virou qual
+        pares = list(dict.fromkeys((i["certo"], i["errado"]) for i in lista if isinstance(i, dict)
+                                   and i.get("certo") in a and i["certo"] not in n and i.get("errado") in n and i["errado"] not in a))
     saida: List[Any] = []
     for item in lista:
         if isinstance(item, dict) and isinstance(item.get("certo"), str):
@@ -251,7 +264,7 @@ def apelidos_depois_de_renomear(atuais: Any, antigo: str, novo: str, outros: Ite
                 continue
         elif item in (novo, *[y for _, y in pares]):
             continue
-        if item not in saida:
+        if item not in saida and not _traz_de_volta(item, antigo, novo):
             saida.append(item)
     usadas = {p for o in outros if o not in (antigo, novo) for p in (o or "").split()}
     for x, y in pares:

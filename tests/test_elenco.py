@@ -120,6 +120,23 @@ def test_gravar_corrige_a_grafia_em_tudo_e_ensina_ao_transcritor(cad):
     assert AGENDADOS  # as falas já transcritas são conferidas depois
 
 
+@pytest.mark.parametrize("pela_tela", [True, False])
+def test_regra_velha_nao_desfaz_o_nome_dos_creditos(cad, pela_tela):
+    """"Bruno Zambier Som" vira "Bruno Wambier": texto novo com o nome certo continua certo, e a regra da Lia não muda."""
+    from src.api.routes.faces import RenameNameRequest, rename_project_name
+    from src.nlp.name_fixer import carregar_regras, corrigir_texto
+    da_lia = json.dumps([{"errado": "Zambié", "certo": "Zambier"}])
+    cad.executemany("INSERT INTO person (project_id, name, aliases) VALUES (1, ?, ?)", [
+        ("Bruno Zambier Som", json.dumps([{"errado": "Wambier", "certo": "Zambier"}])), ("Lia Zambier", da_lia)])
+    if pela_tela:
+        _gravar(cad, [{"nome": "Bruno Wambier", "eram": ["Bruno Zambier Som"], "funcao": "Som", "apelidos": None}])
+    else:
+        rename_project_name(1, RenameNameRequest(old_name="Bruno Zambier Som", new_name="Bruno Wambier"))
+    texto = "Bruno Wambier e Lia Zambier"
+    assert corrigir_texto(texto, regras=carregar_regras(1, cad))[0] == texto
+    assert cad.execute("SELECT aliases FROM person WHERE name = 'Lia Zambier'").fetchone()[0] == da_lia
+
+
 def test_gravar_de_novo_nao_duplica(cad):
     pedido = [{"nome": "Vitória Gris", "funcao": "Elenco", "apelidos": ["Vivi"], "personagem": "Karin"}]
     _gravar(cad, pedido)
