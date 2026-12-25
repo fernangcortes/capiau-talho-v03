@@ -4720,9 +4720,19 @@ export class ProgramPlayer {
 
     /** Instante do arquivo (em segundos) correspondente a um frame da timeline com suporte a handles e hard boundaries. */
     _targetSecondsFor(cut, frame) {
-        if (!cut) return 0;
+        return this._targetInfoFor(cut, frame).sec;
+    }
+
+    /**
+     * Como `_targetSecondsFor`, mas diz também se o instante está PRESO num limite:
+     * `pinned` = o instante que a agulha pede cai fora do que o arquivo (ou o `in`/`out` com
+     * hard_boundaries) pode dar, e o resultado foi segurado na borda. É o `tpad=clone` do export:
+     * nesse trecho o quadro fica congelado, então o <video> tem de ficar PAUSADO, não tocando.
+     */
+    _targetInfoFor(cut, frame) {
+        if (!cut) return { sec: 0, pinned: false };
         if (cut.is_freeze) {
-            return (typeof cut.freeze_time === "number" && !isNaN(cut.freeze_time)) ? cut.freeze_time : (cut.in || 0);
+            return { sec: (typeof cut.freeze_time === "number" && !isNaN(cut.freeze_time)) ? cut.freeze_time : (cut.in || 0), pinned: false };
         }
         const fps = TIMELINE_STATE?.fps || 24;
         const inSec = (typeof cut.in === "number" && !isNaN(cut.in)) ? cut.in : ((cut.inFrame || 0) / fps);
@@ -4763,7 +4773,10 @@ export class ProgramPlayer {
             }
         }
 
-        return Math.max(minAllowed, Math.min(maxAllowed, rawSec));
+        const sec = Math.max(minAllowed, Math.min(maxAllowed, rawSec));
+        // 1e-6 s só absorve arredondamento de ponto flutuante: no quadro exato do limite NÃO está preso.
+        const pinned = rawSec < minAllowed - 1e-6 || rawSec >= maxAllowed - 1e-6;
+        return { sec, pinned };
     }
 
     /** true quando o buffer já tem o quadro certo decodificado e pode ir ao ar sem piscar. */
@@ -4813,7 +4826,7 @@ export class ProgramPlayer {
             el.load();
         }
 
-        const target = this._targetSecondsFor(cut, frame);
+        const { sec: target, pinned } = this._targetInfoFor(cut, frame);
         const clipChanged = el.dataset.activeClipId !== String(cut.id);
         if (clipChanged) el.dataset.activeClipId = String(cut.id);
 
@@ -4850,6 +4863,15 @@ export class ProgramPlayer {
             } else if (!el.seeking) {
                 el._pendingSeekTarget = null;
             }
+        } else if (pinned && this.isPlaying && this.playbackSpeed > 0) {
+            // Instante preso no limite (cabeça sem sobra, cauda no fim do arquivo, hard_boundaries):
+            // o export congela o quadro (tpad=clone). Aqui o vídeo fica PAUSADO no quadro de borda,
+            // já posicionado, e só dá play quando a agulha passar do ponto (ramo "live" abaixo).
+            el._pendingSeekTarget = null;
+            if (srcChanged || clipChanged || (Math.abs(drift) > 0.04 && !el.seeking)) {
+                el.currentTime = Math.max(0, target);
+            }
+            el.playbackRate = baseRate;
         } else if (srcChanged || (clipChanged && Math.abs(drift) > BUFFER_CONTINUITY_TOLERANCE)) {
             // Buffer entrando num clipe novo: posiciona antes de ir ao ar (está escondido).
             el._pendingSeekTarget = null;
@@ -4891,7 +4913,7 @@ export class ProgramPlayer {
         el.muted = true;
         if (cut && cut.is_freeze) {
             if (!el.paused) el.pause();
-        } else if (live && this.isPlaying && this.playbackSpeed > 0 && !isClipReversed) {
+        } else if (live && this.isPlaying && this.playbackSpeed > 0 && !isClipReversed && !pinned) {
             if (el.paused) el.play().catch(() => {});
         } else if (!el.paused) {
             el.pause();
@@ -7476,7 +7498,7 @@ export class ProgramPlayer {
             overlay.innerHTML = `
                 <div class="nle-2up-col outgoing">
                     <div class="nle-2up-badge outgoing">
-                        <span>OUTGOING (TAIL)</span>
+                        <span>Fim do plano que sai</span>
                         <span class="nle-2up-tc" id="nle-2up-outgoing-tc">00:00:00:00</span>
                     </div>
                     <video id="nle-2up-outgoing-vid" preload="auto" playsinline muted style="max-width:100%; max-height:100%; object-fit:contain;"></video>
@@ -7485,7 +7507,7 @@ export class ProgramPlayer {
                 </div>
                 <div class="nle-2up-col incoming">
                     <div class="nle-2up-badge incoming">
-                        <span>INCOMING (HEAD)</span>
+                        <span>Começo do plano que entra</span>
                         <span class="nle-2up-tc" id="nle-2up-incoming-tc">00:00:00:00</span>
                     </div>
                     <video id="nle-2up-incoming-vid" preload="auto" playsinline muted style="max-width:100%; max-height:100%; object-fit:contain;"></video>
@@ -7504,8 +7526,8 @@ export class ProgramPlayer {
         // Rótulos contextuais dos monitores (ex.: escolha de trecho do Replace Edit com Alt+Ctrl)
         const outBadgeLabel = overlay.querySelector(".nle-2up-badge.outgoing > span");
         const inBadgeLabel = overlay.querySelector(".nle-2up-badge.incoming > span");
-        if (outBadgeLabel) outBadgeLabel.textContent = (labels && labels.outgoing) ? labels.outgoing : "OUTGOING (TAIL)";
-        if (inBadgeLabel) inBadgeLabel.textContent = (labels && labels.incoming) ? labels.incoming : "INCOMING (HEAD)";
+        if (outBadgeLabel) outBadgeLabel.textContent = (labels && labels.outgoing) ? labels.outgoing : "Fim do plano que sai";
+        if (inBadgeLabel) inBadgeLabel.textContent = (labels && labels.incoming) ? labels.incoming : "Começo do plano que entra";
 
         const fps = TIMELINE_STATE?.fps || 24;
 

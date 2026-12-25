@@ -772,7 +772,9 @@ runBattery("Interpolação de Opacidades no Program Player e Overlay de Dip to W
     TIMELINE_STATE.playheadFrame = 70;
     progPlayer.syncVideoToPlayhead();
     assert.strictEqual(overlay.style.display, "none", "Overlay branco deve ser desativado após o fim da transição");
-    assert.strictEqual(progPlayer._layerShown.base, bufB, "Buffer do Clipe B deve ser promovido à camada base após a transição");
+    // O player nomeia a camada pela pista do clipe (`track_<pista>_a`); o nome antigo `base` não existe mais.
+    const chaveCamadaB = `track_${clipB.track}_a`;
+    assert.strictEqual(progPlayer._layerShown[chaveCamadaB], bufB, "Buffer do Clipe B deve ser promovido à camada da sua pista após a transição");
 
     // Restaura transição para video_cross_dissolve
     TIMELINE_STATE.transitions[0].type = "video_cross_dissolve";
