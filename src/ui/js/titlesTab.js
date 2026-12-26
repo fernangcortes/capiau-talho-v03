@@ -112,6 +112,13 @@ export class TitlesTabManager {
         const isReactive = TEXT_AI_ENGINE.reactiveEnabled;
         const suggestion = TEXT_AI_ENGINE.currentPlayheadSuggestion;
 
+        // O arraste na timeline avisa a cada movimento do mouse. Reescrever a caixa igual acorda o
+        // observador da lista da biblioteca, que redesenha a faixa de cores inteira.
+        // A marca fica no elemento: caixa nova (render ou janela destacada) é sempre preenchida.
+        const shown = JSON.stringify([isReactive, suggestion]);
+        if (box._shownSuggestion === shown) return;
+        box._shownSuggestion = shown;
+
         if (!isReactive) {
             box.innerHTML = `
                 <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-glass); border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center;">
