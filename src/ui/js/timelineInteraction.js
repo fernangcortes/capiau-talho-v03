@@ -2765,7 +2765,9 @@ export class CapiauTimelineInteraction {
         else if (this.dragState === "slip" && this.draggedClipId) {
             if (this.canvas) this.canvas.style.cursor = this.getSlipCursor();
             const dx = e.clientX - this.dragStartMouseX;
-            const rawDelta = Math.round(dx / TIMELINE_STATE.zoom);
+            // A imagem acompanha a mão: puxar para a direita traz o que vem antes no arquivo.
+            // O "|| 0" evita o -0 no contador.
+            const rawDelta = -Math.round(dx / TIMELINE_STATE.zoom) || 0;
             const fps = TIMELINE_STATE.fps || 24;
             const slipLinked = !e.altKey;
 

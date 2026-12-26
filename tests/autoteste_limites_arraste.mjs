@@ -50,7 +50,7 @@ function caso(nome, fn) {
 const mk = (id, track, start, inF, outF, extra = {}) => ({ id, track, type: "video", video_id: 1, mediaDurationFrames: 120,
     timelineStartFrame: start, timeline_start: start / fps, inFrame: inF, outFrame: outF, in: inF / fps, out: outF / fps, link_id: null, ...extra });
 const poe = (cuts) => { STATE.activeTimelineCuts = cuts; TIMELINE_STATE.fps = fps; TIMELINE_STATE.transitions = []; TIMELINE_STATE.clearClipSelection(); };
-const interacao = new CapiauTimelineInteraction({ rulerHeight: 30, requestRedraw: () => {} }, null);
+const interacao = new CapiauTimelineInteraction({ rulerHeight: 30, requestRedraw: () => {}, getTrackAtY: () => "V1" }, null);
 
 // ── slip ──
 caso("slip: passou do fim do arquivo → 'fim do arquivo' (e o limite numérico é o mesmo de antes)", () => {
@@ -78,6 +78,39 @@ caso("slip com som vinculado: o par vinculado é quem segura e o aviso diz isso"
     const r = TIMELINE_STATE.slipClip("v", 50, true, 10, 100, 10, 100);
     assert.equal(r.appliedDelta, 5);
     assert.ok(/fim do arquivo do par vinculado \(pista A1\)/.test(r.limite.texto), r.limite && r.limite.texto);
+});
+
+// ── slip com o mouse: a imagem acompanha a mão, como nos outros editores ──
+const arrasta = (dx) => {
+    poe([mk("c", "V1", 0, 40, 100)]); // fonte tem 120
+    TIMELINE_STATE.zoom = 2;
+    TIMELINE_HISTORY.begin();
+    Object.assign(interacao, { dragState: "slip", draggedClipId: "c", dragStartMouseX: 300, dragStartMouseY: 50,
+        dragStartInFrame: 40, dragStartOutFrame: 100, dragPartnerStartInFrame: null, dragPartnerStartOutFrame: null,
+        canvas: { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 300 }) } });
+    let dica = null;
+    interacao.showSlipTooltip = (x, y, d, f, ind, aviso) => { dica = { d, aviso }; };
+    interacao.syncPlayerToClip = () => {};
+    interacao.onMouseMove({ clientX: 300 + dx, clientY: 50, altKey: false, buttons: 1, preventDefault() {} });
+    TIMELINE_HISTORY.commit?.();
+    interacao.dragState = null;
+    const c = STATE.activeTimelineCuts[0];
+    return { in: c.inFrame, out: c.outFrame, start: c.timelineStartFrame, ...dica };
+};
+caso("slip: arrastar para a direita mostra um momento anterior do arquivo", () => {
+    const r = arrasta(20);
+    assert.deepEqual([r.in, r.out, r.start, r.d], [30, 90, 0, -10]);
+});
+caso("slip: arrastar para a esquerda mostra um momento mais adiante", () => {
+    const r = arrasta(-20);
+    assert.deepEqual([r.in, r.out, r.start, r.d], [50, 110, 0, 10]);
+});
+caso("slip: para a direita, quem segura é o começo do arquivo; para a esquerda, o fim", () => {
+    assert.match(arrasta(400).aviso || "", /começo do arquivo/);
+    assert.match(arrasta(-400).aviso || "", /fim do arquivo/);
+});
+caso("slip: sem mover o mouse, o contador mostra 0, e não -0", () => {
+    assert.ok(Object.is(arrasta(0).d, 0));
 });
 
 // ── slide ──
