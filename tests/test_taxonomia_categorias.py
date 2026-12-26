@@ -240,7 +240,7 @@ def test_planos_sao_detectados_uma_vez_e_servem_a_triagem_e_a_segmentacao(banco,
     planos = [{"start": 0.0, "end": 8.0}, {"start": 8.0, "end": 20.0}]
     chamadas = {"detect": 0, "segment_shots": None, "triagem_shots": None}
 
-    def detect(path, threshold=27.0):
+    def detect(path, threshold=27.0, **kw):
         chamadas["detect"] += 1
         return planos
 
@@ -371,3 +371,34 @@ def test_fila_de_revisao_inclui_divergencia_do_resumo(banco, monkeypatch):  # no
     banco.commit()
     fila = triage_review_queue(1, conn=banco)["videos"]
     assert [v["id"] for v in fila] == [40] and fila[0]["categoria_resumo"] == "cena"
+
+
+def test_conferir_categoria_mantem_o_motivo_da_fala_corrigida(banco):  # noqa: F811
+    """Se a conferência marca a categoria, o motivo da fala que já estava na marca não some."""
+    from src.services import marca_desatualizada as marca
+    from src.services.pipeline import PipelineService
+    banco.execute("UPDATE video SET category = 'convivio', category_confidence = 0.9, esforco_analisado = 'triagem', "
+                  "analise_desatualizada = ? WHERE id = 7", (marca.MOTIVO_FALA_CORRIGIDA,))
+    banco.commit()
+    PipelineService._conferir_categoria(banco, 7, 1, {"categoria": "cena"})
+    m = banco.execute("SELECT analise_desatualizada FROM video WHERE id = 7").fetchone()[0]
+    assert "convivio" in m and "completo" in m
+    assert marca.tem_motivo_da_fala(m)
+
+
+def test_resumo_novo_tira_o_motivo_da_fala_que_ele_mesmo_resolveu(banco, monkeypatch):  # noqa: F811
+    """O resumo refeito já usa o texto corrigido: o aviso "resumo veio do texto antigo" não vale mais.
+    O motivo da categoria, que o resumo novo não resolve, continua."""
+    from src.services import marca_desatualizada as marca
+    banco.execute("UPDATE video SET category = 'convivio', category_confidence = 0.9, esforco_analisado = 'triagem', "
+                  "analise_desatualizada = ? WHERE id = 7", (marca.MOTIVO_FALA_CORRIGIDA,))
+    _, v = _resumo(banco, monkeypatch, {**BASE, "categoria": "cena"})
+    assert "convivio" in v["analise_desatualizada"] and not marca.tem_motivo_da_fala(v["analise_desatualizada"])
+
+
+def test_resumo_novo_limpa_a_marca_quando_so_havia_o_motivo_da_fala(banco, monkeypatch):  # noqa: F811
+    from src.services import marca_desatualizada as marca
+    banco.execute("UPDATE video SET category = 'cena', category_confidence = 0.9, esforco_analisado = 'completo', "
+                  "analise_desatualizada = ? WHERE id = 7", (marca.MOTIVO_FALA_CORRIGIDA,))
+    _, v = _resumo(banco, monkeypatch, {**BASE, "categoria": "cena"})
+    assert v["analise_desatualizada"] is None

@@ -44,6 +44,8 @@ from src.core.tasks import TASK_MANAGER
 from src.export.video_render import modelo as modelo_render
 from src.db.repositories.projects import ProjectRepository
 from src.db.repositories.narrative import NarrativeRepository
+from src.db.repositories import theme_links
+from src.services import marca_desatualizada
 from src.db.repositories.media import MediaRepository
 from src.db.connection import get_db
 from src.export.audio_stems import TIPOS_EFEITO_TIPO_A, relatorio_efeitos
@@ -174,6 +176,61 @@ def trigger_clustering(background_tasks: BackgroundTasks, project_id: int = Quer
     background_tasks.add_task(run_clustering)
     return {"status": "success", "message": f"Processamento de temas iniciado para projeto {project_id}."}
 
+@router.get("/api/project/cluster-themes/preview")
+def preview_clustering(project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):
+    """O que um novo agrupamento de temas refaz e o que deixa em paz (a tela confirma com isso).
+
+    `automaticos` são refeitos; `manuais` e `exclusoes` (trechos que a pessoa tirou de um tema)
+    ficam; `temas_fixados` mantêm nome, descrição e centroide. Vínculos de antes do registro de
+    origem (schema v3) não se distinguem e contam como automáticos.
+    """
+    return theme_links.contar_vinculos(conn, project_id)
+
+
+class ThemeUpdatePayload(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    pinned: Optional[bool] = None
+
+
+class ThemeMergePayload(BaseModel):
+    into_theme_id: int
+
+
+@router.patch("/api/theme/{theme_id}", dependencies=[Depends(require_local_auth)])
+def update_theme(theme_id: int, payload: ThemeUpdatePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Renomeia, descreve e/ou fixa um tema. Nome repetido no projeto devolve 409 com texto claro."""
+    try:
+        tema = theme_links.atualizar_tema(conn, theme_id, payload.title, payload.description, payload.pinned)
+        conn.commit()
+    except theme_links.TemaNaoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except theme_links.TemaNomeInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except theme_links.TemaNomeRepetido as e:
+        conn.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"status": "success", "theme": tema}
+
+
+@router.post("/api/theme/{theme_id}/merge", dependencies=[Depends(require_local_auth)])
+def merge_theme(theme_id: int, payload: ThemeMergePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Junta o tema `theme_id` em `into_theme_id`: o destino mantém nome e descrição, e os trechos
+    (manuais e automáticos), as exclusões, as transcrições e as relações do que some passam para ele."""
+    row = conn.execute("SELECT project_id FROM theme WHERE id = ?", (theme_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Tema {theme_id} não encontrado.")
+    if payload.into_theme_id == theme_id:
+        raise HTTPException(status_code=400, detail="Escolha outro tema para juntar: não dá para juntar um tema com ele mesmo.")
+    try:
+        resultado = theme_links.juntar_temas(conn, row["project_id"], theme_id, payload.into_theme_id)
+        conn.commit()
+    except theme_links.TemaNaoEncontrado as e:
+        conn.rollback()
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"status": "success", **resultado}
+
+
 @router.get("/api/themes")
 def get_project_themes(project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):
     """Retorna os temas catalogados com contagem de segmentos (trechos com timecode)."""
@@ -191,7 +248,7 @@ def get_theme_segments(theme_id: int, conn: sqlite3.Connection = Depends(get_db_
     cursor = conn.cursor()
     cursor.execute("""
         SELECT s.id, s.video_id, s.photo_id, s.start_time, s.end_time, s.speaker_id,
-               s.text_excerpt, s.relevance,
+               s.text_excerpt, s.relevance, s.origem,
                v.filename as video_filename, v.video_type,
                p.filename as photo_filename
         FROM theme_segment s
@@ -914,12 +971,18 @@ def rename_speaker(video_id: int, payload: RenameSpeakerPayload, conn: sqlite3.C
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+def _tem_analise_pronta(video: Dict[str, Any]) -> bool:
+    """Há resumo/descrição/etiquetas feitos pela análise? Sem isso não há o que desatualizar."""
+    return any((video.get(c) or "").strip() for c in ("summary", "description", "tags")) or bool(video.get("esforco_analisado"))
+
+
 @router.post("/api/video/{video_id}/edit-dialogue", dependencies=[Depends(require_local_auth)])
 def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant."""
     try:
         video = MediaRepository.get_video(conn, video_id)
         audio_path = Path(video["filepath"]) if video and video.get("filepath") else None
+        texto_antes = marca_desatualizada.assinatura_do_texto(NarrativeRepository.get_transcript_words(conn, video_id))
         modo = NarrativeRepository.edit_dialogue_segment(
             conn,
             video_id=video_id,
@@ -930,18 +993,31 @@ def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Con
             audio_path=audio_path,
             usar_neural=payload.usar_neural,
         )
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        # O texto mudou de verdade e já havia resumo/etiquetas feitos com o texto antigo?
+        # Então só MARCA (nunca refaz a análise sozinho); o motivo da fala fica ao lado
+        # do da categoria, sem se misturar com ele.
+        marca_nova = None
+        if video and marca_desatualizada.assinatura_do_texto(palavras) != texto_antes and _tem_analise_pronta(video):
+            marca_nova = marca_desatualizada.somar_motivo_da_fala(video.get("analise_desatualizada"))
+            conn.execute("UPDATE video SET analise_desatualizada = ? WHERE id = ?", (marca_nova, video_id))
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
         # (também com a lista vazia: texto apagado tem de sair da busca)
-        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
         proj_id = video['project_id'] if video else 1
         v_type = video['video_type'] if video else 'interview'
 
         search_engine = SemanticSearch.get_instance()
         search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
-            
-        return {"status": "success", "message": "Diálogo editado com sucesso.", "alignment_mode": modo}
+
+        resposta = {"status": "success", "message": "Diálogo editado com sucesso.", "alignment_mode": modo}
+        if marca_nova:
+            resposta["message"] = ("Fala corrigida. O resumo e as etiquetas deste vídeo ficaram desatualizados: "
+                                   "foram feitos com o texto antigo. A análise não foi refeita.")
+            resposta["analise_desatualizada"] = marca_nova
+            resposta["reanalise"] = {"metodo": "POST", "rota": f"/api/video/{video_id}/analyze-vision"}
+        return resposta
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

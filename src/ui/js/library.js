@@ -11682,6 +11682,27 @@ export class LibraryManager {
             .catch(err => alert("Erro ao copiar notas: " + err));
     }
 
+    // Defeito 20: corrigir a fala deixa o resumo e as etiquetas com o texto antigo. A tela avisa
+    // (a marca vem de `video.analise_desatualizada`); refazer a análise é decisão do usuário.
+    mostrarAvisoResumoDesatualizado(video) {
+        const summaryEl = document.getElementById("inspector-summary");
+        if (!summaryEl) return;
+        let aviso = document.getElementById("inspector-resumo-desatualizado");
+        const marca = String(video?.analise_desatualizada || "");
+        if (!marca.includes("fala corrigida")) {
+            if (aviso) aviso.remove();
+            return;
+        }
+        if (!aviso) {
+            aviso = document.createElement("div");
+            aviso.id = "inspector-resumo-desatualizado";
+            aviso.setAttribute("role", "status");
+            aviso.style.cssText = "display:flex; align-items:flex-start; gap:var(--sp-6); padding:var(--sp-6) var(--sp-8); border-radius:6px; background:var(--t-tint-2, rgba(234,179,8,0.12)); border:1px solid var(--color-amber, #f59e0b); color:var(--text-primary); font-size:var(--fs-10); line-height:1.4;";
+            summaryEl.insertAdjacentElement("afterend", aviso);
+        }
+        aviso.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="flex-shrink:0; margin-top:2px; color:var(--color-amber, #f59e0b);"></i><span><strong>Resumo desatualizado.</strong> A fala foi corrigida depois da análise: o resumo e as etiquetas vieram do texto antigo. Nada foi refeito. Reanalisar o vídeo atualiza (pode usar a IA paga).</span>`;
+    }
+
     async loadMediaInspector(video) {
         const titleIconEl = document.getElementById("inspector-media-title-icon");
         const titleTextEl = document.getElementById("inspector-media-title-text");
@@ -11776,6 +11797,7 @@ export class LibraryManager {
         if (summaryEl) {
             summaryEl.textContent = video.summary || video.description || "Nenhum resumo ou metadado gerado para esta mídia.";
         }
+        this.mostrarAvisoResumoDesatualizado(video);
 
         const warnBox = document.getElementById("inspector-warning-box");
         const warnText = document.getElementById("inspector-warning-text");
@@ -12178,8 +12200,17 @@ export class LibraryManager {
                                     await CapIAuAPI.renameSpeaker(video.id, d.speaker_id, selectedSpeaker, false, d.start_time, d.end_time);
                                 }
                                 // 2. Edita o texto do diálogo
-                                await CapIAuAPI.editDialogueSegment(video.id, d.start_time, d.end_time, txtVal, selectedSpeaker);
-                                alert("Fala atualizada com sucesso!");
+                                const resp = await CapIAuAPI.editDialogueSegment(video.id, d.start_time, d.end_time, txtVal, selectedSpeaker);
+                                if (resp && resp.analise_desatualizada) {
+                                    // O texto mudou e já havia resumo: só avisa (a análise não é refeita sozinha)
+                                    video.analise_desatualizada = resp.analise_desatualizada;
+                                    const atual = (STATE.allVideos || []).find(v => v.id === video.id);
+                                    if (atual) atual.analise_desatualizada = resp.analise_desatualizada;
+                                    this.mostrarAvisoResumoDesatualizado(video);
+                                    alert(resp.message || "Fala corrigida. O resumo e as etiquetas ficaram desatualizados.");
+                                } else {
+                                    alert("Fala atualizada com sucesso!");
+                                }
                                 this.loadInspectorDialogue(video);
                             } catch(e) {
                                 alert("Erro ao salvar fala: " + e.message);
@@ -12315,7 +12346,7 @@ export class LibraryManager {
                                 const ok = await (window.showConfirmPopover || showConfirmPopover)({
                                     targetEl: deleteBtn,
                                     title: "Desvincular Tema?",
-                                    message: `Deseja desvincular o tema "${theme.title}" deste segmento?`,
+                                    message: `Deseja desvincular o tema "${theme.title}" deste segmento? O agrupamento por IA não o põe de volta neste tema.`,
                                     confirmText: "Desvincular",
                                     danger: true
                                 });

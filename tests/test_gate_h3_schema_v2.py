@@ -58,13 +58,13 @@ class _FakeQdrant:
 
 
 def test_banco_novo_nasce_em_schema_v2(tmp_path):
-    assert SCHEMA_VERSION == 2
+    assert SCHEMA_VERSION == 3
     db_path = tmp_path / "fresh_v2.db"
     init_db(db_path)
 
     conn = sqlite3.connect(db_path)
     try:
-        assert get_schema_version(conn) == 2
+        assert get_schema_version(conn) == SCHEMA_VERSION
 
         video_cols = {r[1] for r in conn.execute("PRAGMA table_info(video)").fetchall()}
         assert {"input_transform", "proxy_transform_hash"}.issubset(video_cols)
@@ -139,7 +139,7 @@ def test_migracao_v1_para_v2_com_backup_wal_e_idempotencia(tmp_path):
 
     init_db(db_path)
 
-    backups = list(tmp_path.glob("legacy_v1.db.pre_v2_*.bak"))
+    backups = list(tmp_path.glob(f"legacy_v1.db.pre_v{SCHEMA_VERSION}_*.bak"))
     assert len(backups) == 1
     bkp = sqlite3.connect(backups[0])
     assert bkp.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -150,7 +150,7 @@ def test_migracao_v1_para_v2_com_backup_wal_e_idempotencia(tmp_path):
     mig.row_factory = sqlite3.Row
     mig.execute("PRAGMA foreign_keys = ON")
     try:
-        assert get_schema_version(mig) == 2
+        assert get_schema_version(mig) == SCHEMA_VERSION
         assert mig.execute("PRAGMA foreign_key_check").fetchall() == []
         row = dict(mig.execute("SELECT * FROM timeline WHERE id = 10").fetchone())
         assert row["kind"] == "sequence"
@@ -164,7 +164,7 @@ def test_migracao_v1_para_v2_com_backup_wal_e_idempotencia(tmp_path):
 
     # Segunda execução é idempotente e não gera novo backup
     init_db(db_path)
-    assert len(list(tmp_path.glob("legacy_v1.db.pre_v2_*.bak"))) == 1
+    assert len(list(tmp_path.glob(f"legacy_v1.db.pre_v{SCHEMA_VERSION}_*.bak"))) == 1
 
 
 def test_migracao_v0_para_v2_em_cadeia(tmp_path):
@@ -201,7 +201,7 @@ def test_migracao_v0_para_v2_em_cadeia(tmp_path):
 
     conn = sqlite3.connect(db_path)
     try:
-        assert get_schema_version(conn) == 2
+        assert get_schema_version(conn) == SCHEMA_VERSION
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         video_cols = {r[1] for r in conn.execute("PRAGMA table_info(video)").fetchall()}
         assert {"input_transform", "proxy_transform_hash"}.issubset(video_cols)
@@ -346,7 +346,7 @@ def test_sync_roundtrip_preserva_cor_tecnica_abas_e_remapeia_parent_timeline(iso
 
     exported = SyncService.get_project_all_data(proj_id)
     assert exported is not None
-    assert exported["manifest"]["schema_version"] == 2
+    assert exported["manifest"]["schema_version"] == SCHEMA_VERSION
     assert "lut" not in exported
 
     # Reimporta como novo projeto e garante novo ID e remapeamento de parent_timeline_id

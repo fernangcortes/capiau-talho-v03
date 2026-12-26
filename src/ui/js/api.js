@@ -596,6 +596,29 @@ export class CapIAuAPI {
         return this.request(`/api/themes?project_id=${projectId}`);
     }
 
+    // O que um novo agrupamento refaz (automáticos) e o que deixa em paz (manuais, exclusões, fixados)
+    static previewClusterThemes(projectId) {
+        return this.request(`/api/project/cluster-themes/preview?project_id=${projectId}`);
+    }
+
+    // Renomear / descrever / fixar: payload com qualquer um de { title, description, pinned }
+    static updateTheme(themeId, payload) {
+        return this.request(`/api/theme/${themeId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+    }
+
+    // Junta o tema themeId em intoThemeId (o destino mantém nome e descrição)
+    static mergeTheme(themeId, intoThemeId) {
+        return this.request(`/api/theme/${themeId}/merge`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ into_theme_id: intoThemeId })
+        });
+    }
+
     static search(query, projectId, mediaType = "", limit = 30, offset = 0) {
         let url = `/api/search?query=${encodeURIComponent(query)}&project_id=${projectId}&limit=${limit}&offset=${offset}`;
         if (mediaType) {
