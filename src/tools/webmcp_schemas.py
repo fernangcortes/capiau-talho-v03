@@ -39,6 +39,12 @@ class ListSequenceTabsArgs(_StrictWebMCPArgs):
     )
 
 
+class GetSequenceIndexAlertsArgs(_StrictWebMCPArgs):
+    include_seen: bool = Field(
+        False, description="Se verdadeiro, inclui os itens que a pessoa já marcou como vistos."
+    )
+
+
 class PrepareManualTestSceneArgs(_StrictWebMCPArgs):
     sequence_id: Optional[str] = Field(
         None, description="ID da sequência/aba a ativar antes do posicionamento."
@@ -100,6 +106,16 @@ WEBMCP_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
             "Lista todas as sequências/abas e clones fantasmas gerenciados pelo SEQUENCE_MANAGER."
         ),
         "model": ListSequenceTabsArgs,
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
+    },
+    {
+        "name": "get_sequence_index_alerts",
+        "description": (
+            "Lista os possíveis problemas da sequência aberta (filtro 'Para conferir' do Índice): "
+            "imagem parada na fusão, vão que sobrou porque uma pista segurou e fusão encurtada. "
+            "Só lê: quem marca como visto é a pessoa."
+        ),
+        "model": GetSequenceIndexAlertsArgs,
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {

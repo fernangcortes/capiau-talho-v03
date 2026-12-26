@@ -109,14 +109,14 @@ console.log("\n2. Testando registro via document.modelContext.registerTool e Abo
         const initRes = initWebMCP();
         assert.equal(initRes.supported, true);
         assert.equal(initRes.mode, "document.modelContext.registerTool");
-        assert.equal(initRes.registeredTools.length, 5);
-        assert.equal(registered.size, 5);
+        assert.equal(initRes.registeredTools.length, 6);
+        assert.equal(registered.size, 6);
         assert.ok(mockWin.CAPIAU_WEBMCP?.ready, "window.CAPIAU_WEBMCP deve ser publicado");
         assert.equal(mockWin.CAPIAU_WEBMCP.mode, "document.modelContext.registerTool");
         assert.equal(mockWin.CAPIAU_WEBMCP.specs, WEBMCP_TOOL_SPECS);
 
         disposeWebMCP();
-        assert.equal(abortedNames.length, 5, "AbortSignal deve abortar todas as 5 tools no disposeWebMCP()");
+        assert.equal(abortedNames.length, 6, "AbortSignal deve abortar todas as 6 tools no disposeWebMCP()");
         assert.equal(registered.size, 0, "Todas as tools devem ser removidas após abort");
         assert.equal(mockWin.CAPIAU_WEBMCP.ready, false);
         assert.equal(mockWin.CAPIAU_WEBMCP.mode, "none");
@@ -154,7 +154,7 @@ console.log("\n3. Testando fallbacks navigator.modelContext.registerTool e provi
         const resA = initWebMCP();
         assert.equal(resA.supported, true);
         assert.equal(resA.mode, "navigator.modelContext.registerTool");
-        assert.equal(registeredWithSignalFallback.length, 5);
+        assert.equal(registeredWithSignalFallback.length, 6);
     } finally {
         disposeWebMCP();
         restoreNavA();
@@ -186,8 +186,8 @@ console.log("\n3. Testando fallbacks navigator.modelContext.registerTool e provi
         const resB = initWebMCP();
         assert.equal(resB.supported, true);
         assert.equal(resB.mode, "navigator.modelContext.provideContext");
-        assert.equal(resB.registeredTools.length, 5);
-        assert.ok(Array.isArray(providedPayload?.tools) && providedPayload.tools.length === 5);
+        assert.equal(resB.registeredTools.length, 6);
+        assert.ok(Array.isArray(providedPayload?.tools) && providedPayload.tools.length === 6);
 
         // Executa uma tool via callback registrado no provideContext
         const listTool = providedPayload.tools.find(t => t.name === "list_sequence_tabs");

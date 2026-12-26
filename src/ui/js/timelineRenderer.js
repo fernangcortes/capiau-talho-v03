@@ -361,6 +361,8 @@ export class CapiauTimelineRenderer {
         if (WaveformManager && typeof WaveformManager.hasInFlight === "function" && WaveformManager.hasInFlight()) {
             this.isDirty = true;
         }
+        // Marca temporária de trechos (lista "Para conferir"): anima e some sozinha
+        if (this._trechosMarcados) this.isDirty = true;
         if (this.isDirty) {
             this.draw();
             this.isDirty = false;
@@ -418,6 +420,9 @@ export class CapiauTimelineRenderer {
 
         // Desenha a caixa translúcida de seleção por retângulo (Marquee)
         this.drawMarqueeBox();
+
+        // Marca por alguns segundos o trecho escolhido na lista "Para conferir" do Índice
+        this.drawTrechosMarcados();
 
         // Desenha o cursor do Playhead (currentTime)
         this.drawPlayhead();
@@ -3339,5 +3344,110 @@ export class CapiauTimelineRenderer {
             this.highlightedMatchClipIds.clear();
             this.requestRedraw();
         }, durationMs);
+    }
+
+    /**
+     * Marca trechos da timeline por alguns segundos: listras e contorno âmbar, com etiqueta curta.
+     * Pulsa duas vezes, devagar; com "reduzir movimento" ligado no sistema, fica parada pelo mesmo tempo.
+     * @param {Array<{pista: string, de: number, ate: number, rotulo?: string, parede?: boolean}>} trechos -
+     *        `parede` (o plano que segurou) ganha só o contorno tracejado.
+     */
+    marcarTrechos(trechos, durationMs = 3000) {
+        if (!Array.isArray(trechos) || trechos.length === 0) {
+            this._trechosMarcados = null;
+            this.requestRedraw();
+            return;
+        }
+        const win = this.canvas?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+        const parado = Boolean(win?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+        this._trechosMarcados = { trechos, desde: performance.now(), duracao: durationMs, parado };
+        this.requestRedraw();
+    }
+
+    /** Rola as pistas, se preciso, para mostrar a primeira da lista e, se couber, as outras. */
+    mostrarPistas(trackIds) {
+        const topoVisivel = this.rulerHeight;
+        const viewportH = Math.max(0, this.height - topoVisivel);
+        const lanes = (trackIds || []).map(id => this.getTrackLanes().find(l => l.track.id === id)).filter(Boolean);
+        if (lanes.length === 0 || viewportH <= 0) return;
+        const margem = 16; // espaço da etiqueta acima da pista
+        let topo = lanes[0].top - margem;
+        let base = lanes[0].top + lanes[0].height;
+        lanes.slice(1).forEach(l => {
+            const t = Math.min(topo, l.top - margem);
+            const b = Math.max(base, l.top + l.height);
+            if (b - t <= viewportH) { topo = t; base = b; }
+        });
+        let desvio = 0;
+        if (topo < topoVisivel) desvio = topo - topoVisivel;
+        else if (base > this.height) desvio = Math.min(base - this.height, topo - topoVisivel);
+        if (desvio !== 0) TIMELINE_STATE.setScrollTop(TIMELINE_STATE.scrollTop + desvio, viewportH);
+    }
+
+    drawTrechosMarcados() {
+        const marca = this._trechosMarcados;
+        if (!marca) return;
+        const passou = performance.now() - marca.desde;
+        if (passou >= marca.duracao) {
+            this._trechosMarcados = null;
+            return;
+        }
+        const ctx = this.ctx;
+        const zoom = TIMELINE_STATE.zoom;
+        const scrollLeft = TIMELINE_STATE.scrollLeftFrame;
+        const saida = marca.parado ? 1 : Math.min(1, (marca.duracao - passou) / 250);
+        const forca = marca.parado ? 1 : (0.675 + 0.325 * Math.cos((4 * Math.PI * passou) / marca.duracao)) * saida;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, this.rulerHeight, this.width, Math.max(0, this.height - this.rulerHeight));
+        ctx.clip();
+        for (const t of marca.trechos) {
+            ctx.globalAlpha = forca;
+            const lane = this.getTrackLanes().find(l => l.track.id === t.pista);
+            if (!lane) continue;
+            const x = (t.de - scrollLeft) * zoom;
+            const w = Math.max(3, (t.ate - t.de) * zoom);
+            if (x + w < 0 || x > this.width) continue;
+            const y = lane.top + 1;
+            const h = lane.height - 2;
+            if (!t.parede) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, y, w, h);
+                ctx.clip();
+                ctx.fillStyle = "rgba(251, 191, 36, 0.16)";
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeStyle = "rgba(251, 191, 36, 0.5)";
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                const de = Math.max(x, 0) - h - ((Math.max(x, 0) - x) % 12);
+                for (let lx = de; lx < Math.min(x + w, this.width); lx += 12) {
+                    ctx.moveTo(lx, y + h);
+                    ctx.lineTo(lx + h, y);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 2;
+            ctx.setLineDash(t.parede ? [6, 4] : []);
+            ctx.strokeRect(x, y, w, h);
+            ctx.setLineDash([]);
+            if (t.rotulo) {
+                ctx.globalAlpha = saida; // a etiqueta não pulsa: tem de dar para ler
+                ctx.font = "600 10px Inter, sans-serif";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "alphabetic";
+                const largura = ctx.measureText(t.rotulo).width + 10;
+                const rx = Math.max(0, Math.min(x - 1, this.width - largura));
+                const ry = Math.max(this.rulerHeight, y - 14);
+                ctx.fillStyle = "#fbbf24";
+                ctx.fillRect(rx, ry, largura, 14);
+                ctx.fillStyle = "#18181b";
+                ctx.fillText(t.rotulo, rx + 5, ry + 10.5);
+            }
+        }
+        ctx.restore();
     }
 }
