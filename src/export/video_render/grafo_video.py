@@ -68,6 +68,7 @@ Decisoes e paridades registradas:
   caminho de midia (isso e trabalho do `midia.py`): `caminho` sai None e o C
   preenche a partir dos ids. Relatado ao integrador.
 """
+import math
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import cor, fade, geometria, modelo
@@ -359,7 +360,8 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
 def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
                  delta_tempo: float = 0.0, duracao_stream: Optional[float] = None,
                  deslocamento_camada: Optional[float] = None,
-                 tpad_start_s: float = 0.0, tpad_stop_s: float = 0.0
+                 tpad_start_s: float = 0.0, tpad_stop_s: float = 0.0,
+                 completar_fonte_s: float = 0.0, so_ultimo_quadro: bool = False
                  ) -> Tuple[str, Tuple[float, float]]:
     """Um clipe -> trecho de filter_complex que consome `rotulo_entrada` e
     produz `rotulo_saida`, mais o offset (x, y) do overlay NA MOLDURA.
@@ -369,6 +371,10 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
     `duracao_stream`: duracao decodificada; default = restante do clipe.
     `deslocamento_camada`: se informado, fecha a cadeia com
     `setpts=PTS+<deslocamento>/TB` para o clipe entrar no instante certo.
+    `completar_fonte_s`: (reverso) duracao pedida da FONTE; se o arquivo acabar
+    antes, o ultimo quadro dele se repete ate ali ANTES do `reverse`.
+    `so_ultimo_quadro`: a janela inteira cai no congelamento da cauda; a entrada
+    traz o fim do que o clipe toca e so o ultimo quadro tocado interessa.
     """
     w, h = int(seq.largura), int(seq.altura)
     ent = _col(rotulo_entrada)
@@ -418,10 +424,23 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
         # TIMELINE, e fades/KB/deslocamento medem como no player. A entrada ja
         # traz o trecho da fonte certo (Clipe.trecho_fonte); `reverse` inverte
         # esse trecho e o setpts o encaixa na duracao da timeline.
-        if clipe.reverso:
-            linear.append("reverse")
-        if abs(clipe.velocidade - 1.0) > 1e-9:
-            linear.append(f"setpts={_n(1.0 / clipe.velocidade)}*PTS")
+        if so_ultimo_quadro:
+            # O ultimo quadro TOCADO e o fim do trecho no avanco e o comeco no reverso.
+            if not clipe.reverso:
+                linear.append("reverse")
+            linear.append("trim=end_frame=1")
+        else:
+            if clipe.reverso:
+                if completar_fonte_s > _EPS_TEMPO:
+                    # O que falta no arquivo falta no COMECO do plano invertido: sem
+                    # completar antes de inverter, tudo depois entraria adiantado.
+                    # Os quadros repetidos sao referencias, nao copias na memoria.
+                    # 2 ms de folga: relogio em milissegundos (mkv) nao vaza um quadro.
+                    linear.append("tpad=stop=-1:stop_mode=clone")
+                    linear.append(f"trim=end={_n(completar_fonte_s - 0.002)}")
+                linear.append("reverse")
+            if abs(clipe.velocidade - 1.0) > 1e-9:
+                linear.append(f"setpts={_n(1.0 / clipe.velocidade)}*PTS")
         if tpad_start_s > _EPS_TEMPO:
             linear.append(f"tpad=start_mode=clone:start_duration={_n(tpad_start_s)}")
         if tpad_stop_s > _EPS_TEMPO:
@@ -503,6 +522,8 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
 # ---------------------------------------------------------------------------
 
 _TOLERANCIA_CORTE_S = 0.1
+# Leitura minima da fonte que garante ao menos um quadro, mesmo em video de fps baixo.
+_FOLGA_LEITURA_S = 0.25
 
 
 def _numero(valor: Any, padrao: float) -> float:
@@ -524,6 +545,8 @@ def _transicoes_da_pista(clipes: List[Any],
     - Clipe B (entra): recua temporalmente até corte - halfA.
     - Se não houver folga de mídia na fonte ou hard_boundaries estiver ativo:
       usa tpad=clone para congelar os quadros de borda.
+    - Plano invertido toca de `out` para `in`: ao entrar, a folga está DEPOIS de
+      `out` no arquivo; ao sair, ANTES de `in`.
     """
     lados: Dict[str, Dict[str, Tuple[int, Dict[str, Any]]]] = {}
     if escopo.efeito_ligado("crossfade"):
@@ -578,9 +601,13 @@ def _transicoes_da_pista(clipes: List[Any],
 
         # Cross Dissolve / Dip to White
         # 1. Folga para B (cabeça)
-        if getattr(b, "hard_boundaries", False) or b.reverso:
+        if getattr(b, "hard_boundaries", False):
             folga_b = 0.0
         elif b.e_foto or b.e_color_matte or b.congelado:
+            folga_b = half_a
+        elif b.reverso:
+            # Pede a janela inteira: onde o arquivo acabar, _fonte_do_clipe repete o
+            # ultimo quadro dele. Assim vale o arquivo de verdade, nao a duracao anotada.
             folga_b = half_a
         else:
             folga_b = b.in_s / b.velocidade
@@ -589,10 +616,12 @@ def _transicoes_da_pista(clipes: List[Any],
         tpad_start_b = half_a - ext_midia_b
 
         # 2. Folga para A (cauda)
-        if getattr(a, "hard_boundaries", False) or a.reverso:
+        if getattr(a, "hard_boundaries", False):
             folga_a = 0.0
         elif a.e_foto or a.e_color_matte or a.congelado:
             folga_a = half_b
+        elif a.reverso:
+            folga_a = a.in_s / a.velocidade
         elif getattr(a, "duracao_midia_s", None) is not None:
             folga_a = max(0.0, a.duracao_midia_s - a.out_s) / a.velocidade
         else:
@@ -856,6 +885,40 @@ def _fonte_do_clipe(c_orig, transicoes, pista, seq, escopo, inicio_s: float, fim
         return {"declaracoes": declaracoes, "rotulo": sai, "offset": offset,
                 "loc": loc, "dur": dur_total, "entrada": None}
 
+    # Trecho da FONTE que cobre a janela (velocidade e reverso inclusos).
+    completar_fonte_s = 0.0
+    so_ultimo_quadro = False
+    if dur_midia > _EPS_TEMPO:
+        ss_fonte, t_fonte = c.trecho_fonte(delta_midia, dur_midia)
+        if c.reverso:
+            # Janela que nao fecha em quadros inteiros da fonte (0,5x com meia fusao
+            # impar, por exemplo): le o quadro inteiro nas duas pontas e desconta o
+            # pedaco na hora de por o plano na camada, senao ele todo sairia ate um
+            # quadro deslocado. So no fim da cadeia: com relogio negativo o filtro
+            # `fade` da o plano por opaco.
+            fps = float(seq.fps)
+            fim_fonte = ss_fonte + t_fonte
+            alem = (fim_fonte - c_orig.out_s) * fps      # > 0: sobra depois de `out`
+            resto_s = max(0.0, math.ceil(alem - 1e-4) - alem) / fps
+            desloc -= resto_s / c.velocidade
+            fim_fonte += resto_s
+            if alem > 1e-4:
+                # A leitura alcanca sempre um pedaco do proprio plano, que existe no
+                # arquivo: janela toda alem do fim dele nao traria quadro nenhum. O
+                # excedente sai no fim do stream, fora do `enable`.
+                ss_fonte = min(ss_fonte, max(c_orig.in_s, c_orig.out_s - _FOLGA_LEITURA_S))
+            ss_fonte = max(0.0, min(ss_fonte, math.floor(ss_fonte * fps + 1e-4) / fps))
+            t_fonte = fim_fonte - ss_fonte
+            if alem > 1e-4:
+                completar_fonte_s = t_fonte
+    elif tpad_stop_s > _EPS_TEMPO and delta > tpad_start_s + _EPS_TEMPO:
+        # Janela toda dentro do congelamento da cauda (segmento cortado na emenda).
+        so_ultimo_quadro = True
+        t_fonte = min(_FOLGA_LEITURA_S, c.out_s - c.in_s)
+        ss_fonte = c.in_s if c.reverso else c.out_s - t_fonte
+    else:
+        ss_fonte, t_fonte = c.trecho_fonte(0.0, modelo.JANELA_QUADRO_CONGELADO_S)
+
     # O rotulo de entrada e o INDICE REAL do input, nao um simbolo: o k-esimo
     # item de `entradas` vira o k-esimo -i do lado do pacote C, e o grafo tem
     # de apontar para ele como "[N:v]". Com rotulo simbolico o ffmpeg trata o
@@ -868,14 +931,10 @@ def _fonte_do_clipe(c_orig, transicoes, pista, seq, escopo, inicio_s: float, fim
         deslocamento_camada=desloc,
         tpad_start_s=tpad_start_ativo,
         tpad_stop_s=tpad_stop_ativo,
+        completar_fonte_s=completar_fonte_s,
+        so_ultimo_quadro=so_ultimo_quadro,
     )
     declaracoes.append(cadeia)
-
-    # Trecho da FONTE que cobre a janela (velocidade e reverso inclusos).
-    if dur_midia > _EPS_TEMPO:
-        ss_fonte, t_fonte = c.trecho_fonte(delta_midia, dur_midia)
-    else:
-        ss_fonte, t_fonte = c.trecho_fonte(0.0, modelo.JANELA_QUADRO_CONGELADO_S)
 
     entrada = {
         "tipo": "foto" if c.e_foto else "video",

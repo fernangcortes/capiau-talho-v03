@@ -9053,15 +9053,14 @@ export class CapiauTimelineState {
 
     /**
      * Quantos quadros de MÍDIA sobram em cada ponta de um clipe para alimentar uma fusão, seguindo a mesma regra
-     * do export (grafo_video: emparelhar_transicoes_video): limites travados (hard_boundaries) ou clipe invertido
-     * não têm sobra; foto, fundo de cor e quadro congelado têm sobra de sobra; senão vale o que o arquivo tem
-     * além do trecho usado (com a velocidade).
-     * @returns {{ cabeca: number, cauda: number, motivo: "limites"|"invertido"|"arquivo"|null }}
+     * do export (grafo_video: _transicoes_da_pista): limites travados (hard_boundaries) não têm sobra; foto, fundo
+     * de cor e quadro congelado têm sobra de sobra; senão vale o que o arquivo tem além do trecho usado (com a
+     * velocidade). No clipe invertido a cabeça usa o que vem DEPOIS do trecho no arquivo, e a cauda, o que vem antes.
+     * @returns {{ cabeca: number, cauda: number, motivo: "limites"|"arquivo"|null }}
      */
     _sobraDeMidia(c) {
         if (!c) return { cabeca: Infinity, cauda: Infinity, motivo: null };
         if (c.hard_boundaries) return { cabeca: 0, cauda: 0, motivo: "limites" };
-        if (c.reverse) return { cabeca: 0, cauda: 0, motivo: "invertido" };
         if (c.is_freeze || c.type === "photo" || c.photo_id || c.type === "text" || c.textCategory) {
             return { cabeca: Infinity, cauda: Infinity, motivo: null };
         }
@@ -9112,7 +9111,7 @@ export class CapiauTimelineState {
             return n ? `${lado} "${n}"` : lado;
         };
         const porque = (m) => m === "limites" ? "os limites do trecho estão travados"
-            : (m === "invertido" ? "o plano está invertido" : "o arquivo não tem mais imagem nessa ponta");
+            : "o arquivo não tem mais imagem nessa ponta";
         const partes = [];
         if (congela.a) partes.push(`${nome(congela.a.clipId, "o plano da esquerda")} segura o último quadro por ${textoQuadros(congela.a.frames)} (${porque(congela.a.motivo)})`);
         if (congela.b) partes.push(`${nome(congela.b.clipId, "o plano da direita")} segura o primeiro quadro por ${textoQuadros(congela.b.frames)} (${porque(congela.b.motivo)})`);
