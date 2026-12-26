@@ -22,12 +22,38 @@ _PREPOSICAO = {"da": "de ", "de": "de ", "na": "em ", "em": "em ", "à": "a ", "
                "com a": "com ", "e a": "e "}
 
 
+def _mesmas_palavras(a: Sequence[str], n: Sequence[str]) -> Dict[int, int]:
+    """Qual palavra do nome antigo (posição) é qual do novo: primeiro as iguais, depois as de grafia
+    parecida. Com mais de uma candidata, nenhuma."""
+    from src.nlp.vocabulario import sem_acento
+    from src.services.elenco import _parecidas
+    pares: Dict[int, int] = {}
+    for mesma in (lambda x, y: sem_acento(x) == sem_acento(y), _parecidas):
+        achados = [(i, j) for i, x in enumerate(a) for j, y in enumerate(n)
+                   if i not in pares and j not in pares.values() and mesma(x, y)]
+        pares.update({i: j for i, j in achados if sum(i == p or j == q for p, q in achados) == 1})
+    return pares
+
+
 def _partes_trocadas(antigo: str, novo: str) -> List[Tuple[str, str]]:
-    """O nome inteiro e os começos dele: o cadastro diz "Bruno Zambier Som" e o texto só "Bruno Zambier"."""
+    """O nome inteiro e os começos dele: o cadastro diz "Bruno Zambier Som" e o texto só "Bruno Zambier".
+
+    Com número de palavras diferente, o começo só é trocado quando a última palavra dele tem par certo
+    no nome novo e nenhuma outra cruza esse ponto; na dúvida, só o nome inteiro."""
     pares = [(antigo, novo)]
     a, n = antigo.split(), novo.split()
     if is_identifying_name(antigo) and len(a) == len(n):
         pares += [(" ".join(a[:k]), " ".join(n[:k])) for k in range(len(a) - 1, 1, -1) if a[:k] != n[:k]]
+    elif is_identifying_name(antigo):
+        par = _mesmas_palavras(a, n)
+        for k in range(len(a) - 1, 1, -1):
+            fim = par.get(k - 1)
+            if fim is None or a[k - 1].lower() in ("de", "da", "do", "das", "dos", "e"):  # "João da" também começa "João da Silveira"
+                continue
+            if fim == 0 and len(n) > 1:  # sobraria uma palavra só do nome novo
+                continue
+            if all((i < k) == (j <= fim) for i, j in par.items()) and a[:k] != n[:fim + 1]:
+                pares.append((" ".join(a[:k]), " ".join(n[:fim + 1])))
     return pares
 
 
@@ -41,7 +67,7 @@ def trocador(antigo: str, novo: str, outros: Iterable[str] = ()) -> Trocador:
     pares = [(a, n) for a, n in _partes_trocadas(antigo, novo)
              if a == antigo or not any(o == a or o.startswith(a + " ") for o in outros)]
     mapa: Dict[str, str] = dict(pares)
-    for o in [*outros, novo]:  # achado inteiro, fica como está
+    for o in [*outros, *(n for _, n in pares)]:  # achado inteiro, fica como está
         if any(o != a and re.search(rf"(?<!\w){re.escape(a)}(?!\w)", o) for a, _ in pares):
             mapa.setdefault(o, o)
     padrao = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(k) for k in sorted(mapa, key=len, reverse=True)) + r")(?!\w)")
