@@ -365,6 +365,7 @@ export function initAutosave() {
         "timelineVScrollChanged",
         "timelineMarkersChanged",
         "timelineTransitionsChanged",
+        "timelineAvisosChanged",
         "timelineInOutChanged",
         "timelinePropertiesChanged",
         "activeSequenceChanged",

@@ -17,6 +17,7 @@ import {
     resolveClipColorLabel,
     CLIP_COLOR_LABELS
 } from "./timelineState.js";
+import { contarAvisosPendentes, listarAvisos, marcarAvisoVisto, textoQuando } from "./avisosSequencia.js";
 import { avaliarCue, metricasCue } from "./legendaAvisos.js";
 import { extrairContextoVisual } from "./legendaProjecao.js";
 
@@ -1305,6 +1306,37 @@ export function exportSequenceIndexToCSV(rows = [], sequenceMeta = {}) {
 }
 
 /**
+ * Itens da lista "Para conferir" no mesmo formato das outras linhas (busca, pista, teclado, salto e CSV).
+ */
+export function buildAvisoRows(timelineState = TIMELINE_STATE) {
+    const fps = Number(timelineState?.fps) > 0 ? Number(timelineState.fps) : 24;
+    return listarAvisos(timelineState).map((item, i) => {
+        const pista = (timelineState.tracks || []).find(t => t.id === item.pista);
+        return {
+            index: i + 1,
+            id: `aviso:${item.chave}`,
+            targetId: item.chave,
+            entryType: "aviso",
+            typeLabel: "Para conferir",
+            trackId: item.pista,
+            trackName: pista?.name || item.pista,
+            trackKind: pista?.kind || resolveKindFallback(item.pista),
+            name: item.titulo,
+            timelineInFrame: item.inicio,
+            timelineOutFrame: item.fim,
+            durationFrames: item.fim - item.inicio,
+            timelineInTc: framesToTimecode(item.inicio, fps),
+            timelineOutTc: framesToTimecode(item.fim, fps),
+            durationTc: framesToTimecode(item.fim - item.inicio, fps),
+            flags: {},
+            badges: [{ kind: "aviso", text: item.visto ? "VISTO" : "CONFERIR", tone: item.visto ? "info" : "amber" }],
+            notes: item.frase,
+            aviso: item
+        };
+    });
+}
+
+/**
  * Move o playhead para a linha escolhida e seleciona o item correspondente na timeline.
  */
 export function jumpToSequenceIndexRow(row, timelineState = TIMELINE_STATE, options = {}) {
@@ -1348,6 +1380,8 @@ export function jumpToSequenceIndexRow(row, timelineState = TIMELINE_STATE, opti
         ? (window.timelineInteraction || window.panelsManager?.timelineInteraction || window.TIMELINE_INTERACTION)
         : null);
     if (interaction && typeof interaction.ensureFrameVisible === "function") {
+        // Problema com começo e fim: mostra o fim primeiro, para o trecho inteiro caber na tela quando der
+        if (row.entryType === "aviso") interaction.ensureFrameVisible(row.timelineOutFrame);
         interaction.ensureFrameVisible(targetFrame);
     }
 
@@ -1356,6 +1390,9 @@ export function jumpToSequenceIndexRow(row, timelineState = TIMELINE_STATE, opti
         : null);
     if (row.entryType === "clip" && renderer && typeof renderer.flashMatchOccurrences === "function") {
         renderer.flashMatchOccurrences([row.targetId], 1200);
+    } else if (row.entryType === "aviso" && renderer && typeof renderer.marcarTrechos === "function") {
+        renderer.mostrarPistas(row.aviso.trechos.map(t => t.pista));
+        renderer.marcarTrechos(row.aviso.trechos);
     } else if (renderer && typeof renderer.requestRedraw === "function") {
         renderer.requestRedraw();
     }
@@ -1638,6 +1675,7 @@ export function saveSequenceIndexColumns(cols, storage = (typeof localStorage !=
 
 const FILTER_DEFS = [
     { id: "all", label: "Todos", countKey: "total" },
+    { id: "conferir", label: "Para conferir", countKey: "conferir", alertChip: true, hideWhenZero: true },
     { id: "clips", label: "Clipes", countKey: "clips" },
     { id: "transitions", label: "Transições", countKey: "transitions" },
     { id: "markers", label: "Marcadores", countKey: "markers" },
@@ -1683,6 +1721,8 @@ export class SequenceIndex {
         this.selectedRowId = null;
         this.columns = loadSequenceIndexColumns();
         this._checkedGapIds = new Set();
+        this._avisoRows = [];
+        this._vistosAbertos = false;
         this._anchorRowId = null;
         this._allRows = [];
         this._filteredRows = [];
@@ -1697,6 +1737,7 @@ export class SequenceIndex {
             this._syncFollowButton();
             this._applyColumnClasses();
             this.render();
+            this._atualizarContador();
         }
     }
 
@@ -1873,6 +1914,11 @@ export class SequenceIndex {
             tableWrapper.addEventListener("click", (e) => {
                 const actionBtn = e.target.closest("[data-seq-row-action]");
                 const tr = e.target.closest("tr.seq-index-row");
+                if (e.target.closest("[data-seq-vistos]")) {
+                    this._vistosAbertos = !this._vistosAbertos;
+                    this.render({ force: true });
+                    return;
+                }
                 if (!tr) return;
                 const row = this._findRow(tr.dataset.rowId);
                 if (!row) return;
@@ -1942,6 +1988,10 @@ export class SequenceIndex {
                 e.stopPropagation();
                 setTodoCompleted(TIMELINE_STATE, row.targetId, !row.completed);
                 this.render({ force: true });
+            } else if (row && row.entryType === "aviso") {
+                e.preventDefault();
+                e.stopPropagation();
+                this.runRowAction(row, "aviso-visto");
             }
         }
     }
@@ -2114,6 +2164,8 @@ export class SequenceIndex {
             this._toast(res.joined > 0 ? "Corte unido" : "Corte não pôde ser unido", res.joined > 0 ? "success" : "warning");
         } else if (action === "toggle-todo" && row.flags?.todo) {
             res = setTodoCompleted(TIMELINE_STATE, row.targetId, !row.completed);
+        } else if (action === "aviso-visto" && row.aviso) {
+            res = marcarAvisoVisto(TIMELINE_STATE, row.targetId, !row.aviso.visto);
         } else if (action === "subtitle-review-toggle" && row.entryType === "clip" && row.flags?.isSubtitle) {
             const nextStatus = row.subtitleStatus?.statusRev === "revisado" ? "pendente" : "revisado";
             res = markSubtitleReviewed(row.targetId, nextStatus);
@@ -2230,7 +2282,7 @@ export class SequenceIndex {
         const bar = this._el("#seq-index-batch-bar");
         if (!bar) return;
         const { rows, scope } = this._getBatchTargets();
-        const show = (scope === "selected" && rows.length >= 2) || (scope === "filtered" && rows.length > 0);
+        const show = this.filter !== "conferir" && ((scope === "selected" && rows.length >= 2) || (scope === "filtered" && rows.length > 0));
         if (!show) {
             bar.hidden = true;
             bar.innerHTML = "";
@@ -2287,6 +2339,7 @@ export class SequenceIndex {
             "timelineTracksChanged",
             "timelineMarkersChanged",
             "timelineTransitionsChanged",
+            "timelineAvisosChanged",
             "timelineFpsChanged",
             "timelinePropertiesChanged",
             "timelineRestored",
@@ -2333,6 +2386,7 @@ export class SequenceIndex {
 
     scheduleRefresh() {
         this._dirty = true;
+        this._agendarContador();
         if (!this.isVisible()) return;
         if (this._rafPending) return;
         this._rafPending = true;
@@ -2344,6 +2398,31 @@ export class SequenceIndex {
             if (this.isVisible()) {
                 this.render({ force: true });
             }
+        });
+    }
+
+    /** O número no ícone vale mesmo com o Índice fechado. Espera a edição assentar para não pesar no arraste. */
+    _agendarContador() {
+        clearTimeout(this._contadorTimer);
+        this._contadorTimer = setTimeout(() => this._atualizarContador(), 200);
+        this._contadorTimer?.unref?.(); // em Node (autotestes) não segura o processo
+    }
+
+    _atualizarContador(total = contarAvisosPendentes(TIMELINE_STATE)) {
+        if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+        document.querySelectorAll('.tab-btn[data-right-tab="index"], .tab-btn[data-guest-tab="index"]').forEach(btn => {
+            let num = btn.querySelector(".seq-index-tab-count");
+            if (total === 0) {
+                num?.remove();
+                return;
+            }
+            if (!num) {
+                num = document.createElement("span");
+                num.className = "seq-index-tab-count";
+                btn.appendChild(num);
+            }
+            num.textContent = total > 99 ? "99+" : String(total);
+            num.setAttribute("aria-label", `${total} para conferir`);
         });
     }
 
@@ -2402,7 +2481,8 @@ export class SequenceIndex {
         chipsBox.innerHTML = FILTER_DEFS.map(def => {
             const count = this._summary[def.countKey] ?? 0;
             const isActive = this.filter === def.id;
-            if (def.hideWhenZero && count === 0 && !isActive) return "";
+            const soVistos = def.id === "conferir" && this._avisoRows.length > 0;
+            if (def.hideWhenZero && count === 0 && !isActive && !soVistos) return "";
             const hasAlertCount = Boolean(def.alertChip && count > 0);
             const cls = [
                 "seq-index-chip",
@@ -2419,6 +2499,11 @@ export class SequenceIndex {
     _renderMetaBar() {
         const metaEl = this._el("#seq-index-meta-bar");
         if (!metaEl) return;
+        if (this.filter === "conferir") {
+            const vistos = this._avisoRows.filter(r => r.aviso.visto).length;
+            metaEl.innerHTML = `<span class="seq-index-meta-counts">${this._summary.conferir} para conferir · ${vistos} ${vistos === 1 ? "visto" : "vistos"}</span>`;
+            return;
+        }
         const seqName = TIMELINE_STATE?.name || "Sequência Principal";
         const fps = Number(TIMELINE_STATE?.fps) || 24;
         const shown = this._filteredRows.length;
@@ -2487,6 +2572,11 @@ export class SequenceIndex {
     _renderTable() {
         const wrapper = this._el("#seq-index-table-wrapper");
         if (!wrapper) return;
+
+        if (this.filter === "conferir") {
+            this._renderConferir(wrapper);
+            return;
+        }
 
         if (this._allRows.length === 0) {
             wrapper.innerHTML = `
@@ -2623,6 +2713,63 @@ export class SequenceIndex {
             </table>`;
     }
 
+    /** Lista "Para conferir": um item por problema, com a frase inteira; os vistos ficam recolhidos no fim. */
+    _renderConferir(wrapper) {
+        const casam = this._avisosFiltrados();
+        const vistos = casam.filter(r => r.aviso.visto);
+        const pendentes = casam.filter(r => !r.aviso.visto);
+        const playhead = Number(TIMELINE_STATE?.playheadFrame) || 0;
+        const linha = (row) => {
+            const visto = row.aviso.visto;
+            const quando = textoQuando(row.aviso.quando);
+            const classes = [
+                "seq-index-row", "kind-aviso",
+                visto ? "is-visto" : "",
+                row.id === this.selectedRowId ? "is-selected" : "",
+                this._isFrameOnRow(playhead, row) ? "is-at-playhead" : ""
+            ].filter(Boolean).join(" ");
+            return `
+                <tr class="${classes}"
+                    data-row-id="${escapeHtml(row.id)}"
+                    data-entry-type="aviso"
+                    data-in-frame="${row.timelineInFrame}"
+                    data-out-frame="${row.timelineOutFrame}">
+                    <td>
+                        <div class="seq-index-aviso-topo">
+                            <span class="seq-index-track-pill track-${escapeHtml(row.trackKind || "video")}">${escapeHtml(row.trackId)}</span>
+                            <span class="seq-index-item-title">${escapeHtml(row.name)}</span>
+                            <span class="seq-index-tc">${escapeHtml(row.timelineInTc)}</span>
+                            <button type="button" class="seq-index-row-action" data-seq-row-action="aviso-visto" aria-label="${visto ? "Voltar para a lista" : "Marcar como visto"}" data-tooltip="${visto ? "Voltar para a lista" : "Marcar como visto (Espaço)"}"><i class="fa-solid ${visto ? "fa-rotate-left" : "fa-check"}"></i></button>
+                        </div>
+                        <div class="seq-index-aviso-frase">${escapeHtml(row.notes)}</div>
+                        ${quando ? `<div class="seq-index-aviso-quando">${escapeHtml(quando)}</div>` : ""}
+                    </td>
+                </tr>`;
+        };
+        const vazio = casam.length === 0 && this._avisoRows.length > 0
+            ? "Nenhum item corresponde à busca ou à pista escolhida."
+            : "Nada para conferir.";
+        const partes = [];
+        if (pendentes.length === 0) {
+            partes.push(`<div class="empty-state seq-index-empty"><i class="fa-solid fa-circle-check"></i><p>${vazio}</p></div>`);
+        }
+        const linhas = pendentes.map(linha);
+        if (vistos.length > 0) {
+            linhas.push(`<tr class="seq-index-vistos"><td><button type="button" data-seq-vistos aria-expanded="${this._vistosAbertos}"><i class="fa-solid fa-chevron-${this._vistosAbertos ? "down" : "right"}"></i> Vistos (${vistos.length})</button></td></tr>`);
+            if (this._vistosAbertos) linhas.push(...vistos.map(linha));
+        }
+        if (linhas.length > 0) partes.push(`<table class="seq-index-table is-conferir"><tbody>${linhas.join("")}</tbody></table>`);
+        wrapper.innerHTML = partes.join("");
+    }
+
+    _avisosFiltrados() {
+        return filterSequenceIndexRows(this._avisoRows, {
+            query: this.query,
+            trackFilter: this.trackFilter,
+            colorFilter: this.colorFilter
+        });
+    }
+
     _isFrameOnRow(frame, row) {
         const f = Number(frame) || 0;
         if (row.entryType === "marker") {
@@ -2688,15 +2835,27 @@ export class SequenceIndex {
 
         this._allRows = buildSequenceIndexRows(TIMELINE_STATE, STATE);
         this._summary = computeSequenceIndexSummary(this._allRows);
+        this._avisoRows = buildAvisoRows(TIMELINE_STATE);
+        this._summary.conferir = this._avisoRows.filter(r => !r.aviso.visto).length;
+        this._atualizarContador(this._summary.conferir);
         const liveGapIds = new Set(this._allRows.filter(r => r.entryType === "gap").map(r => r.id));
         this._checkedGapIds.forEach(id => { if (!liveGapIds.has(id)) this._checkedGapIds.delete(id); });
         this._syncTrackSelectOptions();
-        this._filteredRows = filterSequenceIndexRows(this._allRows, {
-            query: this.query,
-            filter: this.filter,
-            trackFilter: this.trackFilter,
-            colorFilter: this.colorFilter
-        });
+        if (this.filter === "conferir") {
+            // Na ordem da tela: pendentes primeiro e, se abertos, os vistos
+            const casam = this._avisosFiltrados();
+            this._filteredRows = [
+                ...casam.filter(r => !r.aviso.visto),
+                ...(this._vistosAbertos ? casam.filter(r => r.aviso.visto) : [])
+            ];
+        } else {
+            this._filteredRows = filterSequenceIndexRows(this._allRows, {
+                query: this.query,
+                filter: this.filter,
+                trackFilter: this.trackFilter,
+                colorFilter: this.colorFilter
+            });
+        }
         this._renderFilterChips();
         this._renderMetaBar();
         this._renderTable();

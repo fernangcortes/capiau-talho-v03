@@ -125,6 +125,7 @@ Os grandes editores comerciais resolveram a navegação tabular da timeline, mas
      * Exibe badges `+ INSERIDO`, `~ APARADO (Δf)`, `↔ MOVIDO`, `- REMOVIDO`, saldo líquido de duração (ex.: `-00:01:14:00`) e botões **Aceitar / Descartar** por linha ou lote integrados ao Undo atômico por turno da IA (`3B`).
   2. **Ferramenta MCP `get_sequence_index_alerts` (`3A`):**
      * Registrar em `src/tools/` (compartilhada entre REST/Chat/MCP) uma tool tipada que consulta os diagnósticos estruturais do Índice para o agente e os 5 harnesses externos auditarem a sequência antes de responder ao usuário ou disparar um render.
+     * **Em 25/12/2026:** a leitura pela aba do navegador (WebMCP) foi feita com a lista "Para conferir". Falta a versão do `/mcp`, para programas de fora; ver o Estágio 3B do Grande Plano. Ela deve devolver a mesma lista (`listarAvisos`, em `src/ui/js/avisosSequencia.js`) e pode somar os outros diagnósticos do Índice.
   3. **Seção `"transcript"` no `POST /api/timeline/index-enrich` (*Corte no Meio da Palavra* & Trecho Falado):**
      * Cruza os intervalos `[in, out]` de cada corte contra a tabela `transcript` (`word`, `start_time`, `end_time`, `speaker_id`).
      * Acende o badge **`PALAVRA CORTADA`** (*Mid-Word Cut*) quando `in` ou `out` recair estritamente dentro de `(word.start_time + tolerância, word.end_time - tolerância)`, exibindo na nota a palavra exata aparada (ex.: `…histó[ria]`) e devolvendo os timecodes corretos para ajuste fino.

@@ -234,6 +234,16 @@ export class SequenceTabsManager {
             this.renderTabs();
         });
 
+        // Lista "Para conferir": marcar como visto não é edição, então grava só o estado da aba, e só se ela
+        // estiver salva e limpa. Com edição pendente, vai junto no próximo salvar (e no rascunho local).
+        STATE.on("timelineAvisosChanged", (sequenceId) => {
+            // No próximo turno: se o evento veio de uma edição, a aba já terá sido marcada como não salva.
+            setTimeout(() => {
+                const seq = SEQUENCE_MANAGER.getSequence(sequenceId);
+                if (seq && seq.dbId && !seq.isDirty) this._persistUiStateForSequence(seq);
+            }, 0);
+        });
+
         // Re-vincula controles caso a timeline seja destacada/redockada em popout
         STATE.on("workspaceLayoutChanged", () => {
             this._bindBarControls();
