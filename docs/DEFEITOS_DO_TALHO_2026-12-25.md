@@ -28,6 +28,7 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | `dc7f679` | 18, o lado do slip |
 | `04d1fc4` | plano invertido usando a sobra, na exportação e na prévia |
 | `8893bab` | lista **Para conferir** no Índice |
+| `e72d538` | quadro preto e atraso de um quadro na exportação, achado ao testar a fusão invertida (fora dos 21) |
 
 - Provas: `evidencias/2026-12-25_correcao-defeitos/`, começando pelo `RELATORIO.md`.
 - As linhas de código citadas abaixo valem para `af033b8`, antes do conserto.

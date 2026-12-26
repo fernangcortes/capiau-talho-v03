@@ -33,6 +33,7 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Exportação sem quadro preto** | Em 23,976, 29,97 e 59,94, um clipe podia sair com um quadro preto no começo e atrasado em um. Foto, título e fade de saída com curva também foram corrigidos. Se você exportou um filme antes disso, vale exportar de novo. | [16](#16-exportar-vídeo-render-da-timeline-em-mp4) |
 | **Lista Para conferir** | O Índice guarda o que uma edição pode ter deixado para trás: imagem parada na fusão, vão que outra pista segurou e fusão encurtada. O clique leva a agulha ao lugar. | [19](#19-índice-de-sequência) |
 | **O slip acompanha a mão** | O lado do arraste mudou: para a direita, aparece um momento anterior do arquivo; para a esquerda, um momento mais adiante. | [5.27](#527-ferramentas-rolling-slip-e-slide) |
 | **As setas andam a agulha** | `←` e `→` movem a agulha 1 quadro mesmo com um clipe selecionado. Para empurrar o clipe, use `Alt` + seta. Para ajustar a entrada dele, `Ctrl + Alt` + seta. | [5.7](#57-seleção-acompanha-a-agulha) |
