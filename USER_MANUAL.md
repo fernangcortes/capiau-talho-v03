@@ -589,7 +589,7 @@ Além da seleção e da lâmina (`C` corta uma pista; `Shift+C` corta todas), tr
 | Ferramenta | Atalho | O que faz |
 |---|---|---|
 | **Rolling** | `Shift+N` | Move a emenda entre dois clipes: um ganha o que o outro perde, com o tempo total constante. A fusão da emenda vai junto; se não couber mais, é encurtada, com aviso. |
-| **Slip** | `Y` | Desliza o conteúdo dentro do clipe (muda qual trecho da mídia aparece) sem mover o clipe nem alterar sua duração. |
+| **Slip** | `Y` | Desliza o conteúdo dentro do clipe (muda qual trecho da mídia aparece) sem mover o clipe nem alterar sua duração. A imagem acompanha a mão: arrastar para a direita mostra um momento anterior do arquivo; para a esquerda, um momento mais adiante. |
 | **Slide** | `U` | Desliza o clipe entre os vizinhos, que se ajustam para compensar. |
 
 Quando o arraste para, o contador diz o motivo: o arquivo acabou ou o vizinho chegou a 1 quadro.
