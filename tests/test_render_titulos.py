@@ -63,10 +63,11 @@ def test_agrupar_estados_junta_repeticoes():
 
 def test_ffconcat_repete_o_ultimo_arquivo(tmp_path):
     a, b = tmp_path / "a.png", tmp_path / "b.png"
-    txt = titulos.escrever_ffconcat(tmp_path / "l.ffconcat", [(a, 0.5), (b, 1.25)]).read_text()
+    txt = titulos.escrever_ffconcat(tmp_path / "l.ffconcat", [(a, 0.5), (b, 1.25)], 29.97).read_text(encoding="utf-8")
     linhas = txt.strip().splitlines()
     assert linhas[0] == "ffconcat version 1.0"
-    assert linhas[-1] == f"file '{b.as_posix()}'"          # sem isso o concat ignora a ultima duracao
+    assert linhas[-2] == f"file '{b.as_posix()}'"          # sem isso o concat ignora a ultima duracao
+    assert linhas.count("option framerate 29.97") == 3     # cada arquivo no relogio da timeline, nao a 25 fps
     assert "duration 1.250000" in txt
 
 

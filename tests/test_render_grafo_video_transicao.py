@@ -219,7 +219,8 @@ def test_in_out_range_corte_no_meio_do_fade_in_usa_geq_sem_st_negativo():
     # FFmpeg rejeitaria fade=t=in:st=-1 com 'out of range'. Deve usar geq com expressão contínua
     assert "fade=t=in:st=-" not in fc
     assert "geq=" in fc
-    assert "trim=start=0:end=2" in fc
+    assert "enable='gte(t,0)*lt(t,2)'" in fc    # so onde ha fade
+    assert "concat" not in fc                   # partir e juntar o plano estraga o relogio dele
 
 
 def test_in_out_range_corte_antes_do_fade_out_descarta_fade():
