@@ -2786,7 +2786,7 @@ export class CapiauTimelineInteraction {
 
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             if (clip) {
-                this.syncPlayerToClip(clip);
+                this.syncPlayerToClip(clip, { arrastando: true });
             }
 
             if (this.renderer) this.renderer.requestRedraw();
@@ -2810,7 +2810,7 @@ export class CapiauTimelineInteraction {
 
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             if (clip) {
-                this.syncPlayerToClip(clip);
+                this.syncPlayerToClip(clip, { arrastando: true });
             }
 
             if (res && window.player && res.leftClip && res.rightClip) {
@@ -14568,7 +14568,12 @@ export class CapiauTimelineInteraction {
         TIMELINE_STATE.setPlayheadFrame(frame);
     }
 
-    syncPlayerToClip(clip) {
+    /**
+     * Abre no monitor da fonte a mídia do plano. Com `arrastando` (slip e slide, a cada movimento
+     * do mouse), não reabre o vídeo que já está aberto: reabrir busca de novo transcrição, visão e
+     * rostos, e as miniaturas da pista ficavam atrás dessas buscas. O clique reabre sempre.
+     */
+    syncPlayerToClip(clip, { arrastando = false } = {}) {
         if (clip && clip.type === "photo") {
             const photo = STATE.allPhotos.find(p => p.id === clip.photo_id);
             if (photo) STATE.activePhoto = photo;
@@ -14576,7 +14581,7 @@ export class CapiauTimelineInteraction {
         }
         const video = STATE.allVideos.find(v => v.id === clip.video_id);
         if (video) {
-            STATE.activeVideo = video;
+            if (!arrastando || STATE.activeVideo !== video) STATE.activeVideo = video;
             const player = document.getElementById("source-video");
             if (player) {
                 player.currentTime = clip.in;
