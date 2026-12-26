@@ -33,7 +33,9 @@ const htmlContent = readFileSync(path.join(raiz, "src", "ui", "index.html"), "ut
 // 1.1 Botão #btn-split-playhead deve conter atalho (E / Z)
 const splitBtnMatch = htmlContent.match(/<button[^>]*id=["']btn-split-playhead["'][^>]*>[\s\S]*?<\/button>/);
 assert.ok(splitBtnMatch, "Botão #btn-split-playhead deve existir no index.html");
-assert.ok(splitBtnMatch[0].includes("Dividir Clipe no Playhead (E / Z)"), "Tooltip do split deve exibir (E / Z)");
+// A dica agora lê a tecla do perfil ativo (modelo {edit.split}); o texto de fábrica do perfil Padrão é "E ou Z".
+assert.ok(splitBtnMatch[0].includes('data-tooltip-tpl="Dividir Clipe na Agulha ({edit.split})"'), "Tooltip do split deve usar o atalho do perfil ativo ({edit.split})");
+assert.ok(splitBtnMatch[0].includes('data-tooltip="Dividir Clipe na Agulha (E ou Z)"'), "Tooltip de fábrica do split deve exibir (E ou Z)");
 
 // 1.2 Botão #btn-tool-zoom NÃO deve colidir com (Z)
 const zoomBtnMatch = htmlContent.match(/<button[^>]*id=["']btn-tool-zoom["'][^>]*>[\s\S]*?<\/button>/);

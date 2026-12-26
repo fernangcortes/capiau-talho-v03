@@ -943,11 +943,14 @@ export const KEYMAP_PRESETS = {
         "edit.extract_in_out": ["Quote", "Alt+Shift+Delete"],
         "edit.delete_single_stream": ["Alt+Delete"],
         "edit.unlink_av": ["Ctrl+KeyL", "Ctrl+Shift+KeyU"],
-        "edit.nudge_left": ["ArrowLeft"],
-        "edit.nudge_right": ["ArrowRight"],
-        "edit.trim_in_nudge_left": ["Alt+ArrowLeft", "BracketLeft"],
-        "edit.trim_in_nudge_right": ["Alt+ArrowRight"],
-        "edit.trim_out_nudge_left": ["Alt+Shift+ArrowLeft", "BracketLeft"],
+        // A seta sozinha anda a agulha (playback.step_*), com ou sem plano escolhido.
+        // Empurrar o plano e aparar as pontas usam modificadores, como no perfil Adobe Premiere Pro.
+        // "[" aparece só no Ponto IN e "]" só no Ponto OUT (antes "[" estava nos dois).
+        "edit.nudge_left": ["Alt+ArrowLeft"],
+        "edit.nudge_right": ["Alt+ArrowRight"],
+        "edit.trim_in_nudge_left": ["Ctrl+Alt+ArrowLeft", "BracketLeft"],
+        "edit.trim_in_nudge_right": ["Ctrl+Alt+ArrowRight"],
+        "edit.trim_out_nudge_left": ["Alt+Shift+ArrowLeft"],
         "edit.trim_out_nudge_right": ["Alt+Shift+ArrowRight", "BracketRight"],
 
         "markers.add_edit": ["KeyM"],
@@ -1107,10 +1110,12 @@ export const KEYMAP_PRESETS = {
         "edit.extract_in_out": ["Shift+Delete", "Quote"],
         "edit.delete_single_stream": ["Alt+Delete"],
         "edit.unlink_av": ["Ctrl+Shift+KeyU", "Ctrl+KeyL"],
-        "edit.nudge_left": ["ArrowLeft"],
-        "edit.nudge_right": ["ArrowRight"],
-        "edit.trim_in_nudge_left": ["Alt+ArrowLeft"],
-        "edit.trim_in_nudge_right": ["Alt+ArrowRight"],
+        // A seta sozinha anda a agulha e Alt + seta vai ao ponto de corte anterior/seguinte (convenção do Kdenlive).
+        // Empurrar o plano e aparar a entrada saíram dessas duas teclas.
+        "edit.nudge_left": ["Ctrl+Alt+ArrowLeft"],
+        "edit.nudge_right": ["Ctrl+Alt+ArrowRight"],
+        "edit.trim_in_nudge_left": ["Ctrl+Shift+ArrowLeft"],
+        "edit.trim_in_nudge_right": ["Ctrl+Shift+ArrowRight"],
         "edit.trim_out_nudge_left": ["Alt+Shift+ArrowLeft"],
         "edit.trim_out_nudge_right": ["Alt+Shift+ArrowRight"],
 
@@ -1755,8 +1760,13 @@ class KeymapService {
         return parts.map(p => this.formatKeySingle(p)).join(" + ");
     }
 
-    getShortcutDisplay(commandId) {
-        const bindings = this.activeBindings[commandId] || [];
+    /**
+     * Texto do(s) atalho(s) de um comando no perfil ativo ("Shift + N", "E ou Z").
+     * @param {string} commandId
+     * @param {number} [max=Infinity] - Quantos atalhos mostrar, no máximo (dicas curtas usam 2).
+     */
+    getShortcutDisplay(commandId, max = Infinity) {
+        const bindings = (this.activeBindings[commandId] || []).slice(0, max);
         if (bindings.length === 0) return "Nenhum";
         return bindings.map(b => this.formatCombo(b)).join(" ou ");
     }

@@ -1,6 +1,6 @@
 // Controlador de Interatividade, Cliques e Atalhos da Timeline (CapIAu-Talho)
 import { STATE } from "./state.js";
-import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames, framesToSeconds, framesToTimecode, formatRulerTimecode, evaluateFadeCurve, FADE_CURVE_PRESETS, getClipSyncStatus, CLIP_COLOR_LABELS, resolveClipColorLabel } from "./timelineState.js";
+import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames, framesToSeconds, framesToTimecode, formatRulerTimecode, evaluateFadeCurve, FADE_CURVE_PRESETS, getClipSyncStatus, CLIP_COLOR_LABELS, resolveClipColorLabel, textoQuadros } from "./timelineState.js";
 import { setTabVisibility } from "./tabsCustomization.js";
 
 function escapeHtml(str) {
@@ -1143,8 +1143,12 @@ export class CapiauTimelineInteraction {
             return;
         }
 
+        // Com o rolling ativo e o mouse sobre a emenda (mesmo a que tem fusão), o clique é do rolling:
+        // arrastar move o corte e leva a fusão junto. Fora da emenda, a fusão segue podendo ser escolhida.
+        const rolandoNaEmenda = TIMELINE_STATE.activeTool === "rolling" && !!track && !!this.getRollingHit(x, track, 8);
+
         // Clique com botão esquerdo em transição de corte
-        if (e.button === 0 && track && typeof TIMELINE_STATE.getTransitionHit === "function") {
+        if (e.button === 0 && track && !rolandoNaEmenda && typeof TIMELINE_STATE.getTransitionHit === "function") {
             const transHit = TIMELINE_STATE.getTransitionHit(track, frame, 4);
             if (transHit) {
                 // Se o mouse estiver sobre trimHit de clipe (borda de corte ou extremidade) e a transição NÃO estiver selecionada:
@@ -1491,7 +1495,7 @@ export class CapiauTimelineInteraction {
                 return;
             }
 
-            // Ferramenta: Deslizar Posição na Timeline / Slide Tool (U)
+            // Ferramenta: Slide (deslizar posição na timeline)
             if (TIMELINE_STATE.activeTool === "slide") {
                 const hit = this.findClipAt(frame, track, y);
                 if (hit && hit.type === "clip") {
@@ -1519,7 +1523,7 @@ export class CapiauTimelineInteraction {
                     const clipIdx = cutsOnTrack.findIndex(c => c.id === clip.id);
                     if (clipIdx <= 0 || clipIdx >= cutsOnTrack.length - 1) {
                         if (typeof window.showToast === "function") {
-                            window.showToast("Ferramenta Slide requer clipes adjacentes anterior e posterior.", "warn");
+                            window.showToast("Para usar o slide, o plano precisa ter um vizinho de cada lado, na mesma pista.", "warning");
                         }
                         this.syncPlayerToClip(clip);
                         this.refreshClipInspector();
@@ -1990,6 +1994,7 @@ export class CapiauTimelineInteraction {
 
                         this.dragState = trimEdge === "left" ? "trim-left" : "trim-right";
                         this.dragHasMoved = false;
+                        this.capturarBaseDoTrim();
                         if (this.canvas) {
                             const activeSide = trimHit ? trimHit.activeSide : (trimEdge === "left" ? "right" : "left");
                             this.canvas.style.cursor = this.getTrimCursor(activeSide, this.dragTrimIsUnited);
@@ -2775,7 +2780,7 @@ export class CapiauTimelineInteraction {
             );
 
             const actualDelta = res ? res.appliedDelta : rawDelta;
-            this.showSlipTooltip(e.clientX, e.clientY, actualDelta, fps, !slipLinked);
+            this.showSlipTooltip(e.clientX, e.clientY, actualDelta, fps, !slipLinked, this.textoDoLimite(res));
 
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             if (clip) {
@@ -2799,7 +2804,7 @@ export class CapiauTimelineInteraction {
             );
 
             const actualDelta = res ? res.appliedDelta : rawDelta;
-            this.showSlideTooltip(e.clientX, e.clientY, actualDelta, fps, !slideLinked);
+            this.showSlideTooltip(e.clientX, e.clientY, actualDelta, fps, !slideLinked, this.textoDoLimite(res));
 
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             if (clip) {
@@ -2831,7 +2836,12 @@ export class CapiauTimelineInteraction {
             );
 
             const actualDelta = res ? res.appliedDelta : rawDelta;
-            this.showRollingTooltip(e.clientX, e.clientY, actualDelta, fps, !syncLinked);
+            const fusaoEncurtada = res && (res.fusoes || []).find(fu => fu.encurtada);
+            this.dragRollingBase.fusaoEncurtada = fusaoEncurtada
+                ? { de: fusaoEncurtada.de[0] + fusaoEncurtada.de[1], para: fusaoEncurtada.para[0] + fusaoEncurtada.para[1] }
+                : null;
+            this.showRollingTooltip(e.clientX, e.clientY, actualDelta, fps, !syncLinked,
+                [this.textoDoLimite(res), this.textoFusaoEncurtada(this.dragRollingBase.fusaoEncurtada)].filter(Boolean).join("<br>") || null);
 
             if (this.renderer) {
                 this.renderer.rollingGuide = {
@@ -2958,6 +2968,7 @@ export class CapiauTimelineInteraction {
             }
         }
         else if (this.dragState === "trim-left" && this.draggedClipId) {
+            this.restaurarBaseDoTrim?.();
             if (this.canvas) this.canvas.style.cursor = this.getTrimCursor("right", this.dragTrimIsUnited);
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             const dx = e.clientX - this.dragStartMouseX;
@@ -2986,6 +2997,7 @@ export class CapiauTimelineInteraction {
             this.trimClipLeft(this.draggedClipId, deltaFrames, isRipple, trimLinked);
         }
         else if (this.dragState === "trim-right" && this.draggedClipId) {
+            this.restaurarBaseDoTrim?.();
             if (this.canvas) this.canvas.style.cursor = this.getTrimCursor("left", this.dragTrimIsUnited);
             const clip = STATE.activeTimelineCuts.find(c => c.id === this.draggedClipId);
             const dx = e.clientX - this.dragStartMouseX;
@@ -2995,7 +3007,7 @@ export class CapiauTimelineInteraction {
 
             const isSnapDisabled = !TIMELINE_STATE.snappingEnabled || e.altKey;
             if (!isSnapDisabled && clip) {
-                const initialEnd = (clip.timelineStartFrame || 0) + (this.dragStartOutFrame - clip.inFrame);
+                const initialEnd = this.dragStartClipFrame + (this.dragStartOutFrame - this.dragStartInFrame);
                 const rawEnd = initialEnd + rawDelta;
                 const ignoredIds = [clip.id];
                 if (clip.link_id) {
@@ -3314,6 +3326,8 @@ export class CapiauTimelineInteraction {
         if (this.dragState === "rolling") {
             TIMELINE_HISTORY.commit();
             STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
+            const avisoFusao = this.textoFusaoEncurtada(this.dragRollingBase && this.dragRollingBase.fusaoEncurtada);
+            if (avisoFusao && typeof window.showToast === "function") window.showToast(avisoFusao, "warning");
             this.dragState = null;
             this.dragRollingBase = null;
             this.refreshClipInspector();
@@ -3524,6 +3538,9 @@ export class CapiauTimelineInteraction {
             this.dragTrimIsUnited = false;
             STATE.emit("timelineCutsUpdated", STATE.activeTimelineCuts);
         }
+        // Ctrl + arrastar a borda: se sobrou vão (alguma pista segurou), avisa uma vez, no lugar onde o mouse foi solto
+        if (wasTrim) this.avisarRipple("Ripple da borda");
+        this.dragTrimBaseline = null;
         this.dragState = null;
         this.draggedClipId = null;
         this.currentDragMode = null;
@@ -3910,8 +3927,8 @@ export class CapiauTimelineInteraction {
         if (isPlayheadInside) {
             itemRippleHead.onclick = () => {
                 const ok = TIMELINE_STATE.rippleTrimToPlayhead("head", clip.id);
-                if (ok && typeof window.showToast === "function") {
-                    window.showToast("Ripple Delete até a Agulha (Q)", "info");
+                if (ok && !this.avisarRipple("Aparado do início até a agulha") && typeof window.showToast === "function") {
+                    window.showToast("Aparado do início até a agulha", "info");
                 }
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
@@ -3939,8 +3956,8 @@ export class CapiauTimelineInteraction {
         if (isPlayheadInside) {
             itemRippleTail.onclick = () => {
                 const ok = TIMELINE_STATE.rippleTrimToPlayhead("tail", clip.id);
-                if (ok && typeof window.showToast === "function") {
-                    window.showToast("Ripple Delete da Agulha até o Fim (W)", "info");
+                if (ok && !this.avisarRipple("Aparado da agulha até o fim") && typeof window.showToast === "function") {
+                    window.showToast("Aparado da agulha até o fim", "info");
                 }
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
@@ -3969,7 +3986,7 @@ export class CapiauTimelineInteraction {
             itemSplit.onclick = () => {
                 TIMELINE_STATE.splitClip(clip.id, playhead);
                 if (typeof window.showToast === "function") {
-                    window.showToast("Clipe dividido no playhead (Z)", "info");
+                    window.showToast(this.comTecla("Clipe dividido na agulha", "edit.split"), "info");
                 }
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
@@ -4082,7 +4099,8 @@ export class CapiauTimelineInteraction {
                 menu.remove();
                 const res = TIMELINE_STATE.addVideoTransition({ clipAId: clip.id });
                 if (res && typeof window.showToast === "function") {
-                    window.showToast("Transição de Vídeo (Cross Dissolve) aplicada", "success");
+                    const aviso = TIMELINE_STATE.descreverFusaoAplicada(res.transition, "Transição de Vídeo (Cross Dissolve) aplicada");
+                    window.showToast(aviso.text, aviso.level);
                 }
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
@@ -4271,7 +4289,7 @@ export class CapiauTimelineInteraction {
         `;
         itemRippleDel.onclick = () => {
             TIMELINE_STATE.rippleDeleteClip(clip.id);
-            if (typeof window.showToast === "function") {
+            if (!this.avisarRipple("Ripple Delete") && typeof window.showToast === "function") {
                 window.showToast("Clipe removido com Ripple", "info");
             }
             this.refreshClipInspector();
@@ -4393,7 +4411,7 @@ export class CapiauTimelineInteraction {
                     STATE.activeTimelineCuts = cuts;
                 });
                 if (typeof window.showToast === "function") {
-                    window.showToast("Par A/V desvinculado (U)", "info");
+                    window.showToast(this.comTecla("Par A/V desvinculado", "edit.unlink_av"), "info");
                 }
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
@@ -5207,7 +5225,41 @@ export class CapiauTimelineInteraction {
     /**
      * Tooltip visual durante o arraste da Ferramenta Slip (Deslizar Conteúdo Interno).
      */
-    showSlipTooltip(x, y, deltaFrames, fps = 24, isIndependent = false) {
+    /** Atalho(s) do comando no perfil ativo ("Shift + N"), ou null se o comando não tem tecla. */
+    tecla(cmd, max = 2) {
+        const b = KEYMAP_SERVICE.activeBindings && KEYMAP_SERVICE.activeBindings[cmd];
+        return (b && b.length) ? KEYMAP_SERVICE.getShortcutDisplay(cmd, max) : null;
+    }
+
+    /** "Texto (tecla)" com a tecla do perfil ativo; sem tecla, só o texto. */
+    comTecla(texto, cmd) {
+        const t = this.tecla(cmd);
+        return t ? `${texto} (${t})` : texto;
+    }
+
+    /**
+     * Reescreve as dicas (data-tooltip) dos botões que têm um modelo em data-tooltip-tpl, trocando {comando}
+     * pela tecla do perfil ativo. Roda ao montar a barra e a cada mudança de perfil ou de atalho.
+     */
+    atualizarDicasDeAtalho(raiz = null) {
+        const doc = raiz || this._uiDoc();
+        if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+        let n = 0;
+        doc.querySelectorAll("[data-tooltip-tpl]").forEach(el => {
+            const tpl = el.getAttribute("data-tooltip-tpl") || "";
+            const texto = tpl.replace(/\{([a-z_]+\.[a-z_]+)\}/g, (_, cmd) => this.tecla(cmd) || "sem atalho");
+            el.setAttribute("data-tooltip", texto);
+            n++;
+        });
+        return n;
+    }
+
+    /** "Parou: ..." quando o slip, o slide ou o rolling bateu num limite (motivo vem de _limiteDoArraste); senão null. */
+    textoDoLimite(res) {
+        return res && res.limite && res.limite.texto ? `Parou: ${res.limite.texto}.` : null;
+    }
+
+    showSlipTooltip(x, y, deltaFrames, fps = 24, isIndependent = false, aviso = null) {
         let tip = this._uiDoc().getElementById("timeline-slip-tooltip");
         if (!tip) {
             tip = document.createElement("div");
@@ -5230,7 +5282,7 @@ export class CapiauTimelineInteraction {
         const deltaSec = (deltaFrames / fps).toFixed(2);
         const secSign = deltaFrames > 0 ? "+" : (deltaFrames < 0 ? "" : "±");
         const label = isIndependent ? "Slip (Alt/J-L):" : "Slip:";
-        tip.innerHTML = `<span style="color:var(--accent); font-weight:600;"><i class="fa-solid fa-arrows-left-right" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>`;
+        tip.innerHTML = `<span style="color:var(--accent); font-weight:600;"><i class="fa-solid fa-arrows-left-right" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>${aviso ? `<br><span style="color:#f59e0b;">${aviso}</span>` : ""}`;
         tip.style.display = "block";
         tip.style.left = `${x + 14}px`;
         tip.style.top = `${y - 28}px`;
@@ -5244,7 +5296,7 @@ export class CapiauTimelineInteraction {
     /**
      * Tooltip visual durante o arraste da Ferramenta Slide (Deslizar Posição na Timeline).
      */
-    showSlideTooltip(x, y, deltaFrames, fps = 24, isIndependent = false) {
+    showSlideTooltip(x, y, deltaFrames, fps = 24, isIndependent = false, aviso = null) {
         let tip = this._uiDoc().getElementById("timeline-slide-tooltip");
         if (!tip) {
             tip = document.createElement("div");
@@ -5267,7 +5319,7 @@ export class CapiauTimelineInteraction {
         const deltaSec = (deltaFrames / fps).toFixed(2);
         const secSign = deltaFrames > 0 ? "+" : (deltaFrames < 0 ? "" : "±");
         const label = isIndependent ? "Slide (Alt/J-L):" : "Slide:";
-        tip.innerHTML = `<span style="color:#c084fc; font-weight:600;"><i class="fa-solid fa-arrows-left-right-to-line" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>`;
+        tip.innerHTML = `<span style="color:#c084fc; font-weight:600;"><i class="fa-solid fa-arrows-left-right-to-line" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>${aviso ? `<br><span style="color:#f59e0b;">${aviso}</span>` : ""}`;
         tip.style.display = "block";
         tip.style.left = `${x + 14}px`;
         tip.style.top = `${y - 28}px`;
@@ -5281,7 +5333,13 @@ export class CapiauTimelineInteraction {
     /**
      * Tooltip visual durante o arraste da Ferramenta Rolling Edit (Corte Contínuo Adjacente).
      */
-    showRollingTooltip(x, y, deltaFrames, fps = 24, isIndependent = false) {
+    /** Texto do aviso quando o rolling encurtou a fusão da emenda; null se nada foi encurtado. */
+    textoFusaoEncurtada(info) {
+        if (!info) return null;
+        return `Fusão encurtada de ${textoQuadros(info.de)} para ${textoQuadros(info.para)}: o plano ficou curto para ela.`;
+    }
+
+    showRollingTooltip(x, y, deltaFrames, fps = 24, isIndependent = false, aviso = null) {
         let tip = this._uiDoc().getElementById("timeline-rolling-tooltip");
         if (!tip) {
             tip = document.createElement("div");
@@ -5304,7 +5362,7 @@ export class CapiauTimelineInteraction {
         const deltaSec = (deltaFrames / fps).toFixed(2);
         const secSign = deltaFrames > 0 ? "+" : (deltaFrames < 0 ? "" : "±");
         const label = isIndependent ? "Rolling (Alt/J-L):" : "Rolling Edit:";
-        tip.innerHTML = `<span style="color:#06b6d4; font-weight:600;"><i class="fa-solid fa-arrows-split-up-and-left" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>`;
+        tip.innerHTML = `<span style="color:#06b6d4; font-weight:600;"><i class="fa-solid fa-arrows-split-up-and-left" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>${aviso ? `<br><span style="color:#f59e0b;">${aviso}</span>` : ""}`;
         tip.style.display = "block";
         tip.style.left = `${x + 14}px`;
         tip.style.top = `${y - 28}px`;
@@ -6076,7 +6134,7 @@ export class CapiauTimelineInteraction {
 
         if (!clip) {
             if (typeof window.showToast === "function") {
-                window.showToast("Selecione um clipe ou posicione a agulha sobre ele para ajustar a velocidade (Ctrl+R)", "warning");
+                window.showToast("Selecione um clipe ou posicione a agulha sobre ele para ajustar a velocidade" + (this.tecla("edit.clip_speed") ? ` (${this.tecla("edit.clip_speed")})` : ""), "warning");
             }
             return;
         }
@@ -8140,9 +8198,9 @@ export class CapiauTimelineInteraction {
             if (btnFollow) {
                 const active = !!TIMELINE_STATE.selectionFollowsPlayhead;
                 btnFollow.classList.toggle("active", active);
-                btnFollow.setAttribute("data-tooltip", active 
-                    ? "Seleção Acompanha a Agulha: ATIVADA (Ctrl+Alt+P)" 
-                    : "Seleção Acompanha a Agulha: DESATIVADA (Ctrl+Alt+P)");
+                btnFollow.setAttribute("data-tooltip", this.comTecla(active
+                    ? "Seleção Acompanha a Agulha: ATIVADA"
+                    : "Seleção Acompanha a Agulha: DESATIVADA", "timeline.toggle_selection_follows_playhead"));
             }
         };
         this.updateFollowButton = updateFollowButton;
@@ -8162,14 +8220,25 @@ export class CapiauTimelineInteraction {
         }
         STATE.on("timelineSelectionFollowsPlayheadChanged", () => updateFollowButton());
 
+        // Dicas com a tecla do perfil ativo: montam agora e refazem a cada troca de perfil ou de atalho.
+        this.atualizarDicasDeAtalho(doc);
+        if (!this.__dicasDeAtalhoLigadas) {
+            this.__dicasDeAtalhoLigadas = true;
+            STATE.on("keymapChanged", () => {
+                this.atualizarDicasDeAtalho();
+                if (this.updateFollowButton) this.updateFollowButton();
+                if (this.updateFollowPlayheadButton) this.updateFollowPlayheadButton();
+            });
+        }
+
         const btnFollowPlayhead = doc.getElementById("btn-timeline-follow-playhead");
         const updateFollowPlayheadButton = () => {
             if (btnFollowPlayhead) {
                 const active = !!TIMELINE_STATE.followPlayhead;
                 btnFollowPlayhead.classList.toggle("active", active);
-                btnFollowPlayhead.setAttribute("data-tooltip", active 
-                    ? "Timeline Segue a Agulha: ATIVADA (Ctrl+Alt+F)" 
-                    : "Timeline Segue a Agulha: DESATIVADA (Ctrl+Alt+F)");
+                btnFollowPlayhead.setAttribute("data-tooltip", this.comTecla(active
+                    ? "Timeline Segue a Agulha: ATIVADA"
+                    : "Timeline Segue a Agulha: DESATIVADA", "timeline.toggle_follow_playhead"));
             }
         };
         this.updateFollowPlayheadButton = updateFollowPlayheadButton;
@@ -8260,8 +8329,8 @@ export class CapiauTimelineInteraction {
             btnRippleTrimHead.onclick = () => {
                 const ok = TIMELINE_STATE.rippleTrimToPlayhead("head");
                 if (ok) {
-                    if (typeof window.showToast === "function") {
-                        window.showToast("Ripple Delete até a Agulha (Q)", "info");
+                    if (!this.avisarRipple("Aparado do início até a agulha") && typeof window.showToast === "function") {
+                        window.showToast("Aparado do início até a agulha", "info");
                     }
                     if (this.renderer) this.renderer.requestRedraw();
                     this.refreshClipInspector();
@@ -8276,8 +8345,8 @@ export class CapiauTimelineInteraction {
             btnRippleTrimTail.onclick = () => {
                 const ok = TIMELINE_STATE.rippleTrimToPlayhead("tail");
                 if (ok) {
-                    if (typeof window.showToast === "function") {
-                        window.showToast("Ripple Delete da Agulha até o Fim (W)", "info");
+                    if (!this.avisarRipple("Aparado da agulha até o fim") && typeof window.showToast === "function") {
+                        window.showToast("Aparado da agulha até o fim", "info");
                     }
                     if (this.renderer) this.renderer.requestRedraw();
                     this.refreshClipInspector();
@@ -13100,6 +13169,18 @@ export class CapiauTimelineInteraction {
         }
     }
 
+    /**
+     * A tecla é de quem está sob o cursor? Hoje só a de girar mídia (R, Shift+R, Alt+R), que a galeria
+     * e o monitor Source tratam quando o mouse está sobre uma mídia (window._galleryController.activeItem).
+     * A condição espelha a de library.js: sem Ctrl nem Meta.
+     */
+    teclaPertenceAoCursor(e) {
+        const galeria = (typeof window !== "undefined") ? window._galleryController : null;
+        if (!galeria || !galeria.activeItem) return false;
+        if (e.ctrlKey || e.metaKey) return false;
+        return e.code === "KeyR" || e.key === "r" || e.key === "R" || KEYMAP_SERVICE.matches(e, "tools.rotate_media");
+    }
+
     onKeyDown(e) {
         // Ignora atalhos se o usuário estiver digitando em campos de formulário de texto
         // Usa o documento do evento (janela popout tem document próprio) e checa também o próprio alvo.
@@ -13122,6 +13203,10 @@ export class CapiauTimelineInteraction {
         if (activeTag === "BUTTON") {
             try { activeEl.blur(); } catch (_) {}
         }
+
+        // O cursor manda: com o mouse sobre a galeria ou o monitor Source, R (e Shift+R) giram a mídia
+        // (library.js). A timeline não age na mesma tecla: no perfil Padrão o R também é Ripple Delete.
+        if (this.teclaPertenceAoCursor(e)) return;
 
         // Se houver modal aberto na aplicação, trata atalhos contextuais ou ignora atalhos da timeline
         if (window.isAnyModalOpen && window.isAnyModalOpen()) {
@@ -13557,6 +13642,7 @@ export class CapiauTimelineInteraction {
                         }
                     }
                     STATE.activeTimelineCuts = cuts;
+                    TIMELINE_STATE.restaurarFusoesDoRolling(this.dragRollingBase);
                 }
                 TIMELINE_HISTORY.pending = null;
                 this.dragState = null;
@@ -13706,8 +13792,8 @@ export class CapiauTimelineInteraction {
         if (KEYMAP_SERVICE.matches(e, "edit.ripple_trim_head")) {
             const ok = TIMELINE_STATE.rippleTrimToPlayhead("head");
             if (ok) {
-                if (typeof window.showToast === "function") {
-                    window.showToast("Ripple Trim Início até a Agulha", "info");
+                if (!this.avisarRipple("Aparado do início até a agulha") && typeof window.showToast === "function") {
+                    window.showToast("Aparado do início até a agulha", "info");
                 }
                 if (this.renderer) this.renderer.requestRedraw();
                 this.refreshClipInspector();
@@ -13720,8 +13806,8 @@ export class CapiauTimelineInteraction {
         if (KEYMAP_SERVICE.matches(e, "edit.ripple_trim_tail")) {
             const ok = TIMELINE_STATE.rippleTrimToPlayhead("tail");
             if (ok) {
-                if (typeof window.showToast === "function") {
-                    window.showToast("Ripple Trim Agulha até o Fim", "info");
+                if (!this.avisarRipple("Aparado da agulha até o fim") && typeof window.showToast === "function") {
+                    window.showToast("Aparado da agulha até o fim", "info");
                 }
                 if (this.renderer) this.renderer.requestRedraw();
                 this.refreshClipInspector();
@@ -13758,7 +13844,7 @@ export class CapiauTimelineInteraction {
         if (KEYMAP_SERVICE.matches(e, "tools.blade")) {
             TIMELINE_STATE.setTool("blade");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Lâmina / Gilete (C)", "info");
+                window.showToast(this.comTecla("Ferramenta Lâmina / Gilete", "tools.blade"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = this.getBladeCursor(e.shiftKey);
             if (this.renderer) this.renderer.requestRedraw();
@@ -13781,11 +13867,11 @@ export class CapiauTimelineInteraction {
             return;
         }
 
-        // Ferramenta Deslizar Conteúdo Interno / Slip Tool (Y)
+        // Ferramenta Slip (deslizar conteúdo interno)
         if (KEYMAP_SERVICE.matches(e, "tools.slip")) {
             TIMELINE_STATE.setTool("slip");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Deslizar Conteúdo Interno / Slip (Y)", "info");
+                window.showToast(this.comTecla("Slip: deslizar o conteúdo interno do plano", "tools.slip"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = this.getSlipCursor();
             if (this.renderer) this.renderer.requestRedraw();
@@ -13793,11 +13879,11 @@ export class CapiauTimelineInteraction {
             return;
         }
 
-        // Ferramenta Deslizar Posição na Timeline / Slide Tool (U)
+        // Ferramenta Slide (deslizar posição na timeline)
         if (KEYMAP_SERVICE.matches(e, "tools.slide")) {
             TIMELINE_STATE.setTool("slide");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Deslizar Posição / Slide (U)", "info");
+                window.showToast(this.comTecla("Slide: deslizar o plano na timeline", "tools.slide"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = this.getSlideCursor();
             if (this.renderer) this.renderer.requestRedraw();
@@ -13815,7 +13901,7 @@ export class CapiauTimelineInteraction {
             }
             TIMELINE_STATE.setTool("rolling");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Corte Contínuo / Rolling Edit (N)", "info");
+                window.showToast(this.comTecla("Rolling: mover o corte entre dois planos", "tools.rolling"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = "default";
             if (this.renderer) this.renderer.requestRedraw();
@@ -13823,11 +13909,11 @@ export class CapiauTimelineInteraction {
             return;
         }
 
-        // Ferramenta Esticar / Comprimir Taxa de Velocidade / Rate Stretch Tool (Shift+R / R)
+        // Ferramenta Rate Stretch (esticar / comprimir a velocidade)
         if (KEYMAP_SERVICE.matches(e, "tools.rate_stretch")) {
             TIMELINE_STATE.setTool("rate-stretch");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Esticar / Comprimir Taxa (Rate Stretch)", "info");
+                window.showToast(this.comTecla("Rate Stretch: esticar ou comprimir a velocidade do plano", "tools.rate_stretch"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = this.getRateStretchCursor("right");
             if (this.renderer) this.renderer.requestRedraw();
@@ -13878,7 +13964,7 @@ export class CapiauTimelineInteraction {
         if (KEYMAP_SERVICE.matches(e, "tools.hand")) {
             TIMELINE_STATE.setTool("hand");
             if (typeof window.showToast === "function") {
-                window.showToast("Ferramenta Mão / Pan (H)", "info");
+                window.showToast(this.comTecla("Ferramenta Mão / Pan", "tools.hand"), "info");
             }
             if (this.canvas) this.canvas.style.cursor = "grab";
             if (this.renderer) this.renderer.requestRedraw();
@@ -13937,7 +14023,8 @@ export class CapiauTimelineInteraction {
             const res = TIMELINE_STATE.addVideoTransition();
             if (res) {
                 if (typeof window.showToast === "function") {
-                    window.showToast("Transição de Vídeo (Cross Dissolve) aplicada na emenda", "success");
+                    const aviso = TIMELINE_STATE.descreverFusaoAplicada(res.transition, "Transição de Vídeo (Cross Dissolve) aplicada na emenda");
+                    window.showToast(aviso.text, aviso.level);
                 }
                 if (this.renderer) this.renderer.requestRedraw();
                 this.refreshClipInspector();
@@ -14239,12 +14326,14 @@ export class CapiauTimelineInteraction {
                 return;
             } else if (TIMELINE_STATE.selectedClipIds && TIMELINE_STATE.selectedClipIds.size > 0) {
                 TIMELINE_STATE.rippleDeleteSelectedClips();
+                this.avisarRipple("Ripple Delete");
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
                 e.preventDefault();
                 return;
             } else if (selectedId) {
                 TIMELINE_STATE.rippleDeleteClip(selectedId);
+                this.avisarRipple("Ripple Delete");
                 this.refreshClipInspector();
                 if (this.renderer) this.renderer.requestRedraw();
                 e.preventDefault();
@@ -14270,7 +14359,7 @@ export class CapiauTimelineInteraction {
                 const clipAtPlayhead = TIMELINE_STATE.getClipAtPlayhead();
                 if (clipAtPlayhead) {
                     TIMELINE_STATE.rippleDeleteClip(clipAtPlayhead.id);
-                    if (typeof window.showToast === "function") {
+                    if (!this.avisarRipple("Ripple Delete") && typeof window.showToast === "function") {
                         window.showToast("Ripple Delete no clipe sob a agulha", "info");
                     }
                     this.refreshClipInspector();
@@ -14347,7 +14436,8 @@ export class CapiauTimelineInteraction {
                 e.preventDefault();
                 return;
             } else if (selectedId) {
-                this.nudgeSelection(selectedId, -1, !e.altKey);
+                // O Alt é a própria tecla do atalho (Alt + seta): o par vinculado (vídeo e som) anda junto.
+                this.nudgeSelection(selectedId, -1, true);
                 e.preventDefault();
                 return;
             }
@@ -14360,11 +14450,35 @@ export class CapiauTimelineInteraction {
                 e.preventDefault();
                 return;
             } else if (selectedId) {
-                this.nudgeSelection(selectedId, 1, !e.altKey);
+                this.nudgeSelection(selectedId, 1, true);
                 e.preventDefault();
                 return;
             }
         }
+
+        // A seta sozinha anda a agulha um quadro, com ou sem plano escolhido (o player só cuida do caso
+        // sem plano escolhido). Fica DEPOIS dos atalhos de empurrar: quem personalizou "empurrar" para a seta
+        // sozinha continua valendo.
+        if (!e.defaultPrevented && window.activeFocusedPlayer !== "source") {
+            const passo = KEYMAP_SERVICE.matches(e, "playback.step_prev") ? -1
+                : (KEYMAP_SERVICE.matches(e, "playback.step_next") ? 1 : 0);
+            if (passo !== 0) {
+                this.andarAgulhaUmQuadro(passo);
+                e.preventDefault();
+                return;
+            }
+        }
+    }
+
+    /** Anda a agulha do programa `passo` quadros (pausando), igual ao botão de quadro do player. */
+    andarAgulhaUmQuadro(passo) {
+        if (window.player && typeof window.player.stepFrame === "function") {
+            window.player.stepFrame(passo);
+            return;
+        }
+        const maxDur = TIMELINE_STATE.getDurationFrames ? TIMELINE_STATE.getDurationFrames() : Infinity;
+        const novo = Math.max(0, Math.min(maxDur, (TIMELINE_STATE.playheadFrame || 0) + passo));
+        TIMELINE_STATE.setPlayheadFrame(novo);
     }
 
     onKeyUp(e) {
@@ -14698,7 +14812,50 @@ export class CapiauTimelineInteraction {
         return finalStart;
     }
 
+    /**
+     * Mostra o aviso de um ripple que deixou vão (ou que não andou). Sem vão, não mostra nada.
+     * Usa o relatório que a operação deixou em TIMELINE_STATE.lastRippleReport.
+     * @param {string} rotulo - Nome da operação para o começo da frase.
+     * @returns {{level: string, text: string}|null} O aviso mostrado, ou null se fechou tudo.
+     */
+    avisarRipple(rotulo = "Ripple", relatorio = TIMELINE_STATE.lastRippleReport) {
+        const aviso = TIMELINE_STATE.describeRippleReport(relatorio, rotulo);
+        if (aviso && typeof window !== "undefined" && typeof window.showToast === "function") {
+            window.showToast(aviso.text, aviso.level);
+        }
+        return aviso;
+    }
+
+    /**
+     * Foto da posição de todos os planos no começo do arraste da borda. O Ctrl + arrastar empurra e puxa
+     * os planos que vêm depois; sem voltar a esta foto a cada movimento do mouse, os deslocamentos se somam.
+     */
+    capturarBaseDoTrim() {
+        this.dragTrimBaseline = new Map((STATE.activeTimelineCuts || []).map(c => [c.id, {
+            start: c.timelineStartFrame, ts: c.timeline_start, syncOffset: c.syncOffset
+        }]));
+    }
+
+    /**
+     * Devolve todos os planos (menos o que está sendo arrastado e o par vinculado dele, que são refeitos
+     * a partir dos valores do começo do arraste) à posição do começo do arraste.
+     */
+    restaurarBaseDoTrim() {
+        const base = this.dragTrimBaseline;
+        if (!base || !this.dragState) return;
+        for (const c of (STATE.activeTimelineCuts || [])) {
+            if (c.id === this.draggedClipId || c.id === this.dragPartnerClipId) continue;
+            const b = base.get(c.id);
+            if (!b) continue;
+            c.timelineStartFrame = b.start;
+            c.timeline_start = b.ts;
+            if (b.syncOffset === undefined) delete c.syncOffset; else c.syncOffset = b.syncOffset;
+        }
+    }
+
     trimClipLeft(clipId, deltaFrames, isRipple = false, trimLinked = true) {
+        TIMELINE_STATE.lastRippleReport = null;
+        this.restaurarBaseDoTrim?.();
         const cuts = [...STATE.activeTimelineCuts];
         const clip = cuts.find(c => c.id === clipId);
         if (!clip || (TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(clip.track))) return;
@@ -14736,6 +14893,9 @@ export class CapiauTimelineInteraction {
             const pDeltaFromNeighbor = pNeighbors.prevEnd - partnerBaseStart;
             minDeltaFromNeighbor = Math.max(minDeltaFromNeighbor, pDeltaFromNeighbor);
         }
+        // Com Ctrl (ripple) o plano não anda para trás: o começo fica onde está e o que vem depois é empurrado.
+        // O vizinho anterior não barra.
+        if (isRipple) minDeltaFromNeighbor = -Infinity;
 
         // Clamping à mídia interna (inFrame não pode ser menor que 0, ou subclip_in_frame com hard boundaries)
         const clipMinIn = (clip.hard_boundaries && clip.is_subclip && clip.subclip_in_frame !== undefined)
@@ -14758,9 +14918,16 @@ export class CapiauTimelineInteraction {
             maxDelta = Math.min(maxDelta, pMaxDelta);
         }
 
-        const actualDelta = Math.min(maxDelta, Math.max(minDelta, deltaFrames));
+        let actualDelta = Math.min(maxDelta, Math.max(minDelta, deltaFrames));
 
-        const targetStart = Math.max(neighbors.prevEnd, baseStart + actualDelta);
+        // Esticando em ripple: não passa do que as outras pistas conseguem empurrar sem se sobrepor
+        const baseEndLeft = baseStart + (baseOut - baseIn);
+        if (isRipple && actualDelta < 0) {
+            const cap = TIMELINE_STATE.rippleOpenCapacity(cuts, TIMELINE_STATE.getRipplePistas([clip.track, partner && partner.track]), baseEndLeft, [], { stayIds: ignored });
+            if (cap < -actualDelta) actualDelta = -cap;
+        }
+
+        const targetStart = isRipple ? baseStart : Math.max(neighbors.prevEnd, baseStart + actualDelta);
 
         if (emArraste && this.dragStartKeyframes !== undefined) {
             clip.keyframes = this.dragStartKeyframes ? JSON.parse(JSON.stringify(this.dragStartKeyframes)) : {};
@@ -14771,7 +14938,7 @@ export class CapiauTimelineInteraction {
 
         if (partner && partnerBaseIn !== null && partnerBaseStart !== null) {
             const partnerMinStart = pNeighbors ? pNeighbors.prevEnd : 0;
-            const partnerTargetStart = Math.max(partnerMinStart, partnerBaseStart + actualDelta);
+            const partnerTargetStart = isRipple ? partnerBaseStart : Math.max(partnerMinStart, partnerBaseStart + actualDelta);
             if (emArraste && this.dragPartnerStartKeyframes !== undefined) {
                 partner.keyframes = this.dragPartnerStartKeyframes ? JSON.parse(JSON.stringify(this.dragPartnerStartKeyframes)) : {};
             }
@@ -14797,21 +14964,18 @@ export class CapiauTimelineInteraction {
         }
 
         if (isRipple && actualDelta !== 0) {
-            const syncTracks = TIMELINE_STATE.getSyncLockedTrackIds();
-            const ignored = [clip.id];
-            if (clip.link_id) {
-                const p = cuts.find(c => c.id !== clip.id && c.link_id === clip.link_id);
-                if (p) ignored.push(p.id);
-            }
-            if (actualDelta > 0) {
-                TIMELINE_STATE.applyRippleShift(cuts, syncTracks, baseStart, actualDelta, ignored);
-            } else {
-                cuts.forEach(c => {
-                    if (!ignored.includes(c.id) && syncTracks.includes(c.track) && (c.timelineStartFrame || 0) >= baseStart) {
-                        c.timelineStartFrame = Math.max(0, (c.timelineStartFrame || 0) - actualDelta);
-                        c.timeline_start = c.timelineStartFrame / fps;
-                    }
-                });
+            // O plano muda de tamanho, o começo dele fica. Tudo o que vinha depois do fim ANTIGO anda junto:
+            // para a esquerda se encolheu (fecha o vão, com as paredes e o aviso do applyRippleShift),
+            // para a direita se esticou. O plano e o par dele ficam parados e valem como parede.
+            const syncTracks = TIMELINE_STATE.getRipplePistas([clip.track, partner && partner.track]);
+            const durNova = clip.outFrame - clip.inFrame;
+            const mudanca = (baseOut - baseIn) - durNova; // positivo: encolheu
+            if (mudanca > 0) {
+                const gapByTrack = { [clip.track]: mudanca };
+                if (partner) gapByTrack[partner.track] = Math.max(gapByTrack[partner.track] || 0, mudanca);
+                TIMELINE_STATE.applyRippleShift(cuts, syncTracks, baseEndLeft, mudanca, [], { stayIds: ignored, gapByTrack });
+            } else if (mudanca < 0) {
+                TIMELINE_STATE.applyRippleOpen(cuts, syncTracks, baseEndLeft, -mudanca, [], { stayIds: ignored });
             }
         }
 
@@ -14819,6 +14983,8 @@ export class CapiauTimelineInteraction {
     }
 
     trimClipRight(clipId, deltaFrames, isRipple = false, trimLinked = true) {
+        TIMELINE_STATE.lastRippleReport = null;
+        this.restaurarBaseDoTrim?.();
         const cuts = [...STATE.activeTimelineCuts];
         const clip = cuts.find(c => c.id === clipId);
         if (!clip || (TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(clip.track))) return;
@@ -14859,6 +15025,8 @@ export class CapiauTimelineInteraction {
             const pDeltaFromNeighbor = pNeighbors.nextStart === Infinity ? Infinity : (pNeighbors.nextStart - partnerInitialEnd);
             maxDeltaFromNeighbor = Math.min(maxDeltaFromNeighbor, pDeltaFromNeighbor);
         }
+        // Com Ctrl (ripple) o vizinho seguinte não barra: ele é empurrado.
+        if (isRipple) maxDeltaFromNeighbor = Infinity;
 
         // Clamping à duração real da mídia física (impede estender além do arquivo repetindo frames ou áudio piscando).
         // Folga em frames de TIMELINE: a 2x cada frame de timeline consome 2 da fonte.
@@ -14877,7 +15045,13 @@ export class CapiauTimelineInteraction {
             minDelta = Math.max(minDelta, pMinDelta);
         }
 
-        const actualDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+        let actualDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+
+        // Esticando em ripple: não passa do que as outras pistas conseguem empurrar sem se sobrepor
+        if (isRipple && actualDelta > 0) {
+            const cap = TIMELINE_STATE.rippleOpenCapacity(cuts, TIMELINE_STATE.getRipplePistas([clip.track, partner && partner.track]), initialEnd, [], { stayIds: ignored });
+            if (cap < actualDelta) actualDelta = cap;
+        }
 
         TIMELINE_STATE.aplicarCauda(clip, baseInCauda, baseOut, actualDelta);
 
@@ -14902,22 +15076,14 @@ export class CapiauTimelineInteraction {
         }
 
         if (isRipple && actualDelta !== 0) {
-            const syncTracks = TIMELINE_STATE.getSyncLockedTrackIds();
-            const boundary = baseStart + (baseOut - clip.inFrame);
-            const ignored = [clip.id];
-            if (clip.link_id) {
-                const p = cuts.find(c => c.id !== clip.id && c.link_id === clip.link_id);
-                if (p) ignored.push(p.id);
-            }
+            // O plano muda de tamanho, o começo dele fica. Tudo o que vinha depois do fim ANTIGO anda junto.
+            const syncTracks = TIMELINE_STATE.getRipplePistas([clip.track, partner && partner.track]);
             if (actualDelta < 0) {
-                TIMELINE_STATE.applyRippleShift(cuts, syncTracks, boundary, -actualDelta, ignored);
+                const gapByTrack = { [clip.track]: -actualDelta };
+                if (partner) gapByTrack[partner.track] = Math.max(gapByTrack[partner.track] || 0, -actualDelta);
+                TIMELINE_STATE.applyRippleShift(cuts, syncTracks, initialEnd, -actualDelta, [], { stayIds: ignored, gapByTrack });
             } else {
-                cuts.forEach(c => {
-                    if (!ignored.includes(c.id) && syncTracks.includes(c.track) && (c.timelineStartFrame || 0) >= boundary - 1) {
-                        c.timelineStartFrame = Math.max(0, (c.timelineStartFrame || 0) + actualDelta);
-                        c.timeline_start = c.timelineStartFrame / fps;
-                    }
-                });
+                TIMELINE_STATE.applyRippleOpen(cuts, syncTracks, initialEnd, actualDelta, [], { stayIds: ignored });
             }
         }
 
@@ -14943,13 +15109,22 @@ export class CapiauTimelineInteraction {
         const clip = cuts.find(c => c.id === clipId);
         if (!clip || (TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(clip.track))) return;
 
-        TIMELINE_HISTORY.record(() => {
-            if (edge === "left") {
-                this.trimClipLeft(clipId, deltaFrames, false);
-            } else {
-                this.trimClipRight(clipId, deltaFrames, false);
-            }
-        });
+        // Aparar com as setas não é arraste: as bases de arraste guardadas na interação (0 desde a criação,
+        // ou as do último arraste) não valem. Sem isto o aparo ia para o quadro errado.
+        const chaves = ["dragStartClipFrame", "dragStartInFrame", "dragStartOutFrame", "dragPartnerStartClipFrame", "dragPartnerStartInFrame", "dragPartnerStartOutFrame"];
+        const guardadas = chaves.map(k => this[k]);
+        chaves.forEach(k => { this[k] = null; });
+        try {
+            TIMELINE_HISTORY.record(() => {
+                if (edge === "left") {
+                    this.trimClipLeft(clipId, deltaFrames, false);
+                } else {
+                    this.trimClipRight(clipId, deltaFrames, false);
+                }
+            });
+        } finally {
+            chaves.forEach((k, i) => { this[k] = guardadas[i]; });
+        }
     }
 
     /**
@@ -15034,7 +15209,7 @@ export class CapiauTimelineInteraction {
         });
 
         if (typeof window.showToast === "function") {
-            window.showToast("Par Áudio/Vídeo Vinculado (Ctrl+L)", "success");
+            window.showToast(this.comTecla("Par Áudio/Vídeo vinculado", "edit.unlink_av"), "success");
         }
         this.refreshClipInspector();
         if (this.renderer) this.renderer.requestRedraw();
