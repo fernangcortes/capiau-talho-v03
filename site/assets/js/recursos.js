@@ -59,6 +59,8 @@
     }
 
     /* ── Topo: a película ─────────────────────────────────────────────── */
+    // Anda sozinha; dá para mover com Shift + roda (ou gesto lateral no trackpad) e
+    // arrastando. Cada quadro é um link para a seção do recurso.
     function initReel() {
         const reel = $("[data-reel]");
         if (!reel) return;
@@ -66,31 +68,116 @@
         const tc = $("[data-reel-tc]", reel);
         const orig = $$(".rc-frame", track);
         const N = orig.length;
-        orig.forEach((f) => track.appendChild(f.cloneNode(true)));
+        // três voltas iguais: a agulha fica sempre na do meio, a única lida e focável
+        const ghost = (f) => {
+            const g = f.cloneNode(true);
+            g.tabIndex = -1;
+            g.setAttribute("aria-hidden", "true");
+            return g;
+        };
+        track.prepend(...orig.map(ghost));
+        track.append(...orig.map(ghost));
         const frames = $$(".rc-frame", track);
         reel.classList.add("rc-reel--live");
-        let fw = 1, vw = 0, live = -1, off = 0;
+
+        const AUTO = 34;  // px/s da passagem automática
+        const REST = 1.2; // s parada depois que a pessoa mexe
+        let fw = 1, vw = 0, live = -1;
+        let pos = N + 3.5;  // ponto sob a agulha, em quadros
+        let v = AUTO, glide = 0, rest = 0;
+        let press = null, dragged = false, focused = false;
+
         const measure = () => { fw = frames[0].getBoundingClientRect().width || 1; vw = reel.clientWidth; };
-        const place = (x) => {
-            const set = fw * N;
-            off = ((x % set) + set) % set;
-            track.style.transform = `translate3d(${(-off).toFixed(2)}px,0,0)`;
-            const center = off + vw / 2;
-            const idx = Math.floor(center / fw) % frames.length;
+        const place = (p) => {
+            pos = N + (((p % N) + N) % N);
+            track.style.transform = `translate3d(${(vw / 2 - pos * fw).toFixed(2)}px,0,0)`;
+            const idx = Math.floor(pos) % N;
             if (idx !== live) {
-                if (frames[live]) frames[live].classList.remove("is-live");
-                if (frames[idx]) frames[idx].classList.add("is-live");
+                frames.forEach((f, i) => f.classList.toggle("is-live", i % N === idx));
                 live = idx;
             }
-            tc.textContent = T.timecode((center / fw) * 2);
+            tc.textContent = T.timecode((pos - N) * 2);
         };
+        const move = (px) => place(pos + px / fw);
+
         measure();
         const lp = T.loop(reel, (t, dt) => {
-            if (!motionOn()) { place((N + 3.5) * fw - vw / 2); return; }
-            place(off + 34 * dt);
+            if (!motionOn()) { v = AUTO; glide = 0; place(pos); return; }
+            if (press) { place(pos); return; }
+            rest = Math.max(0, rest - dt);
+            const base = focused || rest > 0 ? 0 : AUTO;
+            v += (base - v) * (1 - Math.exp(-3.5 * dt));
+            const g = glide * (1 - Math.exp(-12 * dt));
+            glide -= g;
+            move(v * dt + g);
         });
         T.onResize(reel, () => { measure(); lp.draw(); });
-        place(3.5 * fw - vw / 2);
+        place(pos);
+
+        /* roda: só o gesto lateral; a roda comum continua rolando a página */
+        reel.addEventListener("wheel", (e) => {
+            if (e.ctrlKey) return;
+            let d = 0;
+            if (e.shiftKey) d = e.deltaX || e.deltaY;
+            else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) d = e.deltaX;
+            if (!d) return;
+            e.preventDefault();
+            if (e.deltaMode === 1) d *= 33;
+            else if (e.deltaMode === 2) d *= vw;
+            if (motionOn()) { glide += d; v = 0; rest = REST; } else move(d);
+        }, { passive: false });
+
+        /* arraste: mouse, caneta ou dedo (o gesto vertical segue rolando a página) */
+        reel.addEventListener("pointerdown", (e) => {
+            if (press || e.button !== 0) return;
+            dragged = false;
+            glide = 0;
+            v = 0;
+            press = { id: e.pointerId, x0: e.clientX, x: e.clientX, t: e.timeStamp, v: 0 };
+        });
+        window.addEventListener("pointermove", (e) => {
+            if (!press || e.pointerId !== press.id) return;
+            if (e.pointerType === "mouse" && !e.buttons) { release(e); return; }
+            if (!dragged) {
+                if (Math.abs(e.clientX - press.x0) < 6) return;
+                dragged = true;
+                press.x = press.x0;
+                reel.classList.add("is-dragging");
+            }
+            const d = press.x - e.clientX;
+            const dt = Math.max(1, e.timeStamp - press.t) / 1000;
+            press.v += (d / dt - press.v) * 0.4;
+            press.x = e.clientX;
+            press.t = e.timeStamp;
+            move(d);
+        });
+        function release(e) {
+            if (!press || e.pointerId !== press.id) return;
+            if (dragged) {
+                // solta com embalo, a não ser que a mão tenha parado antes
+                v = e.timeStamp - press.t < 80 ? T.math.clamp(press.v, -2400, 2400) : 0;
+                rest = REST;
+                setTimeout(() => { dragged = false; }, 0);
+            }
+            press = null;
+            reel.classList.remove("is-dragging");
+        }
+        window.addEventListener("pointerup", release);
+        window.addEventListener("pointercancel", release);
+        reel.addEventListener("dragstart", (e) => e.preventDefault());
+        reel.addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+        /* teclado: o quadro em foco vem para a agulha e espera */
+        reel.addEventListener("focusin", (e) => {
+            const i = frames.indexOf(e.target.closest(".rc-frame"));
+            if (i < 0 || !e.target.matches(":focus-visible")) return;
+            focused = true;
+            glide = 0;
+            v = 0;
+            place(i + 0.5);
+        });
+        reel.addEventListener("focusout", () => { focused = false; });
+        reel.addEventListener("scroll", () => { reel.scrollLeft = 0; }); // o foco rola a caixa por conta própria
     }
 
     /* ── 01 Decupagem ─────────────────────────────────────────────────── */
