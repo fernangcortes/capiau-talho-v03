@@ -18,7 +18,8 @@ from typing import Any, List
 
 from src.core.tasks import TASK_MANAGER
 from src.db.connection import get_db
-from src.services.burst_service import group_photo_bursts, replicate_to_members
+from src.services.burst_service import group_photo_bursts, ordenar_sem_data, replicate_to_members
+from src.services.hora_midia import guardar_datas, hora_da_midia
 from src.services.pipeline import PipelineService
 
 # Chave do item que resume a rodada inteira na tela de Tarefas. Sem ele a tela so
@@ -54,45 +55,49 @@ def _select_videos(conn, project_id: int, force: bool) -> List[Any]:
 def _select_photos(conn, project_id: int, force: bool) -> List[Any]:
     cursor = conn.cursor()
     if force:
-        cursor.execute("SELECT id, filepath FROM photo WHERE project_id = ?", (project_id,))
+        cursor.execute("SELECT id, filepath, recorded_at FROM photo WHERE project_id = ?", (project_id,))
     else:
         cursor.execute(
-            "SELECT id, filepath FROM photo WHERE project_id = ? "
+            "SELECT id, filepath, recorded_at FROM photo WHERE project_id = ? "
             "AND status IN ('ingested', 'pending', 'error')",
             (project_id,),
         )
     return cursor.fetchall()
 
 
-def fotos_para_rajada(photo_rows: List[Any]) -> List[dict]:
-    """Fotos na ordem em que as rajadas sao procuradas (pasta, depois hora do arquivo)."""
-    photos_with_time = []
-    offline = 0
+def fotos_para_rajada(conn, photo_rows: List[Any]) -> List[dict]:
+    """Fotos na ordem em que as rajadas sao procuradas (pasta, depois hora da foto).
+
+    A hora vem do banco; so na falta dela o original e lido, e ai a data ja fica
+    guardada para valer depois com o HD desligado. Foto sem hora conhecida leva
+    mtime None e vai para o fim, na ordem do numero do arquivo: quem agrupa essas
+    e a semelhanca, com mais exigencia (ver group_photo_bursts).
+    """
+    photos_with_time, novas = [], []
     for p in photo_rows:
         path = Path(p['filepath'])
-        exists = path.exists()
-        if not exists:
-            offline += 1
-        mtime = path.stat().st_mtime if exists else 0.0
+        hora = hora_da_midia(p['recorded_at'], path, "photo")
+        if hora and hora.origem != "banco":
+            novas.append((hora.texto, p["id"]))
         photos_with_time.append({
             "id": p["id"],
             "filepath": path,
-            "mtime": mtime,
+            "mtime": hora.instante if hora else None,
             "parent_dir": str(path.parent),
         })
+    if novas:
+        guardar_datas(conn, "photo", novas)
 
-    # Original inacessivel (cartao/HD externo desconectado) => mtime 0 para todas:
-    # a janela de tempo das rajadas vira inerte e o agrupamento passa a depender
-    # so de pasta + CLIP. O proxy WebP local ainda permite agrupar, mas o usuario
-    # precisa saber que uma salvaguarda saiu do ar -- degradacao silenciosa, nao.
-    if offline:
-        print(f"[VisionBatch] ATENCAO: {offline} de {len(photo_rows)} fotos estao com o "
-              f"original inacessivel; sem mtime a janela 'burst.time_window_s' nao filtra "
-              f"nada e as rajadas serao decididas so por pasta + semelhanca CLIP. "
-              f"Conecte o drive de origem para o agrupamento por tempo valer.")
+    com_data = [f for f in photos_with_time if f["mtime"] is not None]
+    sem_data = [f for f in photos_with_time if f["mtime"] is None]
+    if sem_data:
+        print(f"[VisionBatch] ATENCAO: {len(sem_data)} de {len(photo_rows)} fotos sem data "
+              f"(nem no banco, nem com o original acessivel). Serao agrupadas pelo numero do arquivo "
+              f"e pela semelhanca, com limite mais alto. Conecte o drive de origem para ler as datas.")
 
-    photos_with_time.sort(key=lambda x: (x["parent_dir"], x["mtime"]))
-    return photos_with_time
+    # O nome desempata: a hora tem precisao de segundo e uma rajada cabe num so
+    com_data.sort(key=lambda x: (x["parent_dir"], x["mtime"], x["filepath"].name))
+    return com_data + ordenar_sem_data(sem_data)
 
 
 def run_vision_batch(project_id: int, force_videos: bool = False, force_photos: bool = False) -> None:
@@ -129,14 +134,17 @@ def run_vision_batch(project_id: int, force_videos: bool = False, force_photos: 
         done_units += 1
 
     # 2. Fotos: agrupa rajadas por semelhanca visual (CLIP local) e analisa 1 por grupo
-    photos_with_time = fotos_para_rajada(photo_rows)
+    with get_db() as conn:
+        photos_with_time = fotos_para_rajada(conn, photo_rows)
 
     if not photos_with_time:
         print("[VisionBatch] Nenhuma foto na fila. Lote concluido.")
         _publish("Lote de visão concluído", status="finished")
         return
 
-    _publish(f"Lote de visão — agrupando {len(photos_with_time)} fotos em rajadas")
+    sem_hora = sum(f["mtime"] is None for f in photos_with_time)
+    _publish(f"Lote de visão — agrupando {len(photos_with_time)} fotos em rajadas"
+             + (f" ({sem_hora} sem data, pela semelhança)" if sem_hora else ""))
     groups = group_photo_bursts(project_id, photos_with_time)
     print(f"[VisionBatch] {len(photos_with_time)} fotos agrupadas em {len(groups)} chamadas de visao.")
 

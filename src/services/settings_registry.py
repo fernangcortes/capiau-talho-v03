@@ -953,8 +953,8 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
     {
         "key": "burst.time_window_s", "type": "int", "default": 30, "min": 0, "max": 600, "step": 5,
         "label": "Rajadas: janela de tempo (s)",
-        "help": "Intervalo máximo entre duas fotos da mesma pasta para que possam formar uma rajada. 0 = ignora o tempo e agrupa só por semelhança visual.",
-        "help_tech": "Diferença máxima de mtime entre foto e líder do grupo; 0 desliga o critério temporal.",
+        "help": "Intervalo máximo entre duas fotos da mesma pasta para que possam formar uma rajada. 0 = ignora o tempo e agrupa só por semelhança visual. Foto sem data é agrupada pelo número do arquivo e por uma semelhança mais alta (0,93, ou 0,95 se o nome não tiver numeração).",
+        "help_tech": "Diferença máxima entre a hora da foto e a da líder do grupo (photo.recorded_at; na falta, EXIF ou mtime do original); 0 desliga o critério temporal.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {

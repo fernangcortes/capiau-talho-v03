@@ -3011,7 +3011,7 @@ export class FaceManager {
                 item.className = `fi-filmstrip-item ${p.is_current ? 'is-anchor' : ''}`;
                 item.dataset.photoId = p.id;
                 
-                const deltaLabel = p.is_current ? "★ Atual" : (p.delta_seconds > 0 ? `+${p.delta_seconds}s` : `${p.delta_seconds}s`);
+                const deltaLabel = p.is_current ? "★ Atual" : p.delta_seconds == null ? "sem hora" : (p.delta_seconds > 0 ? `+${p.delta_seconds}s` : `${p.delta_seconds}s`);
                 item.innerHTML = `
                     <img src="${p.proxy_url}" alt="${p.filename}" loading="lazy">
                     <span class="fi-filmstrip-badge">${deltaLabel}</span>
@@ -3070,7 +3070,7 @@ export class FaceManager {
             el.classList.toggle("active", parseInt(el.dataset.photoId) === photoId);
         });
 
-        const deltaLabel = photo.is_current ? "Disparo Atual" : (photo.delta_seconds >= 0 ? `Disparo +${photo.delta_seconds}s` : `Disparo ${photo.delta_seconds}s`);
+        const deltaLabel = photo.is_current ? "Disparo Atual" : photo.delta_seconds == null ? "Hora desconhecida" : (photo.delta_seconds >= 0 ? `Disparo +${photo.delta_seconds}s` : `Disparo ${photo.delta_seconds}s`);
         const titleEl = overlay.querySelector(".fi-split-right-title");
         if (titleEl) titleEl.textContent = `${deltaLabel} (${photo.filename})`;
 

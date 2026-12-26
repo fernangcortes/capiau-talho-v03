@@ -14,6 +14,7 @@ from src.core.exceptions import IngestError
 from src.media.ffmpeg import get_media_metadata, generate_video_proxy, extract_thumbnail_frame, extract_frame
 from src.media.image_processing import generate_photo_proxy, generate_photo_proxy_com_parametros
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
+from src.services.hora_midia import hora_do_original
 from src.vision.face_engine import process_photo_faces
 
 SUPPORTED_VIDEO = {'.mp4', '.mov', '.mxf', '.mts', '.mkv', '.avi'}
@@ -122,14 +123,9 @@ class IngestService:
                 # Extrai metadados técnicos e data de gravação
                 meta = get_media_metadata(target_path)
                 duration = meta['duration']
-                recorded_at = meta.get('creation_time')
-                if not recorded_at:
-                    try:
-                        import datetime
-                        mtime = target_path.stat().st_mtime
-                        recorded_at = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
-                    except Exception:
-                        recorded_at = None
+                hora = hora_do_original(target_path, "video", meta)
+                recorded_at = hora.texto if hora and hora.origem == "gravacao" else (
+                    meta.get('creation_time') or (hora.texto if hora else None))
 
                 media_id = MediaRepository.add_video(
                     conn,
@@ -151,25 +147,8 @@ class IngestService:
                     conn.execute("UPDATE video SET natureza = ? WHERE id = ?", (NATUREZA_AUDIO, media_id))
             else:
                 media_type = "photo"
-                recorded_at = None
-                try:
-                    from PIL import Image, ExifTags
-                    with Image.open(target_path) as img:
-                        exif = img._getexif()
-                        if exif:
-                            for tag, val in exif.items():
-                                if ExifTags.TAGS.get(tag) in ('DateTimeOriginal', 'DateTimeDigitized', 'DateTime'):
-                                    recorded_at = str(val).replace(':', '-', 2)
-                                    break
-                except Exception:
-                    pass
-                if not recorded_at:
-                    try:
-                        import datetime
-                        mtime = target_path.stat().st_mtime
-                        recorded_at = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
-                    except Exception:
-                        recorded_at = None
+                hora = hora_do_original(target_path, "photo")
+                recorded_at = hora.texto if hora else None
 
                 # Inserção de foto
                 media_id = MediaRepository.add_photo(

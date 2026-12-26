@@ -20,6 +20,7 @@ from src.db.repositories.entities import EntityRepository
 from src.nlp.nomes_nos_textos import apelidos_depois_de_renomear, nomes_do_projeto
 from src.services import nomes_sync
 from src.services.face_service import get_face_service, FaceService
+from src.services.hora_midia import hora_da_midia
 from src.vision.face_pipeline import get_pipeline, FacePipeline
 from src.vision.cv_utils import imread_unicode, imwrite_unicode
 
@@ -829,7 +830,8 @@ def list_unlabeled_faces(project_id: int):
             cursor.execute("""
                 SELECT f.id, f.bounding_box, f.photo_id, f.video_id, f.timestamp, f.name, f.cluster_id,
                        p.filename as photo_filename, p.filepath as photo_filepath, p.created_at as photo_created_at,
-                       v.filename as video_filename, v.filepath as video_filepath, v.created_at as video_created_at
+                       v.filename as video_filename, v.filepath as video_filepath, v.created_at as video_created_at,
+                       COALESCE(p.recorded_at, v.recorded_at) as recorded_at
                 FROM face f
                 LEFT JOIN photo p ON f.photo_id = p.id
                 LEFT JOIN video v ON f.video_id = v.id
@@ -837,7 +839,7 @@ def list_unlabeled_faces(project_id: int):
             """, (project_id,))
             rows = cursor.fetchall()
             
-            mtime_cache = {}
+            horas = {}
             res = []
             for r in rows:
                 row_dict = dict(r)
@@ -866,22 +868,17 @@ def list_unlabeled_faces(project_id: int):
                 else:
                     row_dict["photo_proxy_path"] = None
 
-                # Determina o timestamp cronológico real de captura / mtime
+                # Hora em que a mídia foi feita (a do banco; na falta, a do arquivo original)
                 fpath = row_dict.get("photo_filepath") or row_dict.get("video_filepath")
-                mtime = None
-                if fpath:
-                    if fpath in mtime_cache:
-                        mtime = mtime_cache[fpath]
-                    else:
-                        try:
-                            fp = Path(fpath)
-                            mtime = fp.stat().st_mtime if fp.exists() else None
-                        except Exception:
-                            mtime = None
-                        mtime_cache[fpath] = mtime
+                if fpath not in horas:
+                    tipo = "photo" if row_dict["photo_id"] is not None else "video"
+                    horas[fpath] = hora_da_midia(row_dict["recorded_at"], fpath, tipo, abrir=False)
+                hora = horas[fpath]
+                mtime = hora.instante if hora else None
+                row_dict["capture_known"] = hora is not None
 
                 if mtime is None:
-                    # Fallback para created_at do banco
+                    # Sem hora conhecida: a data de importação só dá uma ordem estável
                     db_time = row_dict.get("photo_created_at") or row_dict.get("video_created_at")
                     if db_time:
                         try:
@@ -902,8 +899,9 @@ def list_unlabeled_faces(project_id: int):
                 row_dict["capture_timestamp"] = sort_time
                 res.append(row_dict)
 
-            # Ordena por data/hora cronológica (intercalando fotos e vídeos de forma natural)
-            res.sort(key=lambda item: item.get("capture_timestamp", 0.0))
+            # Ordena por data/hora cronológica (intercalando fotos e vídeos de forma natural);
+            # o que não tem hora conhecida vai para o fim, em vez de se misturar com as datas
+            res.sort(key=lambda item: (not item["capture_known"], item["capture_timestamp"]))
             return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

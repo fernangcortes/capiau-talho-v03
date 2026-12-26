@@ -18,6 +18,7 @@ from typing import List, Optional, Dict, Any, Tuple
 
 from src.config import CONFIG
 from src.db.connection import get_db
+from src.services.hora_midia import hora_da_midia
 from src.vision.face_pipeline import get_pipeline, FacePipeline
 from src.vision.backends.base import BackendResult
 
@@ -703,7 +704,7 @@ class FaceService:
                 if burst_id is not None:
                     # Todas as fotos da mesma rajada
                     cursor.execute("""
-                        SELECT id, filename, filepath, burst_group_id, created_at
+                        SELECT id, filename, filepath, burst_group_id, recorded_at, created_at
                         FROM photo
                         WHERE project_id = ? AND (burst_group_id = ? OR id = ?)
                         ORDER BY id ASC
@@ -713,7 +714,7 @@ class FaceService:
                 # Se não tem rajada ou tem apenas 1 foto na rajada, busca fotos vizinhas por ID / pasta
                 if len(related_photos_rows) <= 1:
                     cursor.execute("""
-                        SELECT id, filename, filepath, burst_group_id, created_at
+                        SELECT id, filename, filepath, burst_group_id, recorded_at, created_at
                         FROM photo
                         WHERE project_id = ? AND id BETWEEN ? AND ?
                         ORDER BY id ASC
@@ -723,7 +724,7 @@ class FaceService:
                 # Se ainda tiver poucas, pega as mais próximas em ordem
                 if len(related_photos_rows) <= 1:
                     cursor.execute("""
-                        SELECT id, filename, filepath, burst_group_id, created_at
+                        SELECT id, filename, filepath, burst_group_id, recorded_at, created_at
                         FROM photo
                         WHERE project_id = ?
                         ORDER BY id ASC
@@ -733,13 +734,7 @@ class FaceService:
 
                 # Para cada foto, busca os rostos detectados
                 photos_data = []
-                cur_mtime = None
-                cur_path = Path(cur_photo["filepath"]) if cur_photo["filepath"] else None
-                if cur_path and cur_path.exists():
-                    try:
-                        cur_mtime = cur_path.stat().st_mtime
-                    except Exception:
-                        pass
+                cur_hora = hora_da_midia(cur_photo["recorded_at"], cur_photo["filepath"], "photo")
 
                 for pr in related_photos_rows:
                     pid = pr["id"]
@@ -766,14 +761,11 @@ class FaceService:
                             "is_matching_cluster": (fr["cluster_id"] == face.get("cluster_id") if face.get("cluster_id") is not None else False)
                         })
 
-                    # Delta de tempo relativo em segundos
-                    delta_sec = 0.0
-                    p_path = Path(pr["filepath"]) if pr["filepath"] else None
-                    if p_path and p_path.exists() and cur_mtime is not None:
-                        try:
-                            delta_sec = p_path.stat().st_mtime - cur_mtime
-                        except Exception:
-                            pass
+                    # Distância em segundos até a foto do rosto; None = não se sabe
+                    delta_sec = 0.0 if pid == photo_id else None
+                    if cur_hora and delta_sec is None:
+                        hora = hora_da_midia(pr["recorded_at"], pr["filepath"], "photo")
+                        delta_sec = hora.instante - cur_hora.instante if hora else None
 
                     # Proxy URL
                     proxy_file = CONFIG.PROXIES_DIR / "photos" / f"proxy_photo_{pid}.webp"
@@ -785,7 +777,7 @@ class FaceService:
                         "is_current": (pid == photo_id),
                         "file_url": f"/api/photo/{pid}/file",
                         "proxy_url": proxy_url,
-                        "delta_seconds": round(delta_sec, 1),
+                        "delta_seconds": delta_sec,
                         "faces": faces_in_photo
                     })
 

@@ -939,7 +939,7 @@ export function buildMediaTooltip(item, kind = "video", forceRealFilename = fals
     }
 
     if (prefs.recordedAt !== false && item.recorded_at) {
-        metaItems.push(`Data: ${item.recorded_at}`);
+        metaItems.push(`Data do original: ${item.recorded_at}`);
     }
 
     if (item.virtual_folder && item.virtual_folder !== "root") {
@@ -3004,7 +3004,7 @@ export function promptEditMediaMetadata(item, mediaType = "video") {
                         </div>
                     </div>
                     <div style="flex: 1;">
-                        <label style="display: block; margin-bottom: var(--sp-4); font-weight: 600; color: #fff;">Data / Diária de Gravação:</label>
+                        <label style="display: block; margin-bottom: var(--sp-4); font-weight: 600; color: #fff;" title="Quando o arquivo original foi gravado. Fica guardada no projeto e vale mesmo com o HD dos originais desligado.">Data de gravação (do original):</label>
                         <input type="datetime-local" id="meta-recorded-at" value="${escapeHtml(currentRecAt)}" style="width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.3); border: 1px solid var(--border-glass); padding: var(--sp-4) var(--sp-8); border-radius: 4px; color: #fff; font-size: var(--fs-11);">
                     </div>
                 </div>

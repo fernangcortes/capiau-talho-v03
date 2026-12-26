@@ -151,12 +151,13 @@ def enviar(project_id: int, force: bool = False, ids: Optional[List[int]] = None
     S, chave, modelo = _chave_e_modelo(project_id)
     with get_db() as conn:
         linhas = _select_photos(conn, project_id, force or bool(ids))
-    if ids:
-        linhas = [p for p in linhas if p["id"] in set(ids)]
-    if not linhas:
-        raise LoteIndisponivel("Nenhuma foto pendente de análise.")
+        if ids:
+            linhas = [p for p in linhas if p["id"] in set(ids)]
+        if not linhas:
+            raise LoteIndisponivel("Nenhuma foto pendente de análise.")
+        fotos = fotos_para_rajada(conn, linhas)
 
-    grupos = group_photo_bursts(project_id, fotos_para_rajada(linhas))
+    grupos = group_photo_bursts(project_id, fotos)
     lote_id = f"fotos_{time.strftime('%Y%m%d_%H%M%S')}_p{project_id}"
     jsonl = _pasta() / f"{lote_id}.jsonl"
     itens, puladas = {}, []

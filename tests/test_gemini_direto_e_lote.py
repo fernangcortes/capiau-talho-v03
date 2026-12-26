@@ -108,11 +108,11 @@ def cenario(monkeypatch, tmp_path):
     from src.services import pipeline as M
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE photo (id INTEGER, project_id INTEGER, filepath TEXT, status TEXT)")
+    conn.execute("CREATE TABLE photo (id INTEGER, project_id INTEGER, filepath TEXT, status TEXT, recorded_at TIMESTAMP)")
     for i in (1, 2, 3, 4):
         f = tmp_path / f"{i}.jpg"
         f.write_bytes(b"\xff\xd8" + bytes([i]))
-        conn.execute("INSERT INTO photo VALUES (?, 7, ?, 'ingested')", (i, str(f)))
+        conn.execute("INSERT INTO photo VALUES (?, 7, ?, 'ingested', NULL)", (i, str(f)))
 
     @contextlib.contextmanager
     def db():
