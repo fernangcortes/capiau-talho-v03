@@ -22,6 +22,12 @@ export function normalizeAudioTrackRole(role) {
  * @returns {number} Segundos (float).
  */
 /** Clipe que não carrega áudio próprio: foto, fundo de cor, camada de ajuste ou texto. */
+/** "1 quadro" / "12 quadros": o plural certo nos avisos. */
+export function textoQuadros(n) {
+    const v = Math.round(Math.abs(Number(n) || 0));
+    return `${v} ${v === 1 ? "quadro" : "quadros"}`;
+}
+
 export function isSyntheticGeneratorClip(clip) {
     if (!clip) return false;
     const id = String(clip.id || "");
@@ -3463,6 +3469,31 @@ export class CapiauTimelineState {
         return newCuts;
     }
 
+    /**
+     * Inserção com Ripple em TODAS as pistas que acompanham a edição: as pistas de destino
+     * (que recebem o material) mais toda pista destravada com Sync Lock ligado.
+     * Pista com Sync Lock desligado ou travada com cadeado fica parada no tempo.
+     *
+     * Um plano de outra pista que atravessa o ponto de inserção é partido em dois, e a metade
+     * da direita é empurrada. É o que a inserção já faz na pista de destino, e o que o Extract
+     * (o contrário da inserção) faz ao tirar um trecho de todas as pistas destravadas.
+     * Quem não quer que uma pista seja partida desliga o Sync Lock dela.
+     *
+     * @param {string[]} destinoIds - Pistas que recebem o material novo (sempre empurradas, se destravadas).
+     * @returns {Array<Object>} Lista atualizada de cortes.
+     */
+    rippleInsertEmPistasSincronizadas(destinoIds, startFrame, durationFrames, ignoredClipIds = [], sourceCuts = null, splitLinkMap = null) {
+        const alvo = new Set((destinoIds || []).filter(Boolean));
+        this.getSyncLockedTrackIds().forEach(id => alvo.add(id));
+        let cuts = sourceCuts || this._getCuts() || [];
+        alvo.forEach(trackId => {
+            if (!this.isTrackLocked(trackId)) {
+                cuts = this.rippleInsertTimeRange(trackId, startFrame, durationFrames, ignoredClipIds, cuts, splitLinkMap);
+            }
+        });
+        return cuts;
+    }
+
     // ── FERRAMENTAS DE EDIÇÃO E SELEÇÃO (NLE TOOLS) ───────────────────
 
     /**
@@ -3780,11 +3811,40 @@ export class CapiauTimelineState {
         });
         return true;
     }
+    /**
+     * Soma os relatórios de vários fechamentos (um por trecho) num só, para o aviso na tela.
+     * @param {Array<Object>} relatorios - Relatórios de applyRippleShift.
+     * @returns {Object|null} null quando nenhum trecho tinha o que fechar.
+     */
+    _somarRelatoriosRipple(relatorios) {
+        const reais = (relatorios || []).filter(r => r && !r.nothingToMove);
+        if (reais.length === 0) return null;
+        const actualDelta = reais.reduce((s, r) => s + r.actualDelta, 0);
+        const desiredDelta = reais.reduce((s, r) => s + r.desiredDelta, 0);
+        const heldTracks = Array.from(new Set(reais.flatMap(r => r.heldTracks || [])));
+        const movingTracks = Array.from(new Set(reais.flatMap(r => r.movingTracks || [])));
+        const leftovers = reais.flatMap(r => r.leftovers || []);
+        return {
+            actualDelta,
+            desiredDelta,
+            remaining: desiredDelta - actualDelta,
+            blocked: actualDelta === 0 && desiredDelta > 0,
+            fullyClosed: actualDelta === desiredDelta,
+            nothingToMove: false,
+            heldTracks,
+            movingTracks,
+            leftovers
+        };
+    }
 
     /**
      * Ripple Delete de todos os clipes selecionados (protegendo pistas travadas).
+     * Cada trecho apagado fecha o seu próprio vão, do fim para o começo, para que um plano que
+     * ficou no meio não segure os que vêm depois. Um Ctrl+Z desfaz tudo (uma só transação).
+     * O resultado fica em lastRippleReport (quanto fechou e qual pista segurou).
      */
     rippleDeleteSelectedClips() {
+        this.lastRippleReport = null;
         if (!this.selectedClipIds || this.selectedClipIds.size === 0) {
             if (this.selectedClipId) return this.rippleDeleteClip(this.selectedClipId);
             return false;
@@ -3818,17 +3878,24 @@ export class CapiauTimelineState {
             const selectedCuts = cuts.filter(c => toDeleteIds.has(c.id));
             if (selectedCuts.length === 0) return;
 
-            let minStart = Infinity;
-            let maxEnd = -Infinity;
-            selectedCuts.forEach(c => {
+            // Trechos apagados: planos que se encostam ou se cruzam formam um trecho só.
+            const spans = selectedCuts.map(c => {
                 const start = c.timelineStartFrame || 0;
-                const dur = c.outFrame - c.inFrame;
-                if (start < minStart) minStart = start;
-                if (start + dur > maxEnd) maxEnd = start + dur;
+                const dur = Math.max(0, c.outFrame - c.inFrame);
+                return { start, end: start + dur, dur, track: c.track };
+            }).sort((a, b) => a.start - b.start);
+            const grupos = [];
+            spans.forEach(s => {
+                const ultimo = grupos[grupos.length - 1];
+                if (ultimo && s.start <= ultimo.end) {
+                    ultimo.end = Math.max(ultimo.end, s.end);
+                    ultimo.itens.push(s);
+                } else {
+                    grupos.push({ start: s.start, end: s.end, itens: [s] });
+                }
             });
 
-            const durationFrames = Math.max(0, maxEnd - minStart);
-            const syncTracks = this.getSyncLockedTrackIds();
+            const syncTracks = this.getRipplePistas(selectedCuts.map(c => c.track));
             const remaining = cuts.filter(c => !toDeleteIds.has(c.id));
             if (brokenLinks.size > 0) {
                 remaining.forEach(c => {
@@ -3836,7 +3903,15 @@ export class CapiauTimelineState {
                 });
             }
 
-            this.applyRippleShift(remaining, syncTracks, maxEnd, durationFrames, Array.from(toDeleteIds));
+            // Do fim para o começo: fechar o último trecho não mexe no que vem antes dele.
+            const relatorios = [];
+            for (let i = grupos.length - 1; i >= 0; i--) {
+                const g = grupos[i];
+                const gapByTrack = {};
+                g.itens.forEach(it => { gapByTrack[it.track] = (gapByTrack[it.track] || 0) + it.dur; });
+                relatorios.push(this.applyRippleShift(remaining, syncTracks, g.end, g.end - g.start, [], { gapByTrack }));
+            }
+            this.lastRippleReport = this._somarRelatoriosRipple(relatorios);
 
             this.clearClipSelection();
             this._setCuts(remaining);
@@ -3934,6 +4009,18 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Pistas que participam de um ripple: as de Sync Lock ligado mais as pistas dos planos editados
+     * (e dos pares vinculados deles), desde que destravadas. A pista editada sempre participa,
+     * mesmo com o Sync Lock dela desligado; as outras pistas desligadas continuam paradas.
+     * @param {Array<string>} [pistasEditadas=[]]
+     * @returns {Array<string>}
+     */
+    getRipplePistas(pistasEditadas = []) {
+        return Array.from(new Set([...this.getSyncLockedTrackIds(), ...pistasEditadas]))
+            .filter(t => t && !this.isTrackLocked(t));
+    }
+
+    /**
      * Retorna os IDs das pistas que estão com Sync Lock ativo e não travadas.
      */
     getSyncLockedTrackIds() {
@@ -3946,25 +4033,46 @@ export class CapiauTimelineState {
      * Aplica deslocamento Ripple (recuo à esquerda) em clipes subsequentes,
      * garantindo paridade atômica e estrita sincronia para pares A/V vinculados (link_id).
      *
+     * Regras (as mesmas para R, W, Q, vão clicado e Ctrl + arrastar a borda):
+     * - Nenhum plano pode ficar por cima de outro. Cada plano que anda tem uma "parede":
+     *   o fim do plano parado mais próximo antes dele, na mesma pista.
+     * - O recuo é o mesmo em todas as pistas (assim ninguém sai de sincronia). Se uma pista
+     *   não tem espaço, ela segura todas, e o relatório diz quanto fechou e qual pista segurou.
+     *
      * @param {Array<Object>} cuts - Array mutável de cortes da timeline.
      * @param {Array<string>} syncTracks - Pistas com Sync Lock ativo participantes.
      * @param {number} boundaryFrame - Coordenada temporal a partir da qual os clipes são considerados a jusante.
      * @param {number} desiredDelta - Quantidade desejada de frames a recuar (valor positivo).
-     * @param {Array<string>} [ignoredClipIds=[]] - IDs de clipes a serem desconsiderados (ex: clipes excluídos).
-     * @returns {{ actualDelta: number, blocked: boolean, fullyClosed: boolean }}
+     * @param {Array<string>} [ignoredClipIds=[]] - Clipes que sumiram (apagados): não andam e não seguram ninguém.
+     * @param {Object} [options]
+     * @param {Array<string>} [options.stayIds] - Clipes que ficam onde estão mas CONTAM como parede
+     *        (os aparados por W/Q e o plano cuja borda está sendo arrastada).
+     * @param {Object<string, number>} [options.gapByTrack] - Quantos quadros a operação liberou em cada pista.
+     *        Serve para medir o vão que sobra por pista.
+     * @returns {{ actualDelta: number, desiredDelta: number, remaining: number, blocked: boolean,
+     *             fullyClosed: boolean, nothingToMove: boolean, heldTracks: string[],
+     *             movingTracks: string[], leftovers: Array<{track: (string|null), frames: number}> }}
      */
-    applyRippleShift(cuts, syncTracks, boundaryFrame, desiredDelta, ignoredClipIds = []) {
+    applyRippleShift(cuts, syncTracks, boundaryFrame, desiredDelta, ignoredClipIds = [], options = {}) {
+        const vazio = (extra = {}) => ({
+            actualDelta: 0, desiredDelta: Math.max(0, desiredDelta || 0), remaining: 0,
+            blocked: false, fullyClosed: false, nothingToMove: true,
+            heldTracks: [], movingTracks: [], leftovers: [], ...extra
+        });
         if (!desiredDelta || desiredDelta <= 0 || !Array.isArray(cuts) || cuts.length === 0) {
-            return { actualDelta: 0, blocked: false, fullyClosed: false };
+            return vazio();
         }
 
         const ignoredSet = new Set(ignoredClipIds);
+        const stayIds = new Set(options.stayIds || []);
+        const gapByTrack = options.gapByTrack || null;
         const activeTracks = new Set(syncTracks);
+        const fica = (c) => ignoredSet.has(c.id) || stayIds.has(c.id);
 
         // 1. Identificar todos os clipes a jusante (downstream) em pistas destravadas
         const downstreamIds = new Set();
         cuts.forEach(c => {
-            if (!ignoredSet.has(c.id) && !this.isTrackLocked(c.track) && activeTracks.has(c.track) && (c.timelineStartFrame || 0) >= boundaryFrame - 1) {
+            if (!fica(c) && !this.isTrackLocked(c.track) && activeTracks.has(c.track) && (c.timelineStartFrame || 0) >= boundaryFrame - 1) {
                 downstreamIds.add(c.id);
             }
         });
@@ -3974,7 +4082,7 @@ export class CapiauTimelineState {
         while (addedPartner) {
             addedPartner = false;
             cuts.forEach(c => {
-                if (c.link_id && !ignoredSet.has(c.id) && !downstreamIds.has(c.id) && !this.isTrackLocked(c.track)) {
+                if (c.link_id && !fica(c) && !downstreamIds.has(c.id) && !this.isTrackLocked(c.track)) {
                     const hasMovingPartner = cuts.some(p => p.link_id === c.link_id && downstreamIds.has(p.id));
                     if (hasMovingPartner) {
                         downstreamIds.add(c.id);
@@ -3985,62 +4093,49 @@ export class CapiauTimelineState {
         }
 
         if (downstreamIds.size === 0) {
-            return { actualDelta: 0, blocked: false, fullyClosed: false };
+            return vazio();
         }
 
-        // 3. Mapear o final do último clipe fixo (não-movimentado) em cada pista
-        const fixedEndsByTrack = {};
+        const fimDe = (c) => (c.timelineStartFrame || 0) + Math.max(0, (c.outFrame || 0) - (c.inFrame || 0));
+
+        // 3. Espaço de cada plano que anda: distância até a parede (fim do plano parado mais próximo antes dele,
+        //    na mesma pista). Clipes apagados (ignored) não seguram ninguém; aparados (stay) seguram.
+        const fixedByTrack = {};
         cuts.forEach(c => {
             if (!ignoredSet.has(c.id) && !downstreamIds.has(c.id)) {
-                const cStart = c.timelineStartFrame || 0;
-                const cDur = (c.outFrame || 0) - (c.inFrame || 0);
-                const cEnd = cStart + cDur;
-                fixedEndsByTrack[c.track] = Math.max(fixedEndsByTrack[c.track] || 0, cEnd);
+                (fixedByTrack[c.track] = fixedByTrack[c.track] || []).push(c);
             }
         });
 
-        // 4. Calcular o espaço livre para cada clipe a jusante
-        // O primeiro clipe móvel de cada pista limita o deslocamento daquela pista contra o clipe fixo anterior.
-        const movingCutsByTrack = {};
-        cuts.forEach(c => {
-            if (downstreamIds.has(c.id)) {
-                if (!movingCutsByTrack[c.track]) movingCutsByTrack[c.track] = [];
-                movingCutsByTrack[c.track].push(c);
-            }
-        });
-
-        const freeSpaceByTrack = {};
-        for (const [track, trackCuts] of Object.entries(movingCutsByTrack)) {
-            trackCuts.sort((a, b) => (a.timelineStartFrame || 0) - (b.timelineStartFrame || 0));
-            const firstCut = trackCuts[0];
-            const prevFixedEnd = fixedEndsByTrack[track] || 0;
-            const space = Math.max(0, (firstCut.timelineStartFrame || 0) - prevFixedEnd);
-            freeSpaceByTrack[track] = space;
-        }
-
-        // 5. Limitação estrita para pares A/V vinculados:
-        // Nenhum membro de um par vinculado pode mover mais do que o parceiro pode se deslocar!
-        let maxAllowedShift = desiredDelta;
-
-        for (const [track, space] of Object.entries(freeSpaceByTrack)) {
-            maxAllowedShift = Math.min(maxAllowedShift, space);
-        }
-
+        const spaceByTrack = {};
         const movingCuts = cuts.filter(c => downstreamIds.has(c.id));
-        const linksProcessed = new Set();
-        movingCuts.forEach(c => {
-            if (c.link_id && !linksProcessed.has(c.link_id)) {
-                linksProcessed.add(c.link_id);
-                const partners = cuts.filter(p => p.link_id === c.link_id && !ignoredSet.has(p.id) && !this.isTrackLocked(p.track));
-                partners.forEach(p => {
-                    const prevEnd = fixedEndsByTrack[p.track] || 0;
-                    const pSpace = Math.max(0, (p.timelineStartFrame || 0) - prevEnd);
-                    maxAllowedShift = Math.min(maxAllowedShift, pSpace);
-                });
-            }
+        movingCuts.forEach(m => {
+            const mStart = m.timelineStartFrame || 0;
+            let parede = 0;
+            (fixedByTrack[m.track] || []).forEach(f => {
+                if ((f.timelineStartFrame || 0) <= mStart) parede = Math.max(parede, fimDe(f));
+            });
+            const space = Math.max(0, mStart - parede);
+            spaceByTrack[m.track] = Math.min(spaceByTrack[m.track] ?? Infinity, space);
         });
+        const movingTracks = Object.keys(spaceByTrack);
 
-        const actualDelta = Math.max(0, maxAllowedShift);
+        // 4. Quanto se quer fechar: o maior vão liberado nas pistas que têm algo depois dele.
+        //    Pista sem nada depois não tem vão a fechar (vão no fim não conta).
+        //    Se nenhuma pista que perdeu material tem algo depois, não há vão a fechar: ninguém anda.
+        let desired = desiredDelta;
+        if (gapByTrack) {
+            const gaps = movingTracks.filter(t => gapByTrack[t] > 0).map(t => gapByTrack[t]);
+            if (gaps.length === 0) return vazio();
+            desired = Math.min(desiredDelta, Math.max(...gaps));
+        }
+
+        // 5. Todas andam o mesmo: o menor espaço entre as pistas manda.
+        const minSpace = Math.min(...movingTracks.map(t => spaceByTrack[t]));
+        const actualDelta = Math.max(0, Math.min(desired, minSpace));
+        const heldTracks = actualDelta < desired
+            ? movingTracks.filter(t => spaceByTrack[t] === minSpace)
+            : [];
 
         // 6. Aplicar o deslocamento atômico (preservando parceiros em pistas travadas e recalculando syncOffset)
         if (actualDelta > 0) {
@@ -4066,11 +4161,134 @@ export class CapiauTimelineState {
             });
         }
 
-        return {
+        // 7. Vão que sobrou, por pista
+        const leftovers = [];
+        if (actualDelta < desired) {
+            if (gapByTrack) {
+                movingTracks.forEach(t => {
+                    if (gapByTrack[t] > actualDelta) leftovers.push({ track: t, frames: gapByTrack[t] - actualDelta });
+                });
+            }
+            if (leftovers.length === 0) leftovers.push({ track: null, frames: desired - actualDelta });
+        }
+
+        const report = {
             actualDelta,
-            blocked: actualDelta === 0 && desiredDelta > 0,
-            fullyClosed: actualDelta === desiredDelta
+            desiredDelta: desired,
+            remaining: desired - actualDelta,
+            blocked: actualDelta === 0 && desired > 0,
+            fullyClosed: actualDelta === desired,
+            nothingToMove: false,
+            heldTracks,
+            movingTracks,
+            leftovers
         };
+        this.lastRippleReport = report;
+        return report;
+    }
+
+    /**
+     * Texto do aviso para o resultado de uma operação de ripple (mesmo estilo do aviso ao fechar um vão clicado).
+     * @param {Object|null} report - Relatório devolvido por applyRippleShift (ou somado por R com vários planos).
+     * @param {string} [rotulo="Ripple"] - Nome da operação, no começo da frase.
+     * @returns {{ level: "warning"|"info", text: string }|null} null quando fechou tudo (nada a avisar).
+     */
+    describeRippleReport(report, rotulo = "Ripple") {
+        if (!report || report.nothingToMove || report.fullyClosed) return null;
+        const quem = (report.heldTracks && report.heldTracks.length)
+            ? ` A pista ${report.heldTracks.join(", ")} segurou: sem espaço para andar sem perder a sincronia.`
+            : "";
+        const onde = (report.leftovers || []).filter(l => l.track).map(l => `${textoQuadros(l.frames)} na pista ${l.track}`).join("; ");
+        const sobra = onde ? ` Sobrou vão de ${onde}.` : ` Sobrou vão de ${textoQuadros(report.remaining)}.`;
+        if (report.blocked) {
+            return { level: "warning", text: `${rotulo} bloqueado: nada pôde andar.${quem}${sobra}` };
+        }
+        return { level: "warning", text: `${rotulo}: fechou ${report.actualDelta} de ${textoQuadros(report.desiredDelta)}.${quem}${sobra}` };
+    }
+
+    /**
+     * Quais clipes andam num ripple que ABRE espaço (empurra para a direita): os que começam no ponto
+     * (menos 1 quadro de tolerância) ou depois, em pista destravada com Sync Lock ligado, mais os pares
+     * vinculados deles em pista destravada. `stayIds` e `ignoredClipIds` não andam.
+     * @returns {Set<string>} IDs dos clipes que andam.
+     */
+    _clipesQueAndamNoRipple(cuts, syncTracks, boundaryFrame, ignoredClipIds = [], stayIds = []) {
+        const ficam = new Set([...ignoredClipIds, ...stayIds]);
+        const ativas = new Set(syncTracks);
+        const andam = new Set();
+        cuts.forEach(c => {
+            if (!ficam.has(c.id) && !this.isTrackLocked(c.track) && ativas.has(c.track) && (c.timelineStartFrame || 0) >= boundaryFrame - 1) {
+                andam.add(c.id);
+            }
+        });
+        let achou = true;
+        while (achou) {
+            achou = false;
+            cuts.forEach(c => {
+                if (c.link_id && !ficam.has(c.id) && !andam.has(c.id) && !this.isTrackLocked(c.track)
+                    && cuts.some(p => p.link_id === c.link_id && andam.has(p.id))) {
+                    andam.add(c.id);
+                    achou = true;
+                }
+            });
+        }
+        return andam;
+    }
+
+    /**
+     * Quanto o ripple consegue EMPURRAR para a direita sem que um plano passe por cima de outro.
+     * Só limita quando um plano que anda tem, na mesma pista, um plano parado depois dele
+     * (acontece com par vinculado puxado de uma pista sem Sync Lock). Sem limite: Infinity.
+     */
+    rippleOpenCapacity(cuts, syncTracks, boundaryFrame, ignoredClipIds = [], options = {}) {
+        const ignorados = new Set(ignoredClipIds);
+        const andam = this._clipesQueAndamNoRipple(cuts, syncTracks, boundaryFrame, ignoredClipIds, options.stayIds || []);
+        if (andam.size === 0) return Infinity;
+        const fimDe = (c) => (c.timelineStartFrame || 0) + Math.max(0, (c.outFrame || 0) - (c.inFrame || 0));
+        let capacidade = Infinity;
+        const pistas = new Set(cuts.filter(c => andam.has(c.id)).map(c => c.track));
+        pistas.forEach(track => {
+            const movendo = cuts.filter(c => c.track === track && andam.has(c.id));
+            const primeiro = Math.min(...movendo.map(c => c.timelineStartFrame || 0));
+            const ultimoFim = Math.max(...movendo.map(fimDe));
+            cuts.forEach(f => {
+                if (f.track === track && !andam.has(f.id) && !ignorados.has(f.id) && (f.timelineStartFrame || 0) >= primeiro) {
+                    capacidade = Math.min(capacidade, Math.max(0, (f.timelineStartFrame || 0) - ultimoFim));
+                }
+            });
+        });
+        return capacidade;
+    }
+
+    /**
+     * Ripple que ABRE espaço: empurra para a direita, em `delta` quadros, tudo o que vem depois do ponto
+     * nas pistas destravadas com Sync Lock ligado (e os pares vinculados deles). É o contrário de
+     * applyRippleShift, e serve ao Ctrl + arrastar a borda quando o plano cresce.
+     * Quem chama deve limitar `delta` por rippleOpenCapacity antes de esticar o plano.
+     * @returns {{ actualDelta: number, desiredDelta: number, nothingToMove: boolean }}
+     */
+    applyRippleOpen(cuts, syncTracks, boundaryFrame, delta, ignoredClipIds = [], options = {}) {
+        if (!delta || delta <= 0) return { actualDelta: 0, desiredDelta: 0, nothingToMove: true };
+        const andam = this._clipesQueAndamNoRipple(cuts, syncTracks, boundaryFrame, ignoredClipIds, options.stayIds || []);
+        if (andam.size === 0) return { actualDelta: 0, desiredDelta: delta, nothingToMove: true };
+        const fps = this.fps || 24;
+        cuts.forEach(c => {
+            if (andam.has(c.id)) {
+                c.timelineStartFrame = Math.max(0, (c.timelineStartFrame || 0) + delta);
+                c.timeline_start = c.timelineStartFrame / fps;
+            }
+        });
+        cuts.forEach(c => {
+            if (andam.has(c.id) && c.link_id) {
+                const parado = cuts.find(p => p.id !== c.id && p.link_id === c.link_id && !andam.has(p.id));
+                if (parado) {
+                    const v = this.trackKindOf(c.track) === "video" ? c : parado;
+                    const a = this.trackKindOf(c.track) === "audio" ? c : parado;
+                    if (v && a) a.syncOffset = ((a.timelineStartFrame || 0) - (a.inFrame || 0)) - ((v.timelineStartFrame || 0) - (v.inFrame || 0));
+                }
+            }
+        });
+        return { actualDelta: delta, desiredDelta: delta, nothingToMove: false };
     }
 
     /**
@@ -4081,13 +4299,14 @@ export class CapiauTimelineState {
         if (!durationFrames || durationFrames <= 0) return { actualDelta: 0, blocked: false, fullyClosed: false };
         if (this.isTrackLocked(trackId)) return { actualDelta: 0, blocked: true, fullyClosed: false };
         let result = { actualDelta: 0, blocked: false, fullyClosed: false };
+        this.lastRippleReport = null;
         this.history.record(() => {
             const cuts = [...this._getCuts()];
             const syncTracks = this.getSyncLockedTrackIds();
             const targetTracks = Array.from(new Set([...syncTracks, trackId])).filter(tId => !this.isTrackLocked(tId));
             const boundaryFrame = startFrame + durationFrames;
 
-            result = this.applyRippleShift(cuts, targetTracks, boundaryFrame, durationFrames);
+            result = this.applyRippleShift(cuts, targetTracks, boundaryFrame, durationFrames, [], { gapByTrack: { [trackId]: durationFrames } });
 
             if (result.actualDelta > 0 || !result.blocked) {
                 this.clearSelectedGap();
@@ -4140,6 +4359,7 @@ export class CapiauTimelineState {
      * preservando rigorosamente pistas travadas com cadeado e a sincronia A/V.
      */
     rippleDeleteClip(clipId) {
+        this.lastRippleReport = null;
         const cuts = [...this._getCuts()];
         const clip = cuts.find(c => c.id === clipId);
         if (!clip || this.isTrackLocked(clip.track)) return false;
@@ -4148,8 +4368,8 @@ export class CapiauTimelineState {
             const startFrame = clip.timelineStartFrame || 0;
             const durationFrames = clip.outFrame - clip.inFrame;
             const linkId = clip.link_id;
-            const syncTracks = this.getSyncLockedTrackIds();
             const deletedIds = [];
+            const gapByTrack = {};
 
             if (linkId) {
                 let lockedSurvivor = false;
@@ -4159,6 +4379,7 @@ export class CapiauTimelineState {
                             lockedSurvivor = true;
                         } else {
                             deletedIds.push(cuts[i].id);
+                            gapByTrack[cuts[i].track] = Math.max(gapByTrack[cuts[i].track] || 0, Math.max(0, cuts[i].outFrame - cuts[i].inFrame));
                             cuts.splice(i, 1);
                         }
                     }
@@ -4172,12 +4393,15 @@ export class CapiauTimelineState {
                 const idx = cuts.findIndex(c => c.id === clipId);
                 if (idx !== -1) {
                     deletedIds.push(cuts[idx].id);
+                    gapByTrack[cuts[idx].track] = Math.max(0, cuts[idx].outFrame - cuts[idx].inFrame);
                     cuts.splice(idx, 1);
                 }
             }
 
-            // Puxa os clipes posteriores nas pistas sincronizadas com proteção A/V e pistas travadas
-            this.applyRippleShift(cuts, syncTracks, startFrame + durationFrames, durationFrames, deletedIds);
+            // Puxa os clipes posteriores nas pistas sincronizadas (e na pista editada, mesmo com Sync Lock
+            // desligado), com proteção A/V e pistas travadas
+            const syncTracks = this.getRipplePistas(Object.keys(gapByTrack));
+            this.applyRippleShift(cuts, syncTracks, startFrame + durationFrames, durationFrames, deletedIds, { gapByTrack });
 
             if (this.selectedClipId === clipId) this.selectedClipId = null;
             if (this.selectedClipIds) this.selectedClipIds.delete(clipId);
@@ -4190,6 +4414,7 @@ export class CapiauTimelineState {
      * Ripple Trim / Ripple Delete até a posição da agulha (playhead), protegendo pistas travadas.
      */
     rippleTrimToPlayhead(side = "head", targetClipId = null) {
+        this.lastRippleReport = null;
         const isHead = side === "head" || side === "left" || side === "prev";
         const playhead = this.playheadFrame;
         const cuts = [...this._getCuts()];
@@ -4257,7 +4482,9 @@ export class CapiauTimelineState {
 
         this.history.record(() => {
             const fps = this.fps;
-            const syncTracks = this.getSyncLockedTrackIds();
+            const syncTracks = this.getRipplePistas(finalTargets.map(c => c.track));
+            // Quanto cada pista liberou (o aparado fica como parede; só o que vem depois anda)
+            const gapByTrack = {};
 
             if (isHead) {
                 // --- RIPPLE TRIM DO INÍCIO ATÉ A AGULHA (Q) ---
@@ -4273,6 +4500,7 @@ export class CapiauTimelineState {
                     if (cStart < playhead && playhead < cEnd) {
                         const delta = playhead - cStart;
                         if (delta > maxTrimDuration) maxTrimDuration = delta;
+                        gapByTrack[c.track] = Math.max(gapByTrack[c.track] || 0, delta);
                         if (cStart < minStart) minStart = cStart;
                         if (cEnd > maxEnd) maxEnd = cEnd;
 
@@ -4286,7 +4514,7 @@ export class CapiauTimelineState {
                 if (maxTrimDuration <= 0) return;
 
                 // Desloca todos os clipes subsequentes nas pistas com Sync Lock ativo com proteção A/V
-                this.applyRippleShift(cuts, syncTracks, minStart + maxTrimDuration, maxTrimDuration, Array.from(targetIds));
+                this.applyRippleShift(cuts, syncTracks, minStart + maxTrimDuration, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack });
 
                 this._setCuts(cuts);
 
@@ -4308,6 +4536,7 @@ export class CapiauTimelineState {
                     if (cStart < playhead && playhead < cEnd) {
                         const delta = cEnd - playhead;
                         if (delta > maxTrimDuration) maxTrimDuration = delta;
+                        gapByTrack[c.track] = Math.max(gapByTrack[c.track] || 0, delta);
                         if (cStart < minStart) minStart = cStart;
                         if (cEnd > maxEnd) maxEnd = cEnd;
 
@@ -4320,7 +4549,7 @@ export class CapiauTimelineState {
                 if (maxTrimDuration <= 0) return;
 
                 // Desloca todos os clipes subsequentes nas pistas com Sync Lock ativo com proteção A/V
-                this.applyRippleShift(cuts, syncTracks, playhead, maxTrimDuration, Array.from(targetIds));
+                this.applyRippleShift(cuts, syncTracks, playhead, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack });
 
                 this._setCuts(cuts);
 
@@ -4340,22 +4569,19 @@ export class CapiauTimelineState {
         // Captura se a timeline estava vazia ANTES da inserção (Auto-Zoom Inteligente)
         const wasEmptyTimeline = (this._getCuts() || []).length === 0;
         this.history.record(() => {
-            const cuts = this.conformCuts(this._getCuts());
             const durationFrames = clipData.outFrame - clipData.inFrame;
-            const syncTracks = this.getSyncLockedTrackIds();
-
-            // 1. Desloca clipes posteriores
-            cuts.forEach(c => {
-                if (syncTracks.includes(c.track) && (c.timelineStartFrame || 0) >= targetFrame) {
-                    c.timelineStartFrame = Math.max(0, (c.timelineStartFrame || 0) + durationFrames);
-                    c.timeline_start = c.timelineStartFrame / this.fps;
-                }
-            });
-
-            // 2. Insere clipe de vídeo e áudio vinculado
             const stamp = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
             const audioTrackId = this.pairedAudioTrackId(targetTrackId);
             const linkId = audioTrackId ? `link_${stamp}` : null;
+
+            // 1. Abre espaço: mesma regra da inserção com vírgula (rippleInsertEmPistasSincronizadas).
+            //    Empurra as pistas de destino e toda pista destravada com Sync Lock ligado; um plano que
+            //    atravessa o ponto é partido (nada fica por cima do plano novo).
+            const destinos = [targetTrackId];
+            if (audioTrackId && !isSyntheticGeneratorClip(clipData)) destinos.push(audioTrackId);
+            const cuts = this.rippleInsertEmPistasSincronizadas(destinos, targetFrame, durationFrames, [], this.conformCuts(this._getCuts()), new Map());
+
+            // 2. Insere clipe de vídeo e áudio vinculado
 
             const isPhoto = clipData.type === "photo";
             if (!isPhoto && clipData.video_id && String(clipData.video_id).startsWith("subclip_")) {
@@ -5889,13 +6115,12 @@ export class CapiauTimelineState {
             const splitLinkMap = new Map();
 
             if (isRipple) {
-                // Modo Inserção Ripple (,): empurra clipes subsequentes e fatia clipes sob a agulha
-                if (shouldInsertVideo && !isVidLocked && targetVideoTrack) {
-                    workingCuts = this.rippleInsertTimeRange(targetVideoTrack, startFrame, durFrames, [], workingCuts, splitLinkMap);
-                }
-                if (shouldInsertAudio && !isAudLocked && targetAudioTrack) {
-                    workingCuts = this.rippleInsertTimeRange(targetAudioTrack, startFrame, durFrames, [], workingCuts, splitLinkMap);
-                }
+                // Modo Inserção Ripple (,): empurra clipes subsequentes e fatia clipes sob a agulha,
+                // nas pistas de destino e em toda pista destravada com Sync Lock ligado.
+                const destinos = [];
+                if (shouldInsertVideo && !isVidLocked && targetVideoTrack) destinos.push(targetVideoTrack);
+                if (shouldInsertAudio && !isAudLocked && targetAudioTrack) destinos.push(targetAudioTrack);
+                workingCuts = this.rippleInsertEmPistasSincronizadas(destinos, startFrame, durFrames, [], workingCuts, splitLinkMap);
             } else {
                 // Modo Sobrescrita (.): substitui / fatia o material existente no intervalo [startFrame, startFrame + durFrames)
                 if (shouldInsertVideo && !isVidLocked && targetVideoTrack) {
@@ -8008,11 +8233,11 @@ export class CapiauTimelineState {
             if (isOverwrite) {
                 currentCuts = this.overwriteTimeRange(targetClip.track, actualInsertFrame, durationFrames, [], currentCuts, splitLinkMap);
             } else {
-                // Modo ripple (padrão): abre espaço na pista de vídeo e na pista de áudio vinculada
-                currentCuts = this.rippleInsertTimeRange(targetClip.track, actualInsertFrame, durationFrames, [], currentCuts, splitLinkMap);
-                if (canShiftPartner) {
-                    currentCuts = this.rippleInsertTimeRange(partner.track, actualInsertFrame, durationFrames, [], currentCuts, splitLinkMap);
-                }
+                // Modo ripple (padrão): abre espaço na pista do clipe, na do áudio vinculado e em toda pista com Sync Lock ligado
+                currentCuts = this.rippleInsertEmPistasSincronizadas(
+                    [targetClip.track, canShiftPartner ? partner.track : null],
+                    actualInsertFrame, durationFrames, [], currentCuts, splitLinkMap
+                );
             }
 
             const stamp = `${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
@@ -8827,6 +9052,74 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Quantos quadros de MÍDIA sobram em cada ponta de um clipe para alimentar uma fusão, seguindo a mesma regra
+     * do export (grafo_video: emparelhar_transicoes_video): limites travados (hard_boundaries) ou clipe invertido
+     * não têm sobra; foto, fundo de cor e quadro congelado têm sobra de sobra; senão vale o que o arquivo tem
+     * além do trecho usado (com a velocidade).
+     * @returns {{ cabeca: number, cauda: number, motivo: "limites"|"invertido"|"arquivo"|null }}
+     */
+    _sobraDeMidia(c) {
+        if (!c) return { cabeca: Infinity, cauda: Infinity, motivo: null };
+        if (c.hard_boundaries) return { cabeca: 0, cauda: 0, motivo: "limites" };
+        if (c.reverse) return { cabeca: 0, cauda: 0, motivo: "invertido" };
+        if (c.is_freeze || c.type === "photo" || c.photo_id || c.type === "text" || c.textCategory) {
+            return { cabeca: Infinity, cauda: Infinity, motivo: null };
+        }
+        const inF = c.inFrame || 0;
+        const outF = c.outFrame || 0;
+        const cabeca = Math.max(0, this.folgaCabecaFrames(c, inF, outF));
+        const cauda = Math.max(0, this.folgaCaudaFrames(c, inF, outF));
+        return { cabeca, cauda, motivo: "arquivo" };
+    }
+
+    /**
+     * Diz o que congela numa fusão: o plano que sai precisa de mídia depois do fim (halfB quadros) e o que entra,
+     * antes do começo (halfA quadros). Onde falta mídia, o export (e o preview) seguram o último quadro de A /
+     * o primeiro de B. Não muda nada: só descreve.
+     * @param {Object} tr - Fusão (precisa de clipAId, clipBId, halfAFrames, halfBFrames).
+     * @returns {{ a: {clipId, frames, motivo}|null, b: {clipId, frames, motivo}|null }} null no lado que não congela.
+     */
+    congelamentoDaFusao(tr) {
+        const out = { a: null, b: null };
+        if (!tr) return out;
+        const cuts = this._getCuts() || [];
+        const a = cuts.find(c => c.id === tr.clipAId);
+        const b = cuts.find(c => c.id === tr.clipBId);
+        const halfA = tr.halfAFrames !== undefined ? tr.halfAFrames : Math.round((tr.durationFrames || 24) / 2);
+        const halfB = tr.halfBFrames !== undefined ? tr.halfBFrames : Math.round((tr.durationFrames || 24) / 2);
+        const sa = this._sobraDeMidia(a);
+        const sb = this._sobraDeMidia(b);
+        if (a && halfB > sa.cauda) out.a = { clipId: a.id, frames: halfB - sa.cauda, motivo: sa.motivo };
+        if (b && halfA > sb.cabeca) out.b = { clipId: b.id, frames: halfA - sb.cabeca, motivo: sb.motivo };
+        return out;
+    }
+
+    /**
+     * Texto do aviso depois de aplicar uma fusão de vídeo, para TODOS os caminhos que aplicam fusão (Ctrl+D,
+     * menu de contexto, botões). Com sobra de mídia nos dois lados devolve o texto de sempre; sem sobra, diz qual
+     * plano congela e por quantos quadros.
+     * @param {Object} tr - Fusão criada.
+     * @param {string} [textoNormal] - Frase para quando nada congela.
+     * @returns {{ level: "success"|"warning", text: string, congela: Object }}
+     */
+    descreverFusaoAplicada(tr, textoNormal = "Transição de Vídeo (Cross Dissolve) aplicada na emenda") {
+        const congela = this.congelamentoDaFusao(tr);
+        if (!congela.a && !congela.b) return { level: "success", text: textoNormal, congela };
+        const cuts = this._getCuts() || [];
+        const nome = (id, lado) => {
+            const c = cuts.find(x => x.id === id);
+            const n = c && (c.name || c.label || c.title);
+            return n ? `${lado} "${n}"` : lado;
+        };
+        const porque = (m) => m === "limites" ? "os limites do trecho estão travados"
+            : (m === "invertido" ? "o plano está invertido" : "o arquivo não tem mais imagem nessa ponta");
+        const partes = [];
+        if (congela.a) partes.push(`${nome(congela.a.clipId, "o plano da esquerda")} segura o último quadro por ${textoQuadros(congela.a.frames)} (${porque(congela.a.motivo)})`);
+        if (congela.b) partes.push(`${nome(congela.b.clipId, "o plano da direita")} segura o primeiro quadro por ${textoQuadros(congela.b.frames)} (${porque(congela.b.motivo)})`);
+        return { level: "warning", text: `${textoNormal.replace(/ na emenda$/, "")} na emenda, mas sem sobra de imagem: ${partes.join("; ")}.`, congela };
+    }
+
+    /**
      * Aplica transição de vídeo de junção na emenda entre dois clipes contíguos na mesma pista de vídeo (Task 16 — Ctrl+D).
      * Suporta Cross Dissolve (video_cross_dissolve), Dip to Black (video_dip_black) e Dip to White (video_dip_white).
      * @param {Object} [options={}] - Parâmetros { clipAId, clipBId, trackId, cutFrame, duration_s, durationFrames, alignment, type, curve, tension }
@@ -9420,6 +9713,26 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Diz POR QUE um arraste (slip, slide, rolling) parou: qual dos limites segurou o deslocamento pedido.
+     * Não muda nenhum limite; só olha as listas de candidatos que quem chama já usou.
+     * @param {number} pedido - Deslocamento que o mouse pediu (quadros).
+     * @param {number} aplicado - Deslocamento que valeu depois dos limites.
+     * @param {Array<{v: number, t: string}>} maxCand - Limites superiores (valor e texto do motivo).
+     * @param {Array<{v: number, t: string}>} minCand - Limites inferiores.
+     * @returns {{ lado: "max"|"min", texto: string }|null} null quando nada segurou o arraste.
+     */
+    _limiteDoArraste(pedido, aplicado, maxCand, minCand) {
+        if (pedido === aplicado) return null;
+        const lista = pedido > aplicado ? maxCand : minCand;
+        const validos = lista.filter(c => Number.isFinite(c.v));
+        if (validos.length === 0) return null;
+        const alvo = pedido > aplicado
+            ? validos.reduce((m, c) => (c.v < m.v ? c : m))
+            : validos.reduce((m, c) => (c.v > m.v ? c : m));
+        return { lado: pedido > aplicado ? "max" : "min", texto: alvo.t };
+    }
+
+    /**
      * Desliza o conteúdo interno de um clipe (Slip Tool), alterando inFrame e outFrame
      * sem alterar timelineStartFrame nem a duração do clipe na timeline.
      * 
@@ -9459,6 +9772,8 @@ export class CapiauTimelineState {
             // fim da fonte + delta <= maxMediaFrames (com velocidade o trecho da fonte é
             // duração * speed, não outFrame)
             let maxDelta = Number.isFinite(maxMediaFrames) ? (maxMediaFrames - this.fimFonteFrames(clip, refIn, refOut)) : Infinity;
+            const minCand = [{ v: minDelta, t: "começo do arquivo" }];
+            const maxCand = [{ v: maxDelta, t: "fim do arquivo" }];
 
             // Parceiro vinculado (áudio/vídeo)
             let partner = null;
@@ -9476,8 +9791,10 @@ export class CapiauTimelineState {
                         const partnerMaxFrames = this.getMaxMediaFrames(partner);
 
                         minDelta = Math.max(minDelta, -partnerRefIn);
+                        minCand.push({ v: -partnerRefIn, t: `começo do arquivo do par vinculado (pista ${partner.track})` });
                         if (Number.isFinite(partnerMaxFrames)) {
                             maxDelta = Math.min(maxDelta, partnerMaxFrames - this.fimFonteFrames(partner, partnerRefIn, partnerRefOut));
+                            maxCand.push({ v: partnerMaxFrames - this.fimFonteFrames(partner, partnerRefIn, partnerRefOut), t: `fim do arquivo do par vinculado (pista ${partner.track})` });
                         }
                     }
                 }
@@ -9488,6 +9805,7 @@ export class CapiauTimelineState {
             }
 
             const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+            const limite = this._limiteDoArraste(deltaFrames, clampedDelta, maxCand, minCand);
 
             // Aplica ao clipe principal (timelineStartFrame e duração permanecem intactos)
             clip.inFrame = refIn + clampedDelta;
@@ -9525,6 +9843,7 @@ export class CapiauTimelineState {
 
             this._setCuts(cuts);
             result = {
+                limite,
                 clipId: clip.id,
                 appliedDelta: clampedDelta,
                 inFrame: clip.inFrame,
@@ -9624,6 +9943,15 @@ export class CapiauTimelineState {
                 minDur - leftDur,
                 -this.folgaCabecaFrames(rightClip, refRightIn, refRightOut)
             );
+            // Motivos dos limites (só para avisar a pessoa; os limites acima não mudam)
+            const maxCand = [
+                { v: this.folgaCaudaFrames(leftClip, refLeftIn, refLeftOut), t: "fim do arquivo do vizinho da esquerda" },
+                { v: rightDur - minDur, t: "o vizinho da direita chegou a 1 quadro" }
+            ];
+            const minCand = [
+                { v: minDur - leftDur, t: "o vizinho da esquerda chegou a 1 quadro" },
+                { v: -this.folgaCabecaFrames(rightClip, refRightIn, refRightOut), t: "começo do arquivo do vizinho da direita" }
+            ];
 
             // Parceiro vinculado (áudio/vídeo)
             let partner = null;
@@ -9680,6 +10008,15 @@ export class CapiauTimelineState {
                                     minDur - pLeftDur,
                                     -this.folgaCabecaFrames(partnerRight, refPartnerRightIn, refPartnerRightOut)
                                 );
+                                const pista = partner.track;
+                                maxCand.push(
+                                    { v: this.folgaCaudaFrames(partnerLeft, refPartnerLeftIn, refPartnerLeftOut), t: `fim do arquivo do vizinho da esquerda na pista ${pista} (par vinculado)` },
+                                    { v: pRightDur - minDur, t: `o vizinho da direita na pista ${pista} (par vinculado) chegou a 1 quadro` }
+                                );
+                                minCand.push(
+                                    { v: minDur - pLeftDur, t: `o vizinho da esquerda na pista ${pista} (par vinculado) chegou a 1 quadro` },
+                                    { v: -this.folgaCabecaFrames(partnerRight, refPartnerRightIn, refPartnerRightOut), t: `começo do arquivo do vizinho da direita na pista ${pista} (par vinculado)` }
+                                );
                             }
                         }
                     }
@@ -9691,6 +10028,7 @@ export class CapiauTimelineState {
             }
 
             const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+            const limite = this._limiteDoArraste(deltaFrames, clampedDelta, maxCand, minCand);
 
             // Aplica ao clipe principal e seus vizinhos
             clip.timelineStartFrame = refClipStart + clampedDelta;
@@ -9745,6 +10083,7 @@ export class CapiauTimelineState {
 
             this._setCuts(cuts);
             result = {
+                limite,
                 clipId: clip.id,
                 appliedDelta: clampedDelta,
                 timelineStartFrame: clip.timelineStartFrame,
@@ -9776,6 +10115,76 @@ export class CapiauTimelineState {
         }
 
         return result;
+    }
+
+    /**
+     * Leva a(s) fusão(ões) da emenda junto com o corte durante um rolling edit, mantendo o transitionId,
+     * os lados (halfA / halfB) e a duração. Se o plano não comportar mais a fusão (ficou curto demais, ou bateu
+     * em outra fusão), ela é ENCURTADA até caber, a partir dos valores de antes do arraste (então o resultado só
+     * depende de onde o mouse está, não do caminho). Quem chama mostra o aviso.
+     *
+     * @param {Array<Array<Object>>} pares - Pares [plano que sai, plano que entra] que se moveram (o par vinculado pode ser nulo).
+     * @param {Object|null} rollingBase - Base do arraste: guarda a foto das fusões em `_fusoes` na primeira chamada.
+     * @returns {Array<{id: string, de: number[], para: number[], encurtada: boolean}>}
+     */
+    _fotoFusoesDoRolling(pares, rollingBase = null) {
+        if (rollingBase && rollingBase._fusoes) return rollingBase._fusoes;
+        const validos = pares.filter(p => p && p[0] && p[1]);
+        const base = (this.transitions || [])
+            .filter(tr => validos.some(([a, b]) => tr.clipAId === a.id && tr.clipBId === b.id))
+            .map(tr => ({
+                id: tr.id,
+                cutFrame: tr.cutFrame,
+                halfA: tr.halfAFrames !== undefined ? tr.halfAFrames : Math.round((tr.durationFrames || 24) / 2),
+                halfB: tr.halfBFrames !== undefined ? tr.halfBFrames : Math.round((tr.durationFrames || 24) / 2)
+            }));
+        if (rollingBase) rollingBase._fusoes = base;
+        else this._fusoesDoRollingAvulso = base;
+        return base;
+    }
+
+    _acompanharFusoesNoRolling(pares, rollingBase = null) {
+        const base = (rollingBase && rollingBase._fusoes) || this._fusoesDoRollingAvulso || [];
+        const cuts = this._getCuts() || [];
+        const resultado = [];
+        base.forEach(b => {
+            const tr = (this.transitions || []).find(t => t.id === b.id);
+            if (!tr) return;
+            const a = cuts.find(c => c.id === tr.clipAId);
+            if (!a) return;
+            tr.cutFrame = (a.timelineStartFrame || 0) + Math.max(0, (a.outFrame || 0) - (a.inFrame || 0));
+            this.updateTransitionDuration(tr.id, b.halfA, b.halfB);
+            resultado.push({
+                id: tr.id,
+                de: [b.halfA, b.halfB],
+                para: [tr.halfAFrames, tr.halfBFrames],
+                encurtada: tr.halfAFrames < b.halfA || tr.halfBFrames < b.halfB
+            });
+        });
+        if (resultado.length > 0) this._emit("timelineTransitionsChanged", this.transitions);
+        return resultado;
+    }
+
+    /** Devolve a(s) fusão(ões) da emenda ao que eram antes do arraste (usado ao cancelar com Esc). */
+    restaurarFusoesDoRolling(rollingBase) {
+        if (!rollingBase || !rollingBase._fusoes) return;
+        rollingBase._fusoes.forEach(b => {
+            const tr = (this.transitions || []).find(t => t.id === b.id);
+            if (!tr) return;
+            // Direto, sem limite: é o valor de antes do arraste (que já era válido).
+            const fps = this.fps || 24;
+            tr.cutFrame = b.cutFrame;
+            tr.halfAFrames = b.halfA;
+            tr.halfBFrames = b.halfB;
+            tr.durationFrames = b.halfA + b.halfB;
+            tr.duration_s = (b.halfA + b.halfB) / fps;
+            const cuts = this._getCuts() || [];
+            const efA = ((cuts.find(c => c.id === tr.clipAId) || {}).effects || []).find(e => e.transitionId === tr.id && e.side === "out");
+            const efB = ((cuts.find(c => c.id === tr.clipBId) || {}).effects || []).find(e => e.transitionId === tr.id && e.side === "in");
+            if (efA) efA.duration_s = b.halfA / fps;
+            if (efB) efB.duration_s = b.halfB / fps;
+        });
+        this._emit("timelineTransitionsChanged", this.transitions);
     }
 
     /**
@@ -9846,6 +10255,15 @@ export class CapiauTimelineState {
                 -(refLeftDuration - minDur),
                 -this.folgaCabecaFrames(rightClip, refRightIn, refRightOut)
             );
+            // Motivos dos limites (só para avisar a pessoa; os limites acima não mudam)
+            const maxCand = [
+                { v: this.folgaCaudaFrames(leftClip, refLeftIn, refLeftOut), t: "fim do arquivo do plano da esquerda" },
+                { v: refRightDuration - minDur, t: "o plano da direita chegou a 1 quadro" }
+            ];
+            const minCand = [
+                { v: -(refLeftDuration - minDur), t: "o plano da esquerda chegou a 1 quadro" },
+                { v: -this.folgaCabecaFrames(rightClip, refRightIn, refRightOut), t: "começo do arquivo do plano da direita" }
+            ];
 
             // Pares vinculados (A/V)
             let partnerLeft = null;
@@ -9894,6 +10312,15 @@ export class CapiauTimelineState {
                                 -(pLeftDur - minDur),
                                 -this.folgaCabecaFrames(partnerRight, refPartnerRightIn, refPartnerRightOut)
                             );
+                            const pista = partnerLeft.track;
+                            maxCand.push(
+                                { v: this.folgaCaudaFrames(partnerLeft, refPartnerLeftIn, refPartnerLeftOut), t: `fim do arquivo do plano da esquerda na pista ${pista} (par vinculado)` },
+                                { v: pRightDur - minDur, t: `o plano da direita na pista ${pista} (par vinculado) chegou a 1 quadro` }
+                            );
+                            minCand.push(
+                                { v: -(pLeftDur - minDur), t: `o plano da esquerda na pista ${pista} (par vinculado) chegou a 1 quadro` },
+                                { v: -this.folgaCabecaFrames(partnerRight, refPartnerRightIn, refPartnerRightOut), t: `começo do arquivo do plano da direita na pista ${pista} (par vinculado)` }
+                            );
                         }
                     }
                 } else {
@@ -9907,6 +10334,11 @@ export class CapiauTimelineState {
             }
 
             const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+            const limite = this._limiteDoArraste(deltaFrames, clampedDelta, maxCand, minCand);
+
+            // Foto das fusões da emenda ANTES de mexer em qualquer plano (o _setCuts de uma sequência isolada
+            // já reajusta o corte da fusão).
+            this._fotoFusoesDoRolling([[leftClip, rightClip], [partnerLeft, partnerRight]], rollingBase);
 
             // Aplica as alterações no Clip A (Left)
             this.aplicarCauda(leftClip, refLeftIn, refLeftOut, clampedDelta);
@@ -9975,7 +10407,11 @@ export class CapiauTimelineState {
             }
 
             this._setCuts(cuts);
+            // A fusão (transição) da emenda anda junto com o corte, e encurta se o plano não comportar mais.
+            const fusoes = this._acompanharFusoesNoRolling([[leftClip, rightClip], [partnerLeft, partnerRight]], rollingBase);
             result = {
+                limite,
+                fusoes,
                 leftClipId: leftClip.id,
                 leftClip: leftClip,
                 leftOutFrame: leftClip.outFrame,

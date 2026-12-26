@@ -1309,8 +1309,8 @@
                             <div class="header-v-divider"></div>
                             <!-- Grupo Undo / Redo -->
                             <div class="timeline-header-btn-group">
-                                <button id="btn-undo-timeline" class="btn-header-flat" data-tooltip="Desfazer (Ctrl+Z)" style="opacity: 0.4;"><i class="fa-solid fa-rotate-left"></i></button>
-                                <button id="btn-redo-timeline" class="btn-header-flat" data-tooltip="Refazer (Ctrl+Y)" style="opacity: 0.4;"><i class="fa-solid fa-rotate-right"></i></button>
+                                <button id="btn-undo-timeline" class="btn-header-flat" data-tooltip="Desfazer (Ctrl + Z)" data-tooltip-tpl="Desfazer ({history.undo})" style="opacity: 0.4;"><i class="fa-solid fa-rotate-left"></i></button>
+                                <button id="btn-redo-timeline" class="btn-header-flat" data-tooltip="Refazer (Ctrl + Shift + Z ou Ctrl + Y)" data-tooltip-tpl="Refazer ({history.redo})" style="opacity: 0.4;"><i class="fa-solid fa-rotate-right"></i></button>
                             </div>
                             <div class="header-v-divider"></div>
                             <!-- Sliders Compactos: Altura de Pistas & Zoom -->
@@ -1323,7 +1323,7 @@
                                     <i class="fa-solid fa-magnifying-glass" style="font-size: var(--fs-9); color: var(--text-muted);"></i>
                                     <input type="range" id="timeline-zoom-slider" class="timeline-zoom-slider-compact" min="0" max="100" step="0.5" value="38.8">
                                 </div>
-                                <button id="btn-timeline-zoom-fit" class="btn-header-flat" data-tooltip="Ajustar Sequência na Tela (\ ou Shift+Z)"><i class="fa-solid fa-arrows-left-right-to-line"></i></button>
+                                <button id="btn-timeline-zoom-fit" class="btn-header-flat" data-tooltip="Ajustar Sequência na Tela (\ ou Shift + Z)" data-tooltip-tpl="Ajustar Sequência na Tela ({timeline.zoom_fit})"><i class="fa-solid fa-arrows-left-right-to-line"></i></button>
                             </div>
                             <div class="header-v-divider"></div>
                             <!-- IA Persona & Sugestões -->
@@ -1372,7 +1372,7 @@
 
                                 <!-- Grupo 1: Seleção -->
                                 <div class="toolbar-tool-wrapper" id="tool-select-wrapper">
-                                    <button id="btn-tool-select" class="btn-toolbar-action active" data-tooltip="Ferramenta de Seleção (V) [Bloqueio Físico]">
+                                    <button id="btn-tool-select" class="btn-toolbar-action active" data-tooltip="Ferramenta de Seleção (V) [Bloqueio Físico]" data-tooltip-tpl="Ferramenta de Seleção ({tools.select}) [Bloqueio Físico]">
                                         <i class="fa-solid fa-arrow-pointer"></i>
                                         <span class="flyout-indicator"></span>
                                     </button>
@@ -1401,7 +1401,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <button id="btn-tool-marquee" class="btn-toolbar-action" data-tooltip="Seleção por Caixa / Retângulo (Marquee) [Shift + V]"><i class="fa-solid fa-vector-square"></i></button>
+                                <button id="btn-tool-marquee" class="btn-toolbar-action" data-tooltip="Seleção por Caixa / Retângulo (Marquee) (Shift + V)" data-tooltip-tpl="Seleção por Caixa / Retângulo (Marquee) ({tools.marquee})"><i class="fa-solid fa-vector-square"></i></button>
                                 <button id="btn-selection-follows-playhead" class="btn-toolbar-action active" data-tooltip="Seleção Acompanha a Agulha: ATIVADA (Ctrl+Alt+P)">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;">
                                         <line x1="12" y1="2" x2="12" y2="22"></line>
@@ -1421,36 +1421,36 @@
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 2: Seleção de Faixas -->
-                                <button id="btn-tool-track-forward" class="btn-toolbar-action" data-tooltip="Selecionar Faixa para Frente (T) [Shift = 1 pista]"><i class="fa-solid fa-angles-right"></i></button>
-                                <button id="btn-tool-track-backward" class="btn-toolbar-action" data-tooltip="Selecionar Faixa para Trás (Shift + T) [Shift = 1 pista]"><i class="fa-solid fa-angles-left"></i></button>
+                                <button id="btn-tool-track-forward" class="btn-toolbar-action" data-tooltip="Selecionar Faixa para Frente (T) [Shift = 1 pista]" data-tooltip-tpl="Selecionar Faixa para Frente ({tools.track_forward}) [Shift = 1 pista]"><i class="fa-solid fa-angles-right"></i></button>
+                                <button id="btn-tool-track-backward" class="btn-toolbar-action" data-tooltip="Selecionar Faixa para Trás (Shift + T) [Shift = 1 pista]" data-tooltip-tpl="Selecionar Faixa para Trás ({tools.track_backward}) [Shift = 1 pista]"><i class="fa-solid fa-angles-left"></i></button>
 
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 3: Corte & Trims -->
-                                <button id="btn-tool-blade" class="btn-toolbar-action" data-tooltip="Ferramenta Lâmina / Gilete (C) [Shift+C: Global | Alt+Clique: Pista Individual J/L-Cut]" style="color: #f59e0b;"><i class="fa-solid fa-scissors"></i></button>
-                                <button id="btn-split-playhead" class="btn-toolbar-action" data-tooltip="Dividir Clipe no Playhead (E / Z)"><i class="fa-solid fa-divide"></i></button>
-                                <button id="btn-freeze-frame" class="btn-toolbar-action" data-tooltip="Congelar Quadro no Playhead (Ctrl+Shift+F)" style="color: #38bdf8;"><i class="fa-solid fa-snowflake"></i></button>
-                                <button id="btn-ripple-trim-head" class="btn-toolbar-action" data-tooltip="Ripple Delete até a Agulha (Início → Agulha) (Q)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="5" y1="4" x2="5" y2="20"></line><line x1="19" y1="12" x2="6" y2="12"></line><polyline points="12 6 6 12 12 18"></polyline></svg></button>
-                                <button id="btn-ripple-trim-tail" class="btn-toolbar-action" data-tooltip="Ripple Delete da Agulha até o Fim (Agulha → Fim) (W)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="19" y1="4" x2="19" y2="20"></line><line x1="5" y1="12" x2="18" y2="12"></line><polyline points="12 6 18 12 12 18"></polyline></svg></button>
+                                <button id="btn-tool-blade" class="btn-toolbar-action" data-tooltip="Ferramenta Lâmina / Gilete (C) [Global: Shift + C | Alt+Clique: Pista Individual J/L-Cut]" data-tooltip-tpl="Ferramenta Lâmina / Gilete ({tools.blade}) [Global: {tools.blade_global} | Alt+Clique: Pista Individual J/L-Cut]" style="color: #f59e0b;"><i class="fa-solid fa-scissors"></i></button>
+                                <button id="btn-split-playhead" class="btn-toolbar-action" data-tooltip="Dividir Clipe na Agulha (E ou Z)" data-tooltip-tpl="Dividir Clipe na Agulha ({edit.split})"><i class="fa-solid fa-divide"></i></button>
+                                <button id="btn-freeze-frame" class="btn-toolbar-action" data-tooltip="Congelar Quadro na Agulha (Ctrl + Shift + F)" data-tooltip-tpl="Congelar Quadro na Agulha ({edit.freeze_frame})" style="color: #38bdf8;"><i class="fa-solid fa-snowflake"></i></button>
+                                <button id="btn-ripple-trim-head" class="btn-toolbar-action" data-tooltip="Aparar do início até a agulha, fechando o vão (Q)" data-tooltip-tpl="Aparar do início até a agulha, fechando o vão ({edit.ripple_trim_head})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="5" y1="4" x2="5" y2="20"></line><line x1="19" y1="12" x2="6" y2="12"></line><polyline points="12 6 6 12 12 18"></polyline></svg></button>
+                                <button id="btn-ripple-trim-tail" class="btn-toolbar-action" data-tooltip="Aparar da agulha até o fim, fechando o vão (W)" data-tooltip-tpl="Aparar da agulha até o fim, fechando o vão ({edit.ripple_trim_tail})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="19" y1="4" x2="19" y2="20"></line><line x1="5" y1="12" x2="18" y2="12"></line><polyline points="12 6 18 12 12 18"></polyline></svg></button>
 
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 4: Deslocamento Dinâmico (Trims & Slip/Slide) -->
-                                <button id="btn-tool-slip" class="btn-toolbar-action" data-tooltip="Deslizar Conteúdo Interno / Slip Tool (Y)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="4" y1="4" x2="4" y2="20"></line><line x1="20" y1="4" x2="20" y2="20"></line><line x1="6" y1="12" x2="18" y2="12"></line><polyline points="9 8 5 12 9 16"></polyline><polyline points="15 8 19 12 15 16"></polyline></svg></button>
-                                <button id="btn-tool-slide" class="btn-toolbar-action" data-tooltip="Deslizar Posição na Timeline / Slide Tool (U)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="3" y1="4" x2="3" y2="20"></line><line x1="21" y1="4" x2="21" y2="20"></line><rect x="8" y="7" width="8" height="10" rx="1"></rect><polyline points="6 9 3 12 6 15"></polyline><polyline points="18 9 21 12 18 15"></polyline></svg></button>
-                                <button id="btn-tool-rolling" class="btn-toolbar-action" data-tooltip="Corte Contínuo Adjacente / Rolling Edit (N)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="10" y1="4" x2="10" y2="20"></line><line x1="14" y1="4" x2="14" y2="20"></line><polyline points="7 8 3 12 7 16"></polyline><polyline points="17 8 21 12 17 16"></polyline></svg></button>
-                                <button id="btn-tool-rate-stretch" class="btn-toolbar-action" data-tooltip="Esticar / Comprimir Taxa de Velocidade / Rate Stretch Tool (Shift+R / R)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="3" y1="4" x2="3" y2="20"></line><line x1="21" y1="4" x2="21" y2="20"></line><circle cx="12" cy="12" r="5"></circle><polyline points="12 9.5 12 12 14 13.5"></polyline><polyline points="6 9 3 12 6 15"></polyline><polyline points="18 9 21 12 18 15"></polyline></svg></button>
+                                <button id="btn-tool-slip" class="btn-toolbar-action" data-tooltip="Slip: deslizar o conteúdo interno do plano (Y)" data-tooltip-tpl="Slip: deslizar o conteúdo interno do plano ({tools.slip})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="4" y1="4" x2="4" y2="20"></line><line x1="20" y1="4" x2="20" y2="20"></line><line x1="6" y1="12" x2="18" y2="12"></line><polyline points="9 8 5 12 9 16"></polyline><polyline points="15 8 19 12 15 16"></polyline></svg></button>
+                                <button id="btn-tool-slide" class="btn-toolbar-action" data-tooltip="Slide: deslizar o plano na timeline (U)" data-tooltip-tpl="Slide: deslizar o plano na timeline ({tools.slide})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="3" y1="4" x2="3" y2="20"></line><line x1="21" y1="4" x2="21" y2="20"></line><rect x="8" y="7" width="8" height="10" rx="1"></rect><polyline points="6 9 3 12 6 15"></polyline><polyline points="18 9 21 12 18 15"></polyline></svg></button>
+                                <button id="btn-tool-rolling" class="btn-toolbar-action" data-tooltip="Rolling (corte contínuo): mover o corte entre dois planos (Shift + N)" data-tooltip-tpl="Rolling (corte contínuo): mover o corte entre dois planos ({tools.rolling})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="10" y1="4" x2="10" y2="20"></line><line x1="14" y1="4" x2="14" y2="20"></line><polyline points="7 8 3 12 7 16"></polyline><polyline points="17 8 21 12 17 16"></polyline></svg></button>
+                                <button id="btn-tool-rate-stretch" class="btn-toolbar-action" data-tooltip="Rate Stretch: esticar ou comprimir a velocidade do plano (Shift + R ou X)" data-tooltip-tpl="Rate Stretch: esticar ou comprimir a velocidade do plano ({tools.rate_stretch})"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display: block;"><line x1="3" y1="4" x2="3" y2="20"></line><line x1="21" y1="4" x2="21" y2="20"></line><circle cx="12" cy="12" r="5"></circle><polyline points="12 9.5 12 12 14 13.5"></polyline><polyline points="6 9 3 12 6 15"></polyline><polyline points="18 9 21 12 18 15"></polyline></svg></button>
 
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 5: Criação -->
                                 <button id="btn-tool-add-text" class="btn-toolbar-action" data-tooltip="Inserir Título / Lower Third na Agulha" style="color: #f59e0b;"><i class="fa-solid fa-font"></i></button>
-                                <button id="btn-add-marker" class="btn-toolbar-action" data-tooltip="Adicionar Marcador na Playhead (M)" style="color: var(--accent);"><i class="fa-solid fa-bookmark"></i></button>
+                                <button id="btn-add-marker" class="btn-toolbar-action" data-tooltip="Adicionar Marcador na Agulha (M)" data-tooltip-tpl="Adicionar Marcador na Agulha ({markers.add_edit})" style="color: var(--accent);"><i class="fa-solid fa-bookmark"></i></button>
 
                                 <div class="toolbar-divider"></div>
 
                                 <!-- Grupo 6: Navegação -->
-                                <button id="btn-tool-hand" class="btn-toolbar-action" data-tooltip="Ferramenta Mão / Pan (H ou Botão Meio)"><i class="fa-solid fa-hand"></i></button>
+                                <button id="btn-tool-hand" class="btn-toolbar-action" data-tooltip="Ferramenta Mão / Pan (H ou Botão Meio)" data-tooltip-tpl="Ferramenta Mão / Pan ({tools.hand} ou Botão Meio)"><i class="fa-solid fa-hand"></i></button>
                                 <button id="btn-tool-zoom" class="btn-toolbar-action" data-tooltip="Ferramenta Zoom / Lupa"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
                             </div>
                             
