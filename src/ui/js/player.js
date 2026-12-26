@@ -4730,9 +4730,9 @@ export class ProgramPlayer {
      * nesse trecho o quadro fica congelado, então o <video> tem de ficar PAUSADO, não tocando.
      */
     _targetInfoFor(cut, frame) {
-        if (!cut) return { sec: 0, pinned: false };
+        if (!cut) return { sec: 0, pinned: false, cauda: false };
         if (cut.is_freeze) {
-            return { sec: (typeof cut.freeze_time === "number" && !isNaN(cut.freeze_time)) ? cut.freeze_time : (cut.in || 0), pinned: false };
+            return { sec: (typeof cut.freeze_time === "number" && !isNaN(cut.freeze_time)) ? cut.freeze_time : (cut.in || 0), pinned: false, cauda: false };
         }
         const fps = TIMELINE_STATE?.fps || 24;
         const inSec = (typeof cut.in === "number" && !isNaN(cut.in)) ? cut.in : ((cut.inFrame || 0) / fps);
@@ -4758,9 +4758,21 @@ export class ProgramPlayer {
         let minAllowed = 0;
         let maxAllowed = Infinity;
 
-        if (cut.hard_boundaries) {
+        if (cut.reverse && !cut.hard_boundaries) {
+            // Plano invertido: o export o trata como sem sobra (grafo_video.py: `hard_boundaries or reverso`)
+            // e congela a borda na fusão. O que sai fica no `in` (último quadro tocado); o que entra, em
+            // `out − 1` (primeiro quadro tocado). Dentro do trecho o instante já cai entre os dois: não muda.
             minAllowed = inSec;
-            maxAllowed = cut.reverse ? Math.max(inSec, outSec - frameDurSec) : outSec;
+            maxAllowed = Math.max(inSec, outSec - frameDurSec);
+        } else if (cut.hard_boundaries) {
+            minAllowed = inSec;
+            // O plano é [in, out): `out` já é o primeiro quadro FORA dele. O export (tpad=clone) congela o
+            // último quadro de dentro (o que tem instante < out). No avanço, o alvo fica um fio ANTES de `out`
+            // (1 ms): cai dentro do último quadro de dentro e não no começo exato do seguinte, e não depende de
+            // `out` estar alinhado à grade de quadros do arquivo.
+            maxAllowed = cut.reverse
+                ? Math.max(inSec, outSec - frameDurSec)
+                : Math.max(inSec, outSec - Math.min(0.001, frameDurSec / 4));
         } else {
             if (cut.is_subclip && typeof cut.subclip_in === "number") {
                 minAllowed = cut.subclip_in;
@@ -4776,7 +4788,9 @@ export class ProgramPlayer {
         const sec = Math.max(minAllowed, Math.min(maxAllowed, rawSec));
         // 1e-6 s só absorve arredondamento de ponto flutuante: no quadro exato do limite NÃO está preso.
         const pinned = rawSec < minAllowed - 1e-6 || rawSec >= maxAllowed - 1e-6;
-        return { sec, pinned };
+        // `cauda`: preso no `out` de um plano com hard_boundaries (o quadro congelado é o último de dentro).
+        const cauda = pinned && !!cut.hard_boundaries && !cut.reverse && rawSec >= maxAllowed - 1e-6;
+        return { sec, pinned, cauda };
     }
 
     /** true quando o buffer já tem o quadro certo decodificado e pode ir ao ar sem piscar. */
@@ -4826,7 +4840,7 @@ export class ProgramPlayer {
             el.load();
         }
 
-        const { sec: target, pinned } = this._targetInfoFor(cut, frame);
+        const { sec: target, pinned, cauda } = this._targetInfoFor(cut, frame);
         const clipChanged = el.dataset.activeClipId !== String(cut.id);
         if (clipChanged) el.dataset.activeClipId = String(cut.id);
 
@@ -4868,7 +4882,11 @@ export class ProgramPlayer {
             // o export congela o quadro (tpad=clone). Aqui o vídeo fica PAUSADO no quadro de borda,
             // já posicionado, e só dá play quando a agulha passar do ponto (ramo "live" abaixo).
             el._pendingSeekTarget = null;
-            if (srcChanged || clipChanged || (Math.abs(drift) > 0.04 && !el.seeking)) {
+            // Na cauda com hard_boundaries a tolerância de 0,04 s não basta: o vídeo que vinha tocando para
+            // exatamente em `out` (1º quadro FORA do plano) e ficaria ali. Vale o QUADRO mostrado, não a deriva.
+            const fpsPin = TIMELINE_STATE?.fps || 24;
+            const quadroErrado = cauda && Math.floor(el.currentTime * fpsPin + 1e-6) !== Math.floor(target * fpsPin + 1e-6);
+            if (srcChanged || clipChanged || ((Math.abs(drift) > 0.04 || quadroErrado) && !el.seeking)) {
                 el.currentTime = Math.max(0, target);
             }
             el.playbackRate = baseRate;

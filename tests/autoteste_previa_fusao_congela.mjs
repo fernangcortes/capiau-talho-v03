@@ -298,14 +298,73 @@ caso("Cauda: plano que sai usa o arquivo até o fim — fica parado no último q
     }
 });
 
-caso("Cauda com hard_boundaries: o plano que sai congela em `out` mesmo havendo arquivo depois", () => {
+/**
+ * Quadro do arquivo que o navegador mostra num instante `t`: o quadro cujo intervalo [k/FPS, (k+1)/FPS) contém `t`.
+ * O plano [in, out) tem como último quadro `out·FPS − 1`; o `tpad=clone` do export congela esse quadro.
+ */
+const quadroMostrado = (t) => Math.floor(t * FPS + 1e-6);
+/**
+ * O instante tem folga (0,5 ms) dos dois lados do quadro: buscar exatamente no começo dele (ou no começo do
+ * seguinte) pode cair no quadro vizinho por arredondamento do tempo do navegador.
+ */
+const dentroDoQuadro = (t) => { const k = quadroMostrado(t); return t - k / FPS >= 0.0005 && (k + 1) / FPS - t >= 0.0005; };
+
+function conferirCaudaCongelada(linhas, ultimoQuadro, de) {
+    for (const l of linhas.filter(l => l.f >= de)) {
+        assert.equal(quadroMostrado(l.t), ultimoQuadro, `quadro ${l.f}: devia mostrar o quadro ${ultimoQuadro} do arquivo (último de dentro do plano) e mostra o ${quadroMostrado(l.t)} (t=${l.t.toFixed(4)})`);
+        assert.ok(dentroDoQuadro(l.t), `quadro ${l.f}: o instante ${l.t.toFixed(4)} está a menos de 0,5 ms da borda do quadro — o navegador pode mostrar o vizinho`);
+    }
+}
+
+caso("Cauda com hard_boundaries: o plano que sai congela no ÚLTIMO quadro de dentro (out − 1), não no primeiro de fora", () => {
     const player = new ProgramPlayer();
     const el = criarVideo(100);
     const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 0, outFrame: 60, in: 0, out: 2, hard_boundaries: true });
     const linhas = tocar(player, el, a, 60 - 5, 60 + meiaFusao);
-    for (const l of linhas.filter(l => l.f >= 60)) {
-        assert.ok(Math.abs(l.t - 2) <= 1.5 / FPS && l.parado, `quadro ${l.f}: t=${l.t.toFixed(3)} parado=${l.parado} (devia congelar em 2 s)`);
+    for (const l of linhas.filter(l => l.f >= 60)) assert.ok(l.parado, `quadro ${l.f}: devia estar pausado`);
+    conferirCaudaCongelada(linhas, 59, 60);
+    // o último quadro de dentro (59) ainda é tocado normalmente
+    const ult = linhas.find(l => l.f === 59);
+    assert.equal(quadroMostrado(ult.t), 59, "quadro 59 da timeline mostra o quadro 59 do arquivo");
+});
+
+caso("Cauda com hard_boundaries com a agulha PARADA em cada quadro da fusão: mostra o quadro out − 1", () => {
+    const player = new ProgramPlayer();
+    const el = criarVideo(100);
+    const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 0, outFrame: 60, in: 0, out: 2, hard_boundaries: true });
+    player.isPlaying = false;
+    const linhas = [];
+    for (let f = 55; f <= 60 + meiaFusao; f++) {
+        player._prepareBuffer(el, a, f, true);
+        linhas.push({ f, t: el.currentTime, parado: el.paused });
     }
+    for (const l of linhas.filter(l => l.f <= 59)) assert.equal(quadroMostrado(l.t), l.f, `quadro ${l.f}: seguiu a agulha`);
+    conferirCaudaCongelada(linhas, 59, 60);
+});
+
+caso("Cauda com hard_boundaries tocando a 2x (velocidade do player): congela no quadro out − 1", () => {
+    const player = new ProgramPlayer();
+    player.playbackSpeed = 2;
+    const el = criarVideo(100);
+    const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 0, outFrame: 60, in: 0, out: 2, hard_boundaries: true });
+    player._prepareBuffer(el, a, 60 - 6, false);
+    player.isPlaying = true;
+    const linhas = [];
+    // a 2x a agulha anda 2 quadros por passo; o relógio do <video> anda junto (taxa 2)
+    for (let f = 60 - 6; f <= 60 + meiaFusao; f += 2) {
+        player._prepareBuffer(el, a, f, true);
+        linhas.push({ f, t: el.currentTime, parado: el.paused });
+        el.avancar(2 / FPS / 2);
+    }
+    conferirCaudaCongelada(linhas, 59, 60);
+});
+
+caso("Cauda com hard_boundaries e plano a 2x: congela no quadro out − 1", () => {
+    const player = new ProgramPlayer();
+    const el = criarVideo(100);
+    const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 0, outFrame: 120, in: 0, out: 2, speed: 2, hard_boundaries: true });
+    const linhas = tocar(player, el, a, 60 - 5, 60 + meiaFusao);
+    conferirCaudaCongelada(linhas, 59, 60);
 });
 
 caso("Cauda com sobra no arquivo continua tocando por cima do corte", () => {
@@ -327,6 +386,43 @@ caso("Plano invertido: continua pausado e seguindo a agulha (não é tocado)", (
     for (const l of linhas) {
         assert.ok(l.parado, `quadro ${l.f}: plano invertido nunca toca`);
         assert.ok(Math.abs(l.t - l.alvo) <= 1.5 / FPS, `quadro ${l.f}: t=${l.t.toFixed(3)} alvo=${l.alvo.toFixed(3)}`);
+    }
+});
+
+// Plano INVERTIDO na fusão: o export trata como sem sobra (grafo_video.py: `hard_boundaries or reverso`) e congela a borda:
+// o que sai fica no `in` (último quadro tocado), o que entra fica em `out − 1` (primeiro quadro tocado).
+caso("Plano invertido SAINDO da fusão: congela no `in` (último quadro tocado), não segue para antes dele", () => {
+    const player = new ProgramPlayer();
+    const el = criarVideo(100);
+    const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 60, outFrame: 120, in: 2, out: 4, reverse: true });
+    const linhas = [];
+    for (let f = 55; f <= 60 + meiaFusao; f++) { player._prepareBuffer(el, a, f, true); linhas.push({ f, t: el.currentTime }); }
+    for (const l of linhas.filter(l => l.f >= 59)) assert.equal(quadroMostrado(l.t), 60, `quadro ${l.f}: devia mostrar o quadro 60 (o \`in\`) e mostra o ${quadroMostrado(l.t)}`);
+    for (const l of linhas.filter(l => l.f < 59)) assert.equal(quadroMostrado(l.t), 119 - l.f, `quadro ${l.f}: dentro do plano segue a agulha para trás`);
+});
+
+caso("Plano invertido ENTRANDO na fusão: congela em `out − 1` (primeiro quadro tocado), não começa depois dele", () => {
+    const player = new ProgramPlayer();
+    const el = criarVideo(100);
+    const b = criarPlano({ id: "c_b", timelineStartFrame: 60, inFrame: 60, outFrame: 120, in: 2, out: 4, reverse: true });
+    const linhas = [];
+    for (let f = 60 - meiaFusao; f <= 60 + 8; f++) { player._prepareBuffer(el, b, f, true); linhas.push({ f, t: el.currentTime }); }
+    for (const l of linhas.filter(l => l.f <= 60)) assert.equal(quadroMostrado(l.t), 119, `quadro ${l.f}: devia mostrar o quadro 119 (out − 1) e mostra o ${quadroMostrado(l.t)}`);
+    for (const l of linhas.filter(l => l.f > 60)) assert.equal(quadroMostrado(l.t), 119 - (l.f - 60), `quadro ${l.f}: dentro do plano segue a agulha para trás`);
+});
+
+caso("Fora da fusão nada muda: plano invertido dentro do trecho e shuttle para trás de plano normal", () => {
+    const player = new ProgramPlayer();
+    const rev = criarPlano({ id: "c_r", timelineStartFrame: 10, inFrame: 60, outFrame: 120, in: 2, out: 4, reverse: true });
+    for (let f = 10; f < 70; f++) {
+        const esperado = 4 - 1 / FPS - (f - 10) / FPS;
+        assert.ok(Math.abs(player._targetSecondsFor(rev, f) - esperado) < 1e-9, `invertido, quadro ${f}`);
+    }
+    const normal = criarPlano({ id: "c_n", timelineStartFrame: 10, inFrame: 60, outFrame: 120, in: 2, out: 4 });
+    player.playbackSpeed = -1;
+    for (let f = 10; f < 70; f++) {
+        const esperado = 2 + (f - 10) / FPS;
+        assert.ok(Math.abs(player._targetSecondsFor(normal, f) - esperado) < 1e-9, `normal com shuttle para trás, quadro ${f}`);
     }
 });
 
