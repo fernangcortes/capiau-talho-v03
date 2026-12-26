@@ -2288,9 +2288,12 @@ export class PanelsManager {
     }
 
     async runClustering(triggerEl = null) {
+        // Antes de agrupar: o que será refeito e o que fica (vínculos feitos à mão não se perdem)
+        let previa = null;
+        try { previa = await CapIAuAPI.previewClusterThemes(STATE.currentProjectId); } catch (_) { /* sem prévia: pergunta só o básico */ }
         const ok = await showConfirmModal({
             title: "Agrupamento Temático por IA",
-            message: "IA analisará todas as falas das entrevistas gravadas para agrupar temas em comum. Prosseguir?",
+            message: this.mensagemDoAgrupamento(previa),
             confirmText: "Agrupar Temas",
             cancelText: "Cancelar",
             danger: false,
@@ -2301,6 +2304,36 @@ export class PanelsManager {
             alert("Clustering temático iniciado em background.");
             this.loadThemes();
         }
+    }
+
+    // Texto da confirmação do agrupamento (item 16): quantos vínculos são refeitos e quantos ficam.
+    mensagemDoAgrupamento(p) {
+        const base = "IA analisará todas as falas das entrevistas gravadas para agrupar temas em comum.";
+        if (!p) return `${base} Prosseguir?`;
+        const n = (x, um, varios) => `${x} ${x === 1 ? um : varios}`;
+        const linhas = [
+            base,
+            "",
+            `Serão refeitos: ${n(p.automaticos, "vínculo automático", "vínculos automáticos")}.`,
+            `Ficam como estão: ${n(p.manuais, "vínculo feito à mão", "vínculos feitos à mão")}.`,
+        ];
+        if (p.exclusoes) linhas.push(`${n(p.exclusoes, "trecho que você tirou de um tema não volta", "trechos que você tirou de um tema não voltam")} a ele.`);
+        if (p.temas_fixados) linhas.push(`${n(p.temas_fixados, "tema fixado mantém", "temas fixados mantêm")} nome, descrição e centro.`);
+        if (p.automaticos && !p.manuais) linhas.push("", "Vínculos de antes desta versão contam como automáticos: não dá para saber quais foram feitos à mão.");
+        linhas.push("", "Prosseguir?");
+        return linhas.join("\n");
+    }
+
+    mensagemDoErro(e) {
+        try {
+            const d = JSON.parse(e.message)?.detail;
+            if (typeof d === "string" && d) return d;
+        } catch (_) { /* corpo que não é JSON */ }
+        return e?.message || "Erro inesperado.";
+    }
+
+    atributoSeguro(txt) {
+        return this.escapeHtml(txt).replace(/"/g, "&quot;");
     }
 
     getThemesContainer() {
@@ -2326,6 +2359,117 @@ export class PanelsManager {
         } else {
             this.renderThemesList();
         }
+    }
+
+    avisarTema(msg, tipo = "info", alvo = null) {
+        if (window.showToast) window.showToast(msg, tipo, alvo || undefined);
+        else if (tipo === "error") alert(msg);
+    }
+
+    async alternarTemaFixado(t, botao) {
+        try {
+            await CapIAuAPI.updateTheme(t.id, { pinned: !t.pinned });
+            this.avisarTema(t.pinned ? `Tema "${t.title}" solto.` : `Tema "${t.title}" fixado.`, "success", botao);
+            await this.loadThemes();
+        } catch (e) {
+            this.avisarTema(`Não foi possível ${t.pinned ? "soltar" : "fixar"} o tema: ${this.mensagemDoErro(e)}`, "error", botao);
+        }
+    }
+
+    // O editor abre dentro do próprio cartão (empurra o que vem depois, não sobrepõe nada)
+    _abrirEditorDoCartao(card, html) {
+        const ed = card.querySelector(".theme-card-editor");
+        if (!ed) return null;
+        ed.innerHTML = html;
+        ed.style.display = "flex";
+        return ed;
+    }
+
+    _fecharEditorDoCartao(card) {
+        const ed = card.querySelector(".theme-card-editor");
+        if (ed) { ed.style.display = "none"; ed.innerHTML = ""; }
+    }
+
+    abrirRenomearTema(t, card) {
+        const ed = this._abrirEditorDoCartao(card, `
+            <label style="font-size: var(--fs-9); color: var(--text-muted);">Novo nome do tema</label>
+            <input type="text" class="theme-rename-input" maxlength="120" spellcheck="false" autocomplete="off" value="${this.atributoSeguro(t.title)}" style="width:100%; box-sizing:border-box; background: var(--t-surface-1, rgba(0,0,0,0.5)); color: var(--text-primary); border:1px solid var(--accent); border-radius:4px; padding: var(--sp-4) var(--sp-6); font-size: var(--fs-11); font-family: inherit; outline: none;">
+            <div class="theme-editor-erro" role="alert" style="display:none; font-size: var(--fs-10); color: var(--color-rose); line-height: 1.35;"></div>
+            <div style="display:flex; gap:var(--sp-6);">
+                <button class="btn-primary theme-rename-ok" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; border-radius: 4px; cursor: pointer; border: none;">Salvar nome</button>
+                <button class="btn-secondary theme-rename-cancel" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; border-radius: 4px; cursor: pointer; border: 1px solid var(--border-glass); color: var(--text-primary);">Cancelar</button>
+            </div>`);
+        if (!ed) return;
+        const input = ed.querySelector(".theme-rename-input");
+        const erro = ed.querySelector(".theme-editor-erro");
+        const salvar = async () => {
+            const novo = input.value.trim();
+            erro.style.display = "none";
+            if (!novo) { erro.textContent = "O nome do tema não pode ficar vazio."; erro.style.display = "block"; return; }
+            if (novo === t.title) { this._fecharEditorDoCartao(card); return; }
+            try {
+                await CapIAuAPI.updateTheme(t.id, { title: novo });
+                this.avisarTema(`Tema renomeado para "${novo}".`, "success", ed);
+                await this.loadThemes();
+            } catch (e) {
+                // Nome repetido volta como aviso claro do servidor, sem sair do editor
+                erro.textContent = this.mensagemDoErro(e);
+                erro.style.display = "block";
+                input.focus();
+            }
+        };
+        ed.querySelector(".theme-rename-ok").addEventListener("click", (e) => { e.stopPropagation(); salvar(); });
+        ed.querySelector(".theme-rename-cancel").addEventListener("click", (e) => { e.stopPropagation(); this._fecharEditorDoCartao(card); });
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); salvar(); }
+            else if (e.key === "Escape") { e.preventDefault(); this._fecharEditorDoCartao(card); }
+        });
+        input.focus();
+        input.select();
+    }
+
+    abrirJuntarTema(t, card, todos) {
+        const outros = (todos || []).filter(o => o.id !== t.id);
+        if (!outros.length) { this.avisarTema("Não há outro tema para juntar.", "info"); return; }
+        const opcoes = outros.map(o => `<option value="${o.id}">${this.escapeHtml(o.title)} (${o.segments_count || 0} trechos)</option>`).join("");
+        const ed = this._abrirEditorDoCartao(card, `
+            <label style="font-size: var(--fs-9); color: var(--text-muted);">Juntar "${this.escapeHtml(t.title)}" em:</label>
+            <select class="theme-merge-select nle-select" style="width:100%; box-sizing:border-box; padding: var(--sp-4) var(--sp-6); border-radius: 4px; border: 1px solid var(--border-glass); background: var(--t-surface-1, rgba(0,0,0,0.4)); color: var(--text-primary); font-size: var(--fs-10);">${opcoes}</select>
+            <div class="theme-editor-erro" role="alert" style="display:none; font-size: var(--fs-10); color: var(--color-rose); line-height: 1.35;"></div>
+            <div style="display:flex; gap:var(--sp-6);">
+                <button class="btn-primary theme-merge-ok" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; border-radius: 4px; cursor: pointer; border: none;">Juntar…</button>
+                <button class="btn-secondary theme-merge-cancel" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; border-radius: 4px; cursor: pointer; border: 1px solid var(--border-glass); color: var(--text-primary);">Cancelar</button>
+            </div>`);
+        if (!ed) return;
+        const sel = ed.querySelector(".theme-merge-select");
+        const erro = ed.querySelector(".theme-editor-erro");
+        ed.querySelector(".theme-merge-cancel").addEventListener("click", (e) => { e.stopPropagation(); this._fecharEditorDoCartao(card); });
+        ed.querySelector(".theme-merge-ok").addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const destino = outros.find(o => String(o.id) === sel.value);
+            if (!destino) return;
+            const n = t.segments_count || 0;
+            const ok = await showConfirmModal({
+                title: "Juntar temas",
+                message: `${n} ${n === 1 ? "trecho de" : "trechos de"} "${t.title}" ${n === 1 ? "passa" : "passam"} para "${destino.title}", que mantém o nome e a descrição.\n` +
+                    `O tema "${t.title}" deixa de existir. Os trechos que você pôs ou tirou à mão vão juntos.${t.pinned ? `\n"${destino.title}" passa a ficar fixado, porque "${t.title}" estava.` : ""}\n\nJuntar?`,
+                confirmText: "Juntar",
+                cancelText: "Cancelar",
+                danger: true,
+                target: ed
+            });
+            if (!ok) return;
+            try {
+                const r = await CapIAuAPI.mergeTheme(t.id, destino.id);
+                const moved = r.trechos_que_mudaram_de_lugar ?? n;
+                this.avisarTema(`${moved} ${moved === 1 ? "trecho passou" : "trechos passaram"} para "${destino.title}".`, "success");
+                await this.loadThemes();
+            } catch (err) {
+                erro.textContent = this.mensagemDoErro(err);
+                erro.style.display = "block";
+            }
+        });
+        sel.focus();
     }
 
     async loadThemes() {
@@ -2386,20 +2530,35 @@ export class PanelsManager {
                 ? `<span style="font-size: var(--fs-9); color: var(--color-emerald); background: var(--t-tint-2, rgba(16,185,129,0.1)); border: 1px solid var(--t-line-strong, rgba(16,185,129,0.25)); border-radius: 10px; padding: var(--sp-1) var(--sp-6); font-weight: 600;">${t.segments_count} trechos</span>`
                 : "";
 
+            const fixado = !!t.pinned;
+            const tituloSeguro = this.escapeHtml(t.title);
+            card.dataset.themeId = t.id;
             card.innerHTML = `
-                <h4 style="color: var(--accent); margin: 0; font-size: var(--fs-12); font-weight: 600; display:flex; align-items:center; gap:var(--sp-6); width: 100%;"><i class="fa-solid fa-brain"></i> <span style="flex:1;">${t.title}</span> ${segmentsBadge}</h4>
-                <p style="font-size: var(--fs-11); color: var(--text-secondary); margin: 0; line-height: 1.4; text-align: left;">${t.description}</p>
+                <h4 class="theme-card-title" style="color: var(--accent); margin: 0; font-size: var(--fs-12); font-weight: 600; display:flex; align-items:center; gap:var(--sp-6); width: 100%;"><i class="fa-solid ${fixado ? "fa-thumbtack" : "fa-brain"}" ${fixado ? 'title="Tema fixado: o agrupamento por IA não muda o nome, a descrição nem o centro dele."' : ""}></i> <span class="theme-card-title-text" style="flex:1;">${tituloSeguro}</span> ${segmentsBadge}</h4>
+                <p style="font-size: var(--fs-11); color: var(--text-secondary); margin: 0; line-height: 1.4; text-align: left;">${this.escapeHtml(t.description || "")}</p>
                 <div style="display:flex; gap:var(--sp-6); margin-top:var(--sp-6); width: 100%; flex-wrap: wrap;">
                     ${t.segments_count ? `<button class="btn-secondary btn-theme-segments" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; color: var(--color-emerald); border: 1px solid var(--t-line-strong, rgba(16,185,129,0.3)); background: var(--t-tint-1, rgba(16,185,129,0.06));" data-theme-id="${t.id}">
                         <i class="fa-solid fa-clock"></i> Ver Trechos
                     </button>` : ""}
-                    <button class="btn-primary btn-theme-search" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; border: none;" data-title="${t.title}">
+                    <button class="btn-primary btn-theme-search" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; border: none;" data-title="${this.atributoSeguro(t.title)}">
                         <i class="fa-solid fa-magnifying-glass"></i> Buscar Cortes
                     </button>
-                    <button class="btn-secondary btn-theme-chat" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; color: var(--text-primary); border: none;" data-title="${t.title}">
+                    <button class="btn-secondary btn-theme-chat" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; color: var(--text-primary); border: none;" data-title="${this.atributoSeguro(t.title)}">
                         <i class="fa-solid fa-comments"></i> Perguntar IA
                     </button>
                 </div>
+                <div class="theme-card-manage" style="display:flex; gap:var(--sp-6); width: 100%; flex-wrap: wrap;">
+                    <button class="btn-secondary btn-theme-pin" aria-pressed="${fixado}" title="${fixado ? "Soltar o tema: o próximo agrupamento volta a poder ajustá-lo." : "Fixar o tema: o agrupamento por IA não muda o nome, a descrição nem o centro dele."}" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; border: 1px solid var(--border-glass); color: ${fixado ? "var(--accent)" : "var(--text-primary)"};">
+                        <i class="fa-solid fa-thumbtack"></i> ${fixado ? "Soltar" : "Fixar"}
+                    </button>
+                    <button class="btn-secondary btn-theme-rename" title="Trocar o nome do tema" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; border: 1px solid var(--border-glass); color: var(--text-primary);">
+                        <i class="fa-solid fa-pen"></i> Renomear
+                    </button>
+                    ${filtered.length > 1 || themes.length > 1 ? `<button class="btn-secondary btn-theme-merge" title="Juntar este tema em outro: os trechos vão para o outro tema" style="padding: var(--sp-4) var(--sp-8); font-size: var(--fs-9); height: 22px; display: flex; align-items: center; gap: var(--sp-4); border-radius: 4px; cursor: pointer; border: 1px solid var(--border-glass); color: var(--text-primary);">
+                        <i class="fa-solid fa-code-merge"></i> Juntar em…
+                    </button>` : ""}
+                </div>
+                <div class="theme-card-editor" style="display:none; width: 100%; flex-direction: column; gap: var(--sp-4);"></div>
                 <div class="theme-segments-list" style="display: none; width: 100%; margin-top: var(--sp-6); flex-direction: column; gap: var(--sp-4); max-height: 220px; overflow-y: auto;"></div>
             `;
 
@@ -2460,6 +2619,23 @@ export class PanelsManager {
                     } catch (err) {
                         listEl.innerHTML = `<span style="font-size: var(--fs-10); color: var(--color-rose);">Erro ao carregar trechos.</span>`;
                     }
+                });
+            }
+
+            // Cuidar do tema pela tela (item 21): fixar, renomear, juntar
+            card.querySelector(".btn-theme-pin").addEventListener("click", (e) => {
+                e.stopPropagation();
+                this.alternarTemaFixado(t, e.currentTarget);
+            });
+            card.querySelector(".btn-theme-rename").addEventListener("click", (e) => {
+                e.stopPropagation();
+                this.abrirRenomearTema(t, card);
+            });
+            const mergeBtn = card.querySelector(".btn-theme-merge");
+            if (mergeBtn) {
+                mergeBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    this.abrirJuntarTema(t, card, themes);
                 });
             }
 

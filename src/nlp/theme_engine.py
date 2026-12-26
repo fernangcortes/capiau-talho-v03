@@ -18,6 +18,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from src.config import CONFIG
 from src.core.exceptions import ThemeNamingError
 from src.db.connection import get_db
+from src.db.repositories import theme_links
 from src.nlp.prompt_templates import get_theme_naming_prompt
 from src.nlp.json_parser import extract_json_from_markdown
 from src.search.fatiador_falas import fatiar_falas
@@ -449,10 +450,12 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     with get_db() as conn:
         cursor = conn.cursor()
 
-        # Rodada de clustering é um REBUILD completo do mapa temático:
-        # todos os segmentos são regenerados (evita segmentos órfãos de rodadas
-        # anteriores apontando itens que agora pertencem a outro tema)
-        cursor.execute("DELETE FROM theme_segment WHERE project_id = ?", (project_id,))
+        # A rodada refaz o mapa AUTOMÁTICO (evita segmentos órfãos de rodadas anteriores
+        # apontando itens que agora pertencem a outro tema), mas não toca no que a pessoa
+        # arrumou: vínculos 'manual' ficam e o que ela tirou de um tema não volta a ele.
+        exclusoes = theme_links.carregar_exclusoes(conn, project_id)
+        manuais = theme_links.carregar_vinculos_manuais(conn, project_id)
+        cursor.execute("DELETE FROM theme_segment WHERE project_id = ? AND origem = 'auto'", (project_id,))
 
         for cid, idxs in clusters.items():
             centroid = vectors[idxs].mean(axis=0)
@@ -496,8 +499,14 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
                     )
                 print(f"[THEME] Cluster {cid} fundido ao tema existente ID {theme_id} ({len(idxs)} segmentos)")
 
+            gravados = 0
             for i in idxs:
                 it = items[i]
+                intervalo = (it["video_id"], it["photo_id"], it["start_time"], it["end_time"])
+                if theme_links.item_ja_decidido(exclusoes.get(theme_id, ()), *intervalo):
+                    continue  # a pessoa tirou este trecho deste tema
+                if theme_links.item_ja_decidido(manuais.get(theme_id, ()), *intervalo):
+                    continue  # já está neste tema, à mão
                 cursor.execute("""
                     INSERT INTO theme_segment (theme_id, project_id, video_id, photo_id, start_time, end_time, speaker_id, text_excerpt, relevance)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -507,6 +516,7 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
                     it["text"][:300], 1.0
                 ))
                 total_segments += 1
+                gravados += 1
 
                 # Mantém o grafo relacional legado consistente
                 if it["video_id"]:
@@ -516,7 +526,7 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
                         "belongs_to_theme", "theme", str(theme_id)
                     )
 
-            created_themes.append({"id": theme_id, "title": title, "description": description, "segments": len(idxs)})
+            created_themes.append({"id": theme_id, "title": title, "description": description, "segments": gravados})
 
         conn.commit()
 
@@ -629,18 +639,17 @@ def merge_similar_themes(project_id: int) -> int:
                 key=lambda i: (-int(themes[i]["pinned"] or 0), -themes[i]["seg_count"], themes[i]["id"])
             )
             canon = themes[members_sorted[0]]
-            dups = [themes[i] for i in members_sorted[1:]]
+            # Um tema fixado nunca é absorvido (dois fixados podem cair no mesmo grupo por um
+            # terceiro tema parecido com os dois: nenhum dos dois some)
+            dups = [themes[i] for i in members_sorted[1:] if not themes[i]["pinned"]]
+            if not dups:
+                continue
 
             centroids = [c for c in [canon["centroid"]] + [d["centroid"] for d in dups] if c is not None]
 
             for dup in dups:
-                cursor.execute("UPDATE theme_segment SET theme_id = ? WHERE theme_id = ?", (canon["id"], dup["id"]))
-                cursor.execute("UPDATE transcript_theme SET theme_id = ? WHERE theme_id = ?", (canon["id"], dup["id"]))
-                cursor.execute("""
-                    UPDATE OR IGNORE relation SET object_id = ?
-                    WHERE project_id = ? AND object_type = 'theme' AND object_id = ?
-                """, (str(canon["id"]), project_id, str(dup["id"])))
-                cursor.execute("DELETE FROM theme WHERE id = ?", (dup["id"],))
+                # Vínculos (com a origem), exclusões, transcrições e relações vão juntos
+                theme_links.absorver_tema(conn, project_id, canon["id"], dup["id"])
                 merged_count += 1
                 print(f"[THEME] Fusão: \"{dup['title']}\" -> \"{canon['title']}\"")
 
@@ -710,12 +719,17 @@ def assign_media_to_themes(project_id: int, video_id: Optional[int] = None, phot
     created = 0
     with get_db() as conn:
         cursor = conn.cursor()
+        exclusoes = theme_links.carregar_exclusoes(conn, project_id)
         for i, it in enumerate(items):
             best_idx = int(np.argmax(sims[i]))
             best_sim = float(sims[i][best_idx])
             if best_sim < THEME_MATCH_THRESHOLD:
                 continue
             theme_id = themes[best_idx]["id"]
+            # O que a pessoa tirou deste tema não volta a ele
+            if theme_links.item_ja_decidido(exclusoes.get(theme_id, ()), it["video_id"], it["photo_id"],
+                                            it["start_time"], it["end_time"]):
+                continue
 
             # Não duplica segmento já registrado
             cursor.execute("""

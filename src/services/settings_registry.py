@@ -412,6 +412,13 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {
+        "key": "segment.keyframe_cut_min_diff", "type": "float", "default": 8.0, "min": 0.0, "max": 40.0, "step": 1.0,
+        "label": "Segmentação: conferir cortes colados na compressão",
+        "help": "O vídeo comprimido renova o grão da imagem de tempos em tempos, e isso pode parecer um corte. Um corte nesse ponto só vale se a imagem mudar de verdade. Maior = descarta mais; 0 = desliga a conferência e aceita todos os cortes.",
+        "help_tech": "diferença média (0–255) entre miniaturas 32×18 em cinza, no quadro antes e depois de cada corte que cai num quadro-chave (ffprobe). Falsos medidos <= ~6; cortes reais >= 30.",
+        "category": "vision", "level": "pro", "scope": "both", "requires_reprocess": True,
+    },
+    {
         "key": "segment.min_beat_shot_s", "type": "int", "default": 20, "min": 5, "max": 120, "step": 5,
         "label": "Segmentação: duração mín. p/ dividir em beats (s)",
         "help": "Planos mais longos que isso são subdivididos quando o conteúdo visual muda (câmera na mão, plano-sequência).",

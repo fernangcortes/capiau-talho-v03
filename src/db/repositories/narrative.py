@@ -351,7 +351,7 @@ class NarrativeRepository:
     def get_themes(conn: sqlite3.Connection, project_id: int) -> List[Dict[str, Any]]:
         """Retorna todos os temas narrativos associados ao projeto."""
         cursor = conn.cursor()
-        cursor.execute("SELECT id, title, description FROM theme WHERE project_id = ? ORDER BY title", (project_id,))
+        cursor.execute("SELECT id, title, description, IFNULL(pinned, 0) AS pinned FROM theme WHERE project_id = ? ORDER BY title", (project_id,))
         return [dict(r) for r in cursor.fetchall()]
 
     @staticmethod
@@ -484,17 +484,14 @@ class NarrativeRepository:
 
     @staticmethod
     def add_theme_segment_manual(conn: sqlite3.Connection, theme_id: int, project_id: int, video_id: int, start_time: float, end_time: float, speaker_id: str, text_excerpt: str) -> int:
-        """Cria uma associação manual entre vídeo e tema."""
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, speaker_id, text_excerpt, relevance)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1.0)
-        """, (theme_id, project_id, video_id, start_time, end_time, speaker_id, text_excerpt))
-        return cursor.lastrowid
+        """Cria uma associação manual entre vídeo e tema (origem 'manual'; desfaz a exclusão do trecho)."""
+        from src.db.repositories import theme_links
+        return theme_links.adicionar_vinculo_manual(
+            conn, theme_id, project_id, video_id, start_time, end_time, speaker_id, text_excerpt)
 
     @staticmethod
     def delete_theme_segment(conn: sqlite3.Connection, segment_id: int) -> None:
-        """Remove a associação entre trecho de vídeo e tema."""
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM theme_segment WHERE id = ?", (segment_id,))
+        """Remove a associação entre trecho e tema e lembra que a pessoa o tirou (não volta no reagrupamento)."""
+        from src.db.repositories import theme_links
+        theme_links.remover_vinculo(conn, segment_id)
 

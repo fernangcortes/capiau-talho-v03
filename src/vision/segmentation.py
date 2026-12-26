@@ -3,6 +3,8 @@
 Etapa 2 (E2.A) do plano de implementação. Roda 100% local (PySceneDetect + OpenCV),
 preferencialmente sobre o proxy 720p para velocidade. Nenhuma chamada de API.
 """
+import json
+import subprocess
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Callable
 
@@ -11,11 +13,100 @@ import numpy as np
 from scenedetect import open_video, SceneManager, ContentDetector, AdaptiveDetector
 
 
-def detect_shots(video_path: Path, threshold: float = 27.0) -> List[Dict[str, float]]:
+# Defeito 15 (25/12/2026): o encoder renova o grão da imagem a cada quadro-chave do proxy, e o
+# detector (sobretudo o AdaptiveDetector) lê esse salto como corte. No vídeo 551 (depoimento de
+# 1 h numa câmera parada) 164 dos 174 cortes caíam num quadro-chave. Um corte de verdade que cai
+# num quadro-chave muda a imagem inteira; o falso muda só o grão. Por isso só os cortes que
+# coincidem com um quadro-chave passam por uma segunda checagem barata, e é ela que decide.
+DIFERENCA_MIN_PADRAO = 8.0   # escala 0–255; falsos medidos <= ~6 (mediana 0,8), reais >= 30
+_MINIATURA = (32, 18)
+
+
+def _tempos_dos_quadros_chave(video_path: Path) -> Optional[List[float]]:
+    """Instantes (s) dos quadros-chave do vídeo, lidos dos pacotes (sem decodificar).
+    None se o ffprobe não está disponível ou falha: quem chama não descarta nada."""
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "packet=pts_time,flags", "-of", "json", str(video_path)],
+            capture_output=True, text=True, timeout=600,
+        )
+        if r.returncode != 0:
+            return None
+        pacotes = json.loads(r.stdout or "{}").get("packets", [])
+        return sorted(float(p["pts_time"]) for p in pacotes if "K" in (p.get("flags") or "") and "pts_time" in p)
+    except Exception:
+        return None
+
+
+def _diferenca_estrutural(a_bgr: np.ndarray, b_bgr: np.ndarray) -> float:
+    """Diferença média (0–255) entre duas imagens em cinza reduzidas a 32×18.
+    A redução apaga o grão e a textura fina; sobra a estrutura (composição, luz, cena)."""
+    def _mini(x: np.ndarray) -> np.ndarray:
+        g = cv2.cvtColor(x, cv2.COLOR_BGR2GRAY) if x.ndim == 3 else x
+        return cv2.resize(g, _MINIATURA, interpolation=cv2.INTER_AREA).astype(np.float32)
+    return float(np.mean(np.abs(_mini(a_bgr) - _mini(b_bgr))))
+
+
+def _diferenca_estrutural_no_corte(video_path: Path, corte_s: float, fps: float) -> Optional[float]:
+    """Compara o último quadro antes do corte com o primeiro depois dele. None se não deu para ler."""
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        if not cap.isOpened():
+            return None
+        quadros = []
+        for t in (corte_s - 1.5 / fps, corte_s + 0.5 / fps):
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(t, 0.0) * 1000.0)
+            ok, f = cap.read()
+            if not ok or f is None:
+                return None
+            quadros.append(f)
+        return _diferenca_estrutural(quadros[0], quadros[1])
+    finally:
+        cap.release()
+
+
+def _descartar_cortes_de_compressao(video_path: Path, shots: List[Dict[str, float]], fps: float,
+                                    min_diff: float) -> List[Dict[str, float]]:
+    """Tira da lista os cortes que caem num quadro-chave e não mudam a imagem de verdade."""
+    if min_diff <= 0 or len(shots) < 2 or fps <= 0:
+        return shots
+    chaves = _tempos_dos_quadros_chave(video_path)
+    if not chaves:
+        return shots
+    tol = 1.5 / fps
+    import bisect
+
+    def _perto_de_chave(t: float) -> bool:
+        i = bisect.bisect_left(chaves, t)
+        return any(0 <= j < len(chaves) and abs(chaves[j] - t) <= tol for j in (i - 1, i))
+
+    fronteiras = [s["start"] for s in shots[1:]]
+    manter = []
+    for t in fronteiras:
+        if not _perto_de_chave(t):
+            manter.append(t)
+            continue
+        d = _diferenca_estrutural_no_corte(video_path, t, fps)
+        if d is None or d >= min_diff:
+            manter.append(t)
+    if len(manter) == len(fronteiras):
+        return shots
+    inicios = [shots[0]["start"]] + manter
+    fim = shots[-1]["end"]
+    novos = [{"start": ini, "end": (inicios[i + 1] if i + 1 < len(inicios) else fim)} for i, ini in enumerate(inicios)]
+    print(f"[Segmentation] {len(fronteiras) - len(manter)} corte(s) de compressão descartado(s) em {video_path.name}")
+    return novos
+
+
+def detect_shots(video_path: Path, threshold: float = 27.0,
+                 keyframe_cut_min_diff: float = DIFERENCA_MIN_PADRAO) -> List[Dict[str, float]]:
     """Detecta cortes de cena (shots) usando ContentDetector + AdaptiveDetector.
 
     Retorna lista de {'start', 'end'} em segundos. Lista vazia = falha ou
     nenhum corte detectado (o chamador trata como shot único).
+    `keyframe_cut_min_diff`: cortes colados num quadro-chave da compressão só valem se a imagem
+    mudar de verdade (diferença estrutural >= este valor, 0–255). 0 desliga a checagem.
     """
     if not video_path.exists():
         print(f"[Segmentation] Arquivo não encontrado: {video_path}")
@@ -28,6 +119,7 @@ def detect_shots(video_path: Path, threshold: float = 27.0) -> List[Dict[str, fl
         manager.add_detector(AdaptiveDetector())
         manager.detect_scenes(video, show_progress=False)
         scene_list = manager.get_scene_list()
+        fps = float(getattr(video, "frame_rate", 0) or 0)
 
         if not scene_list:
             return []
@@ -39,6 +131,10 @@ def detect_shots(video_path: Path, threshold: float = 27.0) -> List[Dict[str, fl
             }
             for start_tc, end_tc in scene_list
         ]
+        try:
+            shots = _descartar_cortes_de_compressao(video_path, shots, fps, float(keyframe_cut_min_diff or 0))
+        except Exception as e:  # a checagem é um refinamento: se falhar, vale a detecção original
+            print(f"[Segmentation] Checagem de cortes de compressão falhou ({e}); mantendo todos.")
         print(f"[Segmentation] Detectados {len(shots)} shots para: {video_path.name}")
         return shots
     except Exception as e:
@@ -254,6 +350,7 @@ def segment_video(
     embed_fn: Optional[Callable[[np.ndarray], np.ndarray]] = None,
     detect_beats_enabled: bool = True,
     shots: Optional[List[Dict[str, float]]] = None,
+    keyframe_cut_min_diff: float = DIFERENCA_MIN_PADRAO,
 ) -> List[Dict[str, Any]]:
     """Orquestra shots + beats + movimento e devolve a lista final de segmentos.
 
@@ -265,7 +362,7 @@ def segment_video(
     evitam decodificar o vídeo de novo.
     """
     if shots is None:
-        shots = detect_shots(video_path, threshold=detect_threshold)
+        shots = detect_shots(video_path, threshold=detect_threshold, keyframe_cut_min_diff=keyframe_cut_min_diff)
     if not shots:
         shots = [{"start": 0.0, "end": max(duration, 0.0)}]  # plano-sequência: 1 shot único
 

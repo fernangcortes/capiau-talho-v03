@@ -6,7 +6,7 @@ from pathlib import Path
 from src.config import CONFIG
 from src.db.backup import create_consistent_sqlite_backup
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def get_schema_version(conn: sqlite3.Connection) -> int:
@@ -285,6 +285,19 @@ CREATE TABLE IF NOT EXISTS theme_segment (
     speaker_id TEXT,
     text_excerpt TEXT, -- amostra do texto do segmento para exibicao
     relevance REAL DEFAULT 1.0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    origem TEXT NOT NULL DEFAULT 'auto' CHECK(origem IN ('auto', 'manual')) -- 'manual' = a pessoa pos; sobrevive ao reagrupar
+);
+
+-- Trechos que a pessoa TIROU de um tema: o agrupamento automatico nao os devolve ao mesmo tema
+CREATE TABLE IF NOT EXISTS theme_segment_exclusao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    theme_id INTEGER NOT NULL REFERENCES theme(id) ON DELETE CASCADE,
+    video_id INTEGER REFERENCES video(id) ON DELETE CASCADE,
+    photo_id INTEGER REFERENCES photo(id) ON DELETE CASCADE,
+    start_time REAL,
+    end_time REAL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -430,6 +443,7 @@ CREATE INDEX IF NOT EXISTS idx_mention_video ON entity_mention(video_id, timesta
 CREATE INDEX IF NOT EXISTS idx_mention_photo ON entity_mention(photo_id);
 CREATE INDEX IF NOT EXISTS idx_theme_segment_theme ON theme_segment(theme_id);
 CREATE INDEX IF NOT EXISTS idx_theme_segment_video ON theme_segment(video_id);
+CREATE INDEX IF NOT EXISTS idx_theme_segment_exclusao_theme ON theme_segment_exclusao(theme_id);
 CREATE INDEX IF NOT EXISTS idx_triage_feedback_project ON triage_feedback(project_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_system1_decisao_media ON system1_decisao(project_id, media_kind, media_id, motor);
 CREATE INDEX IF NOT EXISTS idx_scene_project ON scene(project_id, doc_id, number);
@@ -1034,6 +1048,48 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """Migração versionada 2 -> 3 (só acréscimos): origem dos vínculos de tema e exclusões manuais.
+
+    - theme_segment.origem ('auto' | 'manual'): o reagrupamento só refaz os 'auto'.
+      Vínculos anteriores a esta versão não têm como ser distinguidos e entram como 'auto'.
+    - theme_segment_exclusao: o que a pessoa tirou de um tema (não volta ao mesmo tema).
+    Idempotente: rodar duas vezes não muda nada.
+    """
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA table_info(theme_segment)")
+    seg_cols = {row[1] for row in cursor.fetchall()}
+    if "origem" not in seg_cols:
+        cursor.execute(
+            "ALTER TABLE theme_segment ADD COLUMN origem TEXT NOT NULL DEFAULT 'auto' "
+            "CHECK(origem IN ('auto', 'manual'))"
+        )
+        print("[MIGRATION v3] Coluna 'origem' adicionada à tabela theme_segment (vínculos antigos = 'auto').")
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS theme_segment_exclusao (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+            theme_id INTEGER NOT NULL REFERENCES theme(id) ON DELETE CASCADE,
+            video_id INTEGER REFERENCES video(id) ON DELETE CASCADE,
+            photo_id INTEGER REFERENCES photo(id) ON DELETE CASCADE,
+            start_time REAL,
+            end_time REAL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_theme_segment_exclusao_theme ON theme_segment_exclusao(theme_id)"
+    )
+
+    # Sem foreign_key_check aqui: a migração só acrescenta coluna e tabela vazia, e uma
+    # sujeira antiga de chave estrangeira no banco não pode impedir o app de abrir.
+    set_schema_version(conn, 3)
+    conn.commit()
+
+
 def init_db(db_path: Path = None):
     """Inicializa o banco de dados SQLite com as tabelas do schema e realiza migracoes dinamicas."""
     if db_path is None:
@@ -1374,13 +1430,16 @@ def init_db(db_path: Path = None):
 
         conn.commit()
 
-        # Migrações versionadas de schema (0 -> 1 -> 2)
+        # Migrações versionadas de schema (0 -> 1 -> 2 -> 3)
         current_version = get_schema_version(conn)
         if current_version < 1:
             _migrate_v0_to_v1(conn)
             current_version = 1
         if current_version < 2:
             _migrate_v1_to_v2(conn)
+            current_version = 2
+        if current_version < 3:
+            _migrate_v2_to_v3(conn)
         
         # Limpeza automática de menções órfãs/stale de rostos que foram renomeados/mesclados no passado
         try:

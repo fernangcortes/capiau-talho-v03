@@ -45,6 +45,7 @@ from src.services.ingest import IngestService, SUPPORTED_VIDEO, SUPPORTED_AUDIO,
 from src.services.pipeline import PipelineService
 from src.services.burst_service import group_photo_bursts, replicate_to_members
 from src.services.settings_service import SettingsService
+from src.services import marca_desatualizada
 from src.nlp.prompt_registry import AUDIO_CATEGORIES, TRIAGE_CATEGORIES, normalizar_categoria
 from src.services.vision_batch import run_vision_batch
 from src.search.semantic import SemanticSearch
@@ -253,8 +254,8 @@ def update_video_category(video_id: int, payload: CategoryUpdate, conn: sqlite3.
     """Correção humana de categoria: persiste com confiança 1.0, registra o
     feedback (few-shot do E2.C3) e re-deriva video_type quando aplicável."""
     cursor = conn.cursor()
-    cursor.execute("SELECT project_id, category, category_confidence, video_type, status, esforco_analisado, natureza "
-                   "FROM video WHERE id = ?", (video_id,))
+    cursor.execute("SELECT project_id, category, category_confidence, video_type, status, esforco_analisado, natureza, "
+                   "analise_desatualizada FROM video WHERE id = ?", (video_id,))
     row = cursor.fetchone()
     if not row:
         raise HTTPException(404, "Vídeo não encontrado")
@@ -274,6 +275,8 @@ def update_video_category(video_id: int, payload: CategoryUpdate, conn: sqlite3.
     derived_type = "interview" if category in ("depoimento", "locucao") else "broll"
     # Áudio não passa pela visão: não há esforço de análise para desatualizar
     desatualizada = None if audio else _analise_desatualizada(cursor, video_id, row, category)
+    # A correção da categoria recalcula só o motivo da categoria: a marca "fala corrigida" continua
+    desatualizada = marca_desatualizada.trocar_motivo_da_categoria(row["analise_desatualizada"], desatualizada)
     cursor.execute(
         "UPDATE video SET category = ?, category_confidence = 1.0, video_type = ?, analise_desatualizada = ? "
         "WHERE id = ?",

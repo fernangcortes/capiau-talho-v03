@@ -229,7 +229,7 @@ def _enqueue_qdrant_outbox(
 
 
 class SyncService:
-    # Ordem topológica das 30 tabelas pertencentes a um projeto
+    # Ordem topológica das 31 tabelas pertencentes a um projeto
     PROJECT_TABLES: Tuple[str, ...] = (
         "project",
         "media_bin",
@@ -246,6 +246,7 @@ class SyncService:
         "entity",
         "entity_mention",
         "theme_segment",
+        "theme_segment_exclusao",
         "media_segment",
         "video_keyframe",
         "triage_feedback",
@@ -286,6 +287,7 @@ class SyncService:
         "entity": "entity",
         "entity_mention": "entity_mention",
         "theme_segment": "theme_segment",
+        "theme_segment_exclusao": "theme_segment_exclusao",
         "media_segment": "media_segment",
         "video_keyframe": "video_keyframe",
         "triage_feedback": "triage_feedback",
@@ -325,7 +327,7 @@ class SyncService:
 
     @classmethod
     def get_project_all_data(cls, project_id: int) -> Optional[Dict[str, Any]]:
-        """Coleta todas as 30 tabelas relacionais do projeto e broll_frames do Qdrant."""
+        """Coleta todas as 31 tabelas relacionais do projeto e broll_frames do Qdrant."""
         with get_db() as conn:
             cursor = conn.cursor()
 
@@ -373,6 +375,7 @@ class SyncService:
                 "entity": ("SELECT * FROM entity WHERE project_id = ? ORDER BY id", (project_id,)),
                 "entity_mention": ("SELECT * FROM entity_mention WHERE project_id = ? ORDER BY id", (project_id,)),
                 "theme_segment": ("SELECT * FROM theme_segment WHERE project_id = ? ORDER BY id", (project_id,)),
+                "theme_segment_exclusao": ("SELECT * FROM theme_segment_exclusao WHERE project_id = ? ORDER BY id", (project_id,)),
                 "media_segment": ("SELECT * FROM media_segment WHERE project_id = ? ORDER BY id", (project_id,)),
                 "video_keyframe": ("SELECT * FROM video_keyframe WHERE project_id = ? ORDER BY id", (project_id,)),
                 "triage_feedback": ("SELECT * FROM triage_feedback WHERE project_id = ? ORDER BY id", (project_id,)),
@@ -788,6 +791,27 @@ class SyncService:
                         "theme_segment",
                         cols_cache["theme_segment"],
                         ts_row,
+                        overrides={
+                            "theme_id": new_th_id,
+                            "project_id": new_project_id,
+                            "video_id": video_id_map.get(int(old_vid)) if old_vid is not None else None,
+                            "photo_id": photo_id_map.get(int(old_photo)) if old_photo is not None else None,
+                        },
+                    )
+
+                # 15b. theme_segment_exclusao (o que a pessoa tirou de um tema)
+                for ex in cls._extract_table_rows(data, "theme_segment_exclusao"):
+                    old_th_id = ex.get("theme_id")
+                    new_th_id = theme_id_map.get(int(old_th_id)) if old_th_id is not None else None
+                    if not new_th_id:
+                        continue
+                    old_vid = ex.get("video_id")
+                    old_photo = ex.get("photo_id")
+                    _insert_mapped_row(
+                        cursor,
+                        "theme_segment_exclusao",
+                        cols_cache["theme_segment_exclusao"],
+                        ex,
                         overrides={
                             "theme_id": new_th_id,
                             "project_id": new_project_id,

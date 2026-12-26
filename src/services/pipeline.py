@@ -28,6 +28,7 @@ from src.nlp.prompt_templates import (
 )
 from src.nlp.prompt_registry import TRIAGE_CATEGORIES, normalizar_categoria
 from src.services.analysis_policy import get_profile
+from src.services import marca_desatualizada
 
 # Tags de categoria são proibidas como tag de busca: se quase tudo é "making of",
 # a tag não discrimina nada — a categoria vive no campo próprio (video/photo.category)
@@ -347,8 +348,11 @@ class PipelineService:
             if not SettingsService.get_settings(project_id).get("vision.use_segments"):
                 return None
             from src.vision.segmentation import detect_shots
-            threshold = SettingsService.get_settings(project_id).get("segment.detect_threshold")
-            return detect_shots(source, threshold=threshold) or None
+            S = SettingsService.get_settings(project_id)
+            return detect_shots(
+                source, threshold=S.get("segment.detect_threshold"),
+                keyframe_cut_min_diff=S.get("segment.keyframe_cut_min_diff"),
+            ) or None
         except Exception as e:
             print(f"[Triage] Falha ao detectar planos ({e}); triagem com posições fixas.")
             return None
@@ -369,8 +373,8 @@ class PipelineService:
             return
         secundarias = PipelineService._categorias_secundarias(data.get("categorias_secundarias"), cat)
         fora = data.get("fora_do_projeto") in (True, "true", "sim", 1)
-        row = conn.execute("SELECT category, category_confidence, categorias_secundarias, esforco_analisado "
-                           "FROM video WHERE id = ?", (video_id,)).fetchone()
+        row = conn.execute("SELECT category, category_confidence, categorias_secundarias, esforco_analisado, "
+                           "analise_desatualizada FROM video WHERE id = ?", (video_id,)).fetchone()
         if not row:
             return
         conn.execute("UPDATE video SET categoria_resumo = ? WHERE id = ?", (cat, video_id))
@@ -396,9 +400,10 @@ class PipelineService:
         pede = get_profile(cat, S.get("analysis.effort_overrides"), secundarias=secundarias).effort
         teve = row["esforco_analisado"]
         if teve and EFFORT_RANK[pede] > EFFORT_RANK.get(teve, 2):
+            motivo = (f"triagem '{atual}', resumo '{cat}': analisado com esforço '{teve}', "
+                      f"a do resumo pede '{pede}'")
             conn.execute("UPDATE video SET analise_desatualizada = ? WHERE id = ?",
-                         (f"triagem '{atual}', resumo '{cat}': analisado com esforço '{teve}', "
-                          f"a do resumo pede '{pede}'", video_id))
+                         (marca_desatualizada.trocar_motivo_da_categoria(row["analise_desatualizada"], motivo), video_id))
 
     @staticmethod
     def _distribuicao_da_triagem(valor: Any) -> Optional[Dict[str, float]]:
@@ -1297,6 +1302,7 @@ class PipelineService:
                     embed_fn=embed_fn,
                     detect_beats_enabled=profile.detect_beats,
                     shots=shots,
+                    keyframe_cut_min_diff=S.get("segment.keyframe_cut_min_diff"),
                 )
                 if segments:
                     with get_db() as conn:
@@ -1926,6 +1932,11 @@ class PipelineService:
                 print(f"[Nomes] Video {video_id}: {resumir_trocas(trocas)}")
 
             MediaRepository.update_video_metadata(conn, video_id, desc, summary, tags, title=title)
+            # O resumo acabou de ser feito com a fala já corrigida: o aviso "veio do texto antigo" caiu.
+            antiga = conn.execute("SELECT analise_desatualizada FROM video WHERE id = ?", (video_id,)).fetchone()
+            if antiga and antiga[0] and marca_desatualizada.tem_motivo_da_fala(antiga[0]):
+                conn.execute("UPDATE video SET analise_desatualizada = ? WHERE id = ?",
+                             (marca_desatualizada.sem_motivo_da_fala(antiga[0]), video_id))
             if tem_quadros:  # só o resumo que viu a imagem julga a categoria
                 PipelineService._conferir_categoria(conn, video_id, project_id, data)
 

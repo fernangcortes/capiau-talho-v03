@@ -106,7 +106,7 @@ def test_sync_cobre_todas_tabelas_do_schema(isolated_env):
         ).lastrowid
         conn.commit()
 
-    assert len(SyncService.PROJECT_TABLES) == 30
+    assert len(SyncService.PROJECT_TABLES) == 31
     assert set(SyncService.PROJECT_TABLES).isdisjoint(SyncService.GLOBAL_EXCLUDED_TABLES)
     assert "app_setting" in SyncService.GLOBAL_EXCLUDED_TABLES
     assert "qdrant_outbox" in SyncService.GLOBAL_EXCLUDED_TABLES
@@ -315,10 +315,15 @@ def test_roundtrip_completo_29_tabelas_v2_burst_linked_entity(isolated_env, monk
 
         cur.execute(
             """
-            INSERT INTO theme_segment (theme_id, project_id, video_id, photo_id, start_time, end_time, speaker_id, text_excerpt, relevance)
-            VALUES (?, ?, ?, ?, 1.0, 2.0, 'Joana', 'Luz natural', 0.9)
+            INSERT INTO theme_segment (theme_id, project_id, video_id, photo_id, start_time, end_time, speaker_id, text_excerpt, relevance, origem)
+            VALUES (?, ?, ?, ?, 1.0, 2.0, 'Joana', 'Luz natural', 0.9, 'manual')
             """,
             (theme_id, p_id, vid_int_id, photo_leader_id),
+        )
+        # O que a pessoa tirou de um tema (item 16 dos defeitos de 25/12/2026)
+        cur.execute(
+            "INSERT INTO theme_segment_exclusao (project_id, theme_id, video_id, start_time, end_time) VALUES (?, ?, ?, 7.0, 9.5)",
+            (p_id, theme_id, vid_int_id),
         )
 
         seg_id = cur.execute(
@@ -456,6 +461,14 @@ def test_roundtrip_completo_29_tabelas_v2_burst_linked_entity(isolated_env, monk
         theme_row = conn.execute("SELECT * FROM theme WHERE project_id = ?", (new_pid,)).fetchone()
         assert theme_row["title"] == "Iluminação"
         assert theme_row["pinned"] == 1
+
+        # Origem do vínculo e exclusões viajam no pacote
+        seg_row = conn.execute("SELECT origem FROM theme_segment WHERE project_id = ?", (new_pid,)).fetchone()
+        assert seg_row["origem"] == "manual"
+        exc_row = conn.execute("SELECT theme_id, video_id, start_time, end_time FROM theme_segment_exclusao WHERE project_id = ?", (new_pid,)).fetchone()
+        assert exc_row["theme_id"] == theme_row["id"]
+        assert exc_row["video_id"] == int_row["id"]
+        assert (exc_row["start_time"], exc_row["end_time"]) == (7.0, 9.5)
 
         # burst_group_id remapeado
         new_burst = conn.execute("SELECT burst_group_id FROM photo WHERE id = ?", (pmap[photo_burst_id],)).fetchone()
