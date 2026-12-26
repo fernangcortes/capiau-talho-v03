@@ -155,13 +155,13 @@ export const COMMANDS_CATALOG = [
         id: "playback.step_prev",
         category: "playback",
         label: "Navegar 1 Frame para Trás",
-        description: "Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)"
+        description: "Move a agulha 1 frame para trás, com ou sem clipe selecionado"
     },
     {
         id: "playback.step_next",
         category: "playback",
         label: "Navegar 1 Frame para Frente",
-        description: "Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)"
+        description: "Move a agulha 1 frame para frente, com ou sem clipe selecionado"
     },
     {
         id: "playback.prev_edit_point",
@@ -210,19 +210,19 @@ export const COMMANDS_CATALOG = [
     {
         id: "tools.slip",
         category: "tools",
-        label: "Deslizar Conteúdo Interno (Slip Tool)",
+        label: "Deslizar Conteúdo Interno (Slip)",
         description: "Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline"
     },
     {
         id: "tools.slide",
         category: "tools",
-        label: "Deslizar Posição na Timeline (Slide Tool)",
+        label: "Deslizar Posição na Timeline (Slide)",
         description: "Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes"
     },
     {
         id: "tools.rolling",
         category: "tools",
-        label: "Corte Contínuo Adjacente (Rolling Edit)",
+        label: "Corte Contínuo Adjacente (Rolling)",
         description: "Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência"
     },
     {
@@ -410,13 +410,13 @@ export const COMMANDS_CATALOG = [
     {
         id: "edit.nudge_left",
         category: "edit",
-        label: "Nudge: Deslocar 1 Frame para Trás",
+        label: "Empurrar o Clipe 1 Frame para Trás",
         description: "Move o clipe selecionado 1 frame para a esquerda na timeline"
     },
     {
         id: "edit.nudge_right",
         category: "edit",
-        label: "Nudge: Deslocar 1 Frame para Frente",
+        label: "Empurrar o Clipe 1 Frame para Frente",
         description: "Move o clipe selecionado 1 frame para a direita na timeline"
     },
     {

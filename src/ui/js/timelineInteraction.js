@@ -5361,7 +5361,7 @@ export class CapiauTimelineInteraction {
         const sign = deltaFrames > 0 ? "+" : (deltaFrames < 0 ? "" : "±");
         const deltaSec = (deltaFrames / fps).toFixed(2);
         const secSign = deltaFrames > 0 ? "+" : (deltaFrames < 0 ? "" : "±");
-        const label = isIndependent ? "Rolling (Alt/J-L):" : "Rolling Edit:";
+        const label = isIndependent ? "Rolling (Alt/J-L):" : "Rolling:";
         tip.innerHTML = `<span style="color:#06b6d4; font-weight:600;"><i class="fa-solid fa-arrows-split-up-and-left" style="margin-right:var(--sp-4);"></i>${label}</span> <span style="font-family:monospace; font-weight:500;">${sign}${deltaFrames}f (${secSign}${deltaSec}s)</span>${aviso ? `<br><span style="color:#f59e0b;">${aviso}</span>` : ""}`;
         tip.style.display = "block";
         tip.style.left = `${x + 14}px`;
