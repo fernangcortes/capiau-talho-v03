@@ -308,6 +308,36 @@
             delivered: "O Talho guarda o resultado de cada tentativa: com fala, sem fala, sem áudio ou falhou, com o motivo e a data. Quem não tem fala sai da fila; quem falhou continua nela. O painel vazio mostra o motivo e oferece Transcrever mesmo assim ou Tentar de novo. Com o HD dos originais desligado, a transcrição usa a cópia leve, desde que ela esteja inteira.",
             changed: "Um arquivo que não abria, por exemplo com o HD desligado, passava por vídeo sem fala; agora fica como falha. A checagem que separa os mudos sem gastar nada (--so-detectar) existe só pelo terminal, ainda sem botão na tela.",
         },
+        {
+            id: "DEFEITOS",
+            title: "Correção fora do plano — Defeitos achados gravando os vídeos (25 e 26/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "c2a01ac · d792687 · aeec851 · d786e67 · dc7f679",
+            planned: "Não estava no plano: a produção dos seis vídeos de 'O corte por dentro' usou o Talho de verdade e anotou 21 pontos, da fusão às teclas.",
+            delivered: "Fechar espaço não sobrepõe mais os planos e avisa quando sobra um vão. A seta do teclado anda a agulha em vez de empurrar o plano. Slip, slide e rolling dizem por que pararam. No slip, a imagem acompanha a mão. Os temas arrumados à mão sobrevivem a um novo agrupamento e podem ser renomeados, fixados e juntados pela tela. A prévia da fusão mostra o que sai no arquivo.",
+            changed: "Dos 21, 20 foram corrigidos e um não era defeito. O lado do slip foi decidido depois que Fernando conferiu num vídeo do YouTube como outros editores fazem. Cinco vídeos já prontos ficaram com falas ou telas velhas e foram corrigidos.",
+        },
+        {
+            id: "CONFERIR",
+            title: "Adiantado fora do plano — Lista 'Para conferir' no Índice (25 e 26/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "8893bab",
+            planned: "Ideia de Fernando ao comentar a página de decisões: o aviso que some da tela precisa ficar guardado em algum lugar.",
+            delivered: "O Índice ganhou uma lista com os problemas que ficaram na timeline. Clicar num item leva a agulha até o ponto.",
+            changed: "O pedido começou como um aviso na hora do corte e virou uma lista que se consulta depois.",
+        },
+        {
+            id: "EXPORTA2997",
+            title: "Correção fora do plano — Exportação sem quadro preto, fusão invertida e arraste mais leve (26/12/2026)",
+            status: "done",
+            statusLabel: "✅ Na main",
+            commits: "04d1fc4 · e72d538 · 38b4c2e · 6084929",
+            planned: "Continuação dos consertos: a conferência da fusão de plano invertido mostrou quadros pretos no filme exportado, e a medição das miniaturas mostrou outros pesos no arraste.",
+            delivered: "No teste em 29,97 quadros por segundo, a exportação saía com 121 de 800 quadros errados, 5 deles pretos; agora nenhum. A fusão de plano invertido usa a sobra do arquivo em vez de congelar a imagem. O slip e o slide não reabrem mais o vídeo a cada movimento, e a miniatura já pronta aparece em 0,07 s, e não em 1,6 s.",
+            changed: "O quadro preto não estava na lista: apareceu ao testar outra correção. As medidas são de uma cópia de teste. Falta medir o arraste no uso real e repetir a exportação com material de câmera.",
+        },
     ];
 
     const STAGES = [
