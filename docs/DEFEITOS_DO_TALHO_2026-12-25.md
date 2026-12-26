@@ -1,6 +1,6 @@
 # Defeitos do Talho achados na produção dos vídeos
 
-Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e juntados na `main` em 25/12/2026.** O 17 não era defeito. O 18 foi invertido e entrou na `main` em 26/12. O 19 está em medição.
+Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e juntados na `main` em 25/12/2026.** O 17 não era defeito. O 18 foi invertido e entrou na `main` em 26/12. O 19 foi medido e corrigido em 26/12.
 
 ## Decisões de Fernando (25/12/2026)
 
@@ -9,7 +9,7 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | As 18 correções | Aprovadas: commits, `main`, documentação e timeline de teste no Making of Monstro (nº 72) |
 | Setas (item 9) | A seta sozinha anda a agulha, `Alt` + seta empurra o plano, `Ctrl` + `Alt` + seta ajusta a entrada |
 | Lado do slip (item 18) | Inverter: arrastar para a direita mostra um momento anterior. Fernando conferiu num vídeo do YouTube que é assim nos outros programas |
-| Miniaturas (item 19) | Medir no programa de verdade numa próxima sessão |
+| Miniaturas (item 19) | Medir numa próxima sessão. Medido na cópia e corrigido em 26/12; Fernando mede no programa de verdade |
 | Fusão de plano invertido | Usar a sobra do arquivo. Feito em `04d1fc4` |
 | Vídeos 1 e 6 da série 2 | Cortar as falas que ficaram erradas |
 | Vídeos 3, 4 e 5 da série 2 | Refazer as cenas com os textos novos |
@@ -28,6 +28,7 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | `dc7f679` | 18, o lado do slip |
 | `04d1fc4` | plano invertido usando a sobra, na exportação e na prévia |
 | `8893bab` | lista **Para conferir** no Índice |
+| `38b4c2e` e `6084929` | 19, a demora no arraste e na abertura |
 | `e72d538` | quadro preto e atraso de um quadro na exportação, achado ao testar a fusão invertida (fora dos 21) |
 
 - Provas: `evidencias/2026-12-25_correcao-defeitos/`, começando pelo `RELATORIO.md`.
@@ -57,7 +58,7 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | 16 | Agrupar temas de novo apaga o que foi arrumado à mão | alta | código | 6 | corrigido |
 | 17 | Exportar logo depois do Ctrl + D, sem salvar | a conferir | só por script | 1 | não era defeito |
 | 18 | Lado do arraste no slip | a conferir | visto | 4 | invertido |
-| 19 | Miniaturas atrasam no arraste, e o monitor demora a abrir | a conferir | visto só na cópia | 4 | em medição |
+| 19 | Miniaturas atrasam no arraste, e o monitor demora a abrir | a conferir | medido na cópia | 4 | corrigido |
 | 20 | Corrigir a fala não avisa que o resumo ficou velho | melhoria | visto | 6 | corrigido |
 | 21 | Não dá para renomear, fixar ou juntar temas pela tela | melhoria | código | 6 | corrigido |
 
@@ -207,12 +208,18 @@ No slide, o arraste para quando acaba o arquivo do vizinho, e nada é dito. O vi
 Antes, arrastar para a direita avançava no arquivo. No Premiere parece ser o contrário, mas não achamos fonte que confirme. Fernando conferiu num vídeo do YouTube. O vídeo 4 da série 2 está sendo refeito por causa disso.
 
 ### 19. A conferir: demora
-**Aberto.** Só há causa provável: no arraste, cada movimento pede uma miniatura nova; na abertura, centenas de miniaturas de rosto ocupam a fila, que atende 6 por vez.
+**Corrigido em `38b4c2e` e `6084929`.** A causa suposta para o arraste estava errada: o problema não era o número de miniaturas.
+
+- **Arraste:** cada movimento reabria o vídeo já aberto e buscava de novo transcrição, visão e rostos. A espera por uma miniatura pronta caiu de cerca de 1,6 s para 0,07 s. A caixa de sugestão da aba Títulos também era reescrita à toa; sem isso, o slip foi de 11 para 19 movimentos por segundo (uma rodada).
+- **Abertura:** as miniaturas de rosto passavam na frente quando os recortes ainda não existiam. Caiu de 30,5 s para cerca de 7,5 s. A abertura do dia a dia quase não muda.
+- **Falta:** medir no programa de verdade. Medidas em `evidencias/2026-12-25_miniaturas/RELATORIO.md`.
+
+O que se via antes:
 
 - As miniaturas da pista ficam atrás do arraste no slip e no slide.
 - Na abertura, a imagem do monitor pode demorar até uns 20 segundos, porque centenas de miniaturas de rosto passam na frente.
 
-As duas coisas foram vistas só na cópia de teste. Meça no programa de verdade antes de mexer.
+As duas coisas foram vistas só na cópia de teste.
 
 ## Lote 5: textos da tela
 
