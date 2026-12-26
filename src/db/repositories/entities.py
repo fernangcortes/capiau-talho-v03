@@ -404,7 +404,7 @@ class EntityRepository:
                 aliases = json.loads(r["aliases"]) if r["aliases"] else []
             except Exception:
                 aliases = []
-            if any((a or "").strip().lower() == key for a in aliases):
+            if any(isinstance(a, str) and a.strip().lower() == key for a in aliases):
                 return EntityRepository._row_to_entity_dict(r)
         return None
 
@@ -464,9 +464,15 @@ class EntityRepository:
         except Exception:
             source_aliases = []
 
-        existing_lower = {a.strip().lower() for a in target_aliases if a} | {target["name"].strip().lower()}
+        # `aliases` mistura apelido (texto) e regra de grafia ({"errado", "certo"}, ver
+        # name_fixer): a regra migra inteira e só não entra se já houver uma igual.
+        existing_lower = {a.strip().lower() for a in target_aliases if isinstance(a, str)} | {target["name"].strip().lower()}
         added_aliases = []
         for candidate in [source["name"]] + source_aliases:
+            if isinstance(candidate, dict):
+                if candidate not in target_aliases:
+                    target_aliases.append(candidate)
+                continue
             candidate = (candidate or "").strip()
             if candidate and candidate.lower() not in existing_lower:
                 target_aliases.append(candidate)

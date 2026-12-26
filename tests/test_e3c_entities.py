@@ -198,6 +198,18 @@ class TestE3CFindByName(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(found["id"], eid)
 
+    def test_regra_de_grafia_nos_aliases_nao_quebra_a_busca(self):
+        """`aliases` tambem guarda regra em dicionario ("Preparar nomes"); ela nao e apelido."""
+        with get_db() as conn:
+            eid = EntityRepository.upsert_entity(conn, self.project_id, "Beatriz Nogueira", "person", "")
+            EntityRepository.update_entity_fields(
+                conn, eid, aliases=[{"errado": "Beatris", "certo": "Beatriz"}, "Bia"])
+            conn.commit()
+            por_apelido = EntityRepository.find_entity_by_name(conn, self.project_id, "bia")
+            por_erro = EntityRepository.find_entity_by_name(conn, self.project_id, "Beatris")
+        self.assertEqual(por_apelido["id"], eid)
+        self.assertIsNone(por_erro)
+
     def test_nome_sem_correspondencia_retorna_none(self):
         with get_db() as conn:
             found = EntityRepository.find_entity_by_name(conn, self.project_id, "Ninguem Com Esse Nome")
@@ -320,6 +332,44 @@ class TestE3CMergeEntities(unittest.TestCase):
         import json
         aliases = json.loads(row["aliases"])
         self.assertEqual(aliases.count("Apelido Repetido"), 1)
+
+    def _fundir_com_aliases(self, origem, da_origem, destino, do_destino):
+        """Funde `origem` em `destino` e devolve (aliases da sobrevivente, resultado)."""
+        import json
+        with get_db() as conn:
+            source = EntityRepository.upsert_entity(conn, self.project_id, origem, "person", "")
+            target = EntityRepository.upsert_entity(conn, self.project_id, destino, "person", "")
+            EntityRepository.update_entity_fields(conn, source, aliases=da_origem)
+            EntityRepository.update_entity_fields(conn, target, aliases=do_destino)
+            conn.commit()
+            result = EntityRepository.merge_entities(conn, self.project_id, source, target)
+            conn.commit()
+            row = conn.execute("SELECT aliases FROM entity WHERE id = ?", (target,)).fetchone()
+        return json.loads(row["aliases"]), result
+
+    def test_regra_de_grafia_da_fundida_migra(self):
+        regra = {"errado": "Anna", "certo": "Ana"}
+        aliases, result = self._fundir_com_aliases("Ana L.", [regra, "Aninha"], "Ana Lima", [])
+        self.assertEqual(aliases, ["Ana L.", regra, "Aninha"])
+        self.assertEqual(result["aliases_added"], ["Ana L.", "Aninha"], "regra nao e apelido")
+
+    def test_regra_de_grafia_da_sobrevivente_e_preservada(self):
+        regra = {"errado": "Thomaz", "certo": "Tomas", "fala": True}
+        aliases, _ = self._fundir_com_aliases("Tomas R.", [], "Tomas Rocha", [regra])
+        self.assertEqual(aliases, [regra, "Tomas R."])
+
+    def test_regra_de_grafia_igual_nas_duas_nao_duplica(self):
+        igual = {"errado": "Luiza", "certo": "Luisa"}
+        outra = {"errado": "Luyza", "certo": "Luisa"}
+        aliases, _ = self._fundir_com_aliases("Luisa M.", [igual, outra], "Luisa Melo", [igual])
+        self.assertEqual(aliases, [igual, "Luisa M.", outra])
+
+    def test_apelido_com_caixa_diferente_nao_duplica(self):
+        regra = {"errado": "Kaio", "certo": "Caio"}
+        aliases, result = self._fundir_com_aliases(
+            "Caio P.", ["CAIOZINHO", "caio prado", regra], "Caio Prado", ["Caiozinho"])
+        self.assertEqual(aliases, ["Caiozinho", "Caio P.", regra])
+        self.assertEqual(result["aliases_added"], ["Caio P."])
 
     def test_vinculos_de_terceiros_sao_redirecionados(self):
         """Se um personagem estava vinculado a fundida por engano, o vinculo segue
