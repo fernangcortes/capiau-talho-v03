@@ -619,7 +619,8 @@ console.log("\n▶ Cenário 3: Defeito #6 — Reverso alinhado ao Export (out - 
             reverse: true, speed: 0.5, hard_boundaries: true
         };
         assert.ok(Math.abs(player._targetSecondsFor(revCutHalf, 0) - 17 / 24) < 1e-9, "speed=0.5 frame 0 -> 17/24");
-        assert.ok(Math.abs(player._targetSecondsFor(revCutHalf, 1) - 16.5 / 24) < 1e-9, "speed=0.5 frame 1 -> 16.5/24");
+        assert.ok(Math.abs(player._targetSecondsFor(revCutHalf, 1) - 17 / 24) < 1e-9, "speed=0.5 frame 1 -> 17/24: cada quadro do arquivo dura dois da timeline, como no export");
+        assert.ok(Math.abs(player._targetSecondsFor(revCut1x, 3.7) - 14 / 24) < 1e-9, "agulha em fração de quadro (tocando): continua no quadro 14, não adianta para o 13");
         assert.ok(Math.abs(player._targetSecondsFor(revCutHalf, 2) - 16 / 24) < 1e-9, "speed=0.5 frame 2 -> 16/24");
         assert.ok(Math.abs(player._targetSecondsFor(revCutHalf, 14) - 10 / 24) < 1e-9, "speed=0.5 frame 14 -> 10/24");
 
@@ -630,16 +631,19 @@ console.log("\n▶ Cenário 3: Defeito #6 — Reverso alinhado ao Export (out - 
         assert.ok(Math.abs(clampBelow - 10 / 24) < 1e-9, "hard_boundaries=true deve clampar piso em inSec (10/24)");
         assert.ok(Math.abs(clampAbove - 17 / 24) < 1e-9, "hard_boundaries=true deve clampar teto em outSec - 1/fps (17/24)");
 
-        // Plano invertido sem hard_boundaries: o export o trata como SEM sobra (grafo_video.py: `hard_boundaries or reverso`)
-        // e congela a borda na fusão; a prévia segue: fica entre `in` e `out − 1`, mesmo havendo arquivo além.
+        // Plano invertido sem hard_boundaries: na fusão usa a imagem que sobra no arquivo, como o export
+        // (depois do `out` para quem entra, antes do `in` para quem sai), e só congela onde o arquivo acaba.
         const revHandle = { ...revCut1x, hard_boundaries: false };
-        const handlePastOut = player._targetSecondsFor(revHandle, -2); // raw 19/24 > out − 1/24
-        const handlePastIn = player._targetSecondsFor(revHandle, 12);  // raw 5/24 < in
-        assert.ok(Math.abs(handlePastOut - 17 / 24) < 1e-9, "invertido sem hard_boundaries congela no teto out − 1/fps (17/24), como o export");
-        assert.ok(Math.abs(handlePastIn - 10 / 24) < 1e-9, "invertido sem hard_boundaries congela no piso in (10/24), como o export");
+        const handlePastOut = player._targetSecondsFor(revHandle, -2);
+        const handlePastIn = player._targetSecondsFor(revHandle, 12);
+        assert.ok(Math.abs(handlePastOut - 19 / 24) < 1e-9, "invertido entrando na fusão usa a sobra depois do out (19/24)");
+        assert.ok(Math.abs(handlePastIn - 5 / 24) < 1e-9, "invertido saindo da fusão usa a sobra antes do in (5/24)");
+        assert.equal(player._targetSecondsFor(revHandle, 40), 0, "sem mais arquivo antes: congela no quadro 0");
+        TIMELINE_STATE.getMaxMediaFrames = () => 20;
+        assert.ok(Math.abs(player._targetSecondsFor(revHandle, -8) - 19 / 24) < 1e-9, "sem mais arquivo depois: congela no último quadro (19/24)");
         const revDentro = player._targetSecondsFor(revHandle, 3); // dentro do trecho: não muda
         assert.ok(Math.abs(revDentro - 14 / 24) < 1e-9, "dentro do trecho o invertido segue a agulha (14/24)");
-        console.log("   ✔ Reverso validado em 1x, 2x, 0.5x e hard_boundaries true/false (zero vazamento de outFrame; invertido congela nas bordas como o export).");
+        console.log("   ✔ Reverso validado em 1x, 2x, 0.5x e hard_boundaries true/false (zero vazamento de outFrame; invertido usa a sobra do arquivo como o export).");
     } finally {
         TIMELINE_STATE.getMaxMediaFrames = oldGetMaxMediaFrames;
     }

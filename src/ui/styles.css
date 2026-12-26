@@ -18208,6 +18208,79 @@ button.seq-index-badge.is-clickable:hover {
     color: var(--text-secondary);
 }
 
+/* Lista "Para conferir": frase inteira, sem colunas */
+.seq-index-table.is-conferir td {
+    padding: 6px 8px;
+}
+
+.seq-index-aviso-topo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.seq-index-aviso-topo .seq-index-item-title {
+    flex: 1 1 0%;
+    min-width: 0;
+}
+
+.seq-index-aviso-frase {
+    margin-top: 3px;
+    font-size: var(--fs-10);
+    line-height: 1.35;
+    color: var(--text-secondary);
+    white-space: normal;
+}
+
+.seq-index-aviso-quando {
+    margin-top: 1px;
+    font-size: var(--fs-9);
+    color: var(--text-muted);
+}
+
+.seq-index-row.is-visto .seq-index-aviso-topo > :not(button),
+.seq-index-row.is-visto .seq-index-aviso-frase,
+.seq-index-row.is-visto .seq-index-aviso-quando {
+    opacity: 0.6;
+}
+
+.seq-index-vistos button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--fs-9);
+    cursor: pointer;
+}
+
+.seq-index-vistos button:hover {
+    color: var(--text-primary);
+}
+
+/* Quantos itens faltam conferir, no ícone do Índice */
+.tab-btn:has(> .seq-index-tab-count) {
+    position: relative;
+}
+
+.seq-index-tab-count {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 13px;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: var(--color-amber, #f59e0b);
+    color: #18181b;
+    font-size: var(--fs-8);
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+    pointer-events: none;
+}
+
 /* Colunas configuráveis */
 .sequence-index-container.seq-hide-source .seq-index-table th.col-source,
 .sequence-index-container.seq-hide-source .seq-index-table td.col-source,

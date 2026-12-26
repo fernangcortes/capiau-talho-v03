@@ -2,6 +2,7 @@
 // v2: Multipista dinâmica — o usuário cria quantas pistas quiser + pista de IA dedicada.
 import { STATE } from "./state.js";
 import { deslocar as deslocarFaixa, dividir as dividirFaixa } from "./automacaoFaixa.js";
+import { registrarAcontecimentos } from "./avisosSequencia.js";
 
 export const AUDIO_TRACK_ROLES = ["voice", "music", "sfx"];
 
@@ -794,6 +795,8 @@ export class CapiauTimelineState {
         this.selectedGhostClipId = null; // ID da sugestão de IA ativa
         this.aiAnalysisRunning = false; // Flag de análise de IA em andamento
 
+        this.avisos = Array.isArray(opts.avisos) ? deepCloneSequenceValue(opts.avisos, []) : []; // Acontecimentos da lista "Para conferir" (avisosSequencia.js)
+        this.avisosVistos = deepCloneSequenceValue(opts.avisosVistos || {}, {}); // { chave do item: assinatura vista }
         this.markers = Array.isArray(opts.markers) ? deepCloneSequenceValue(opts.markers, []) : []; // Lista de marcadores na timeline [{ id, frame, label, color, comment }]
         this.hoveredMarkerId = null; // ID do marcador sobre o qual o mouse está iterando (para mostrar rótulo no hover)
         this.selectedMarkerIds = new Set(); // Conjunto de IDs de marcadores selecionados na timeline
@@ -988,6 +991,8 @@ export class CapiauTimelineState {
             selectedTrack: this.selectedTrack || "V1",
             markers: deepCloneSequenceValue(this.markers, []),
             transitions: deepCloneSequenceValue(this.transitions, []),
+            avisos: deepCloneSequenceValue(this.avisos, []),
+            avisosVistos: deepCloneSequenceValue(this.avisosVistos, {}),
             ghostTrack: deepCloneSequenceValue(this.ghostTrack, []),
             clientKind: this.kind || "edit",
             author: this.author || "user",
@@ -1029,6 +1034,8 @@ export class CapiauTimelineState {
             if (data.selectedTrack !== undefined) this.selectedTrack = data.selectedTrack;
             if (Array.isArray(data.markers)) this.markers = deepCloneSequenceValue(data.markers, []);
             if (Array.isArray(data.transitions)) this.transitions = deepCloneSequenceValue(data.transitions, []);
+            if (Array.isArray(data.avisos)) this.avisos = deepCloneSequenceValue(data.avisos, []);
+            if (data.avisosVistos && typeof data.avisosVistos === "object") this.avisosVistos = deepCloneSequenceValue(data.avisosVistos, {});
             if (Array.isArray(data.ghostTrack)) this.ghostTrack = deepCloneSequenceValue(data.ghostTrack, []);
             if (data.author) this.author = String(data.author);
             if (data.brief !== undefined) this.brief = data.brief;
@@ -1084,6 +1091,8 @@ export class CapiauTimelineState {
             tracks: deepCloneSequenceValue(this.tracks, defaultTracks()),
             cuts: deepCloneSequenceValue(this._getCuts(), []),
             transitions: deepCloneSequenceValue(this.transitions, []),
+            avisos: deepCloneSequenceValue(this.avisos, []),
+            avisosVistos: deepCloneSequenceValue(this.avisosVistos, {}),
             markers: deepCloneSequenceValue(this.markers, []),
             ghostTrack: deepCloneSequenceValue(this.ghostTrack, []),
             inFrame: this.inFrame,
@@ -1136,6 +1145,8 @@ export class CapiauTimelineState {
             if (snap.height !== undefined && snap.height !== null) this.height = Number(snap.height) || 1080;
             if (Array.isArray(snap.tracks)) this.tracks = cloneSequenceTracks(snap.tracks);
             this.transitions = Array.isArray(snap.transitions) ? deepCloneSequenceValue(snap.transitions, []) : [];
+            this.avisos = Array.isArray(snap.avisos) ? deepCloneSequenceValue(snap.avisos, []) : [];
+            this.avisosVistos = deepCloneSequenceValue(snap.avisosVistos || {}, {});
             this.markers = Array.isArray(snap.markers) ? deepCloneSequenceValue(snap.markers, []) : [];
             this.ghostTrack = Array.isArray(snap.ghostTrack) ? deepCloneSequenceValue(snap.ghostTrack, []) : [];
             if (snap.inFrame !== undefined) this.inFrame = snap.inFrame;
@@ -1829,6 +1840,7 @@ export class CapiauTimelineState {
 
         this.history.record(() => {
             const intermediateCuts = [];
+            const pistasMexidas = [];
 
             for (const cut of cuts) {
                 if (!activeTrackIds.includes(cut.track)) {
@@ -1848,6 +1860,7 @@ export class CapiauTimelineState {
                 }
 
                 modified = true;
+                if (!pistasMexidas.includes(cut.track)) pistasMexidas.push(cut.track);
 
                 if (cStart >= startF && cEnd <= endF) {
                     continue;
@@ -1903,7 +1916,7 @@ export class CapiauTimelineState {
                 }
             }
 
-            this.applyRippleShift(intermediateCuts, syncTrackIds, endF, durationFrames);
+            this.applyRippleShift(intermediateCuts, syncTrackIds, endF, durationFrames, [], { acao: "extrair", pistasMexidas });
             const finalCuts = intermediateCuts;
 
             if (this.outFrame !== null) {
@@ -3824,6 +3837,7 @@ export class CapiauTimelineState {
         const heldTracks = Array.from(new Set(reais.flatMap(r => r.heldTracks || [])));
         const movingTracks = Array.from(new Set(reais.flatMap(r => r.movingTracks || [])));
         const leftovers = reais.flatMap(r => r.leftovers || []);
+        const sobras = reais.flatMap(r => r.sobras || []);
         return {
             actualDelta,
             desiredDelta,
@@ -3833,7 +3847,8 @@ export class CapiauTimelineState {
             nothingToMove: false,
             heldTracks,
             movingTracks,
-            leftovers
+            leftovers,
+            sobras
         };
     }
 
@@ -3909,7 +3924,7 @@ export class CapiauTimelineState {
                 const g = grupos[i];
                 const gapByTrack = {};
                 g.itens.forEach(it => { gapByTrack[it.track] = (gapByTrack[it.track] || 0) + it.dur; });
-                relatorios.push(this.applyRippleShift(remaining, syncTracks, g.end, g.end - g.start, [], { gapByTrack }));
+                relatorios.push(this.applyRippleShift(remaining, syncTracks, g.end, g.end - g.start, [], { gapByTrack, acao: "apagar" }));
             }
             this.lastRippleReport = this._somarRelatoriosRipple(relatorios);
 
@@ -4049,15 +4064,20 @@ export class CapiauTimelineState {
      *        (os aparados por W/Q e o plano cuja borda está sendo arrastada).
      * @param {Object<string, number>} [options.gapByTrack] - Quantos quadros a operação liberou em cada pista.
      *        Serve para medir o vão que sobra por pista.
+     * @param {string} [options.acao="borda"] - O que a pessoa fez ("apagar", "aparar", "borda", "fechar_vao",
+     *        "extrair"), para a lista "Para conferir" do Índice.
+     * @param {Array<string>} [options.pistasMexidas] - Sem `gapByTrack`: pistas em que a operação tirou material.
      * @returns {{ actualDelta: number, desiredDelta: number, remaining: number, blocked: boolean,
      *             fullyClosed: boolean, nothingToMove: boolean, heldTracks: string[],
-     *             movingTracks: string[], leftovers: Array<{track: (string|null), frames: number}> }}
+     *             movingTracks: string[], leftovers: Array<{track: (string|null), frames: number}>,
+     *             sobras: Array<Object> }} `sobras` diz, por pista, depois de qual vão (plano `proximo`) sobrou espaço,
+     *             quem segurou e qual plano serviu de parede.
      */
     applyRippleShift(cuts, syncTracks, boundaryFrame, desiredDelta, ignoredClipIds = [], options = {}) {
         const vazio = (extra = {}) => ({
             actualDelta: 0, desiredDelta: Math.max(0, desiredDelta || 0), remaining: 0,
             blocked: false, fullyClosed: false, nothingToMove: true,
-            heldTracks: [], movingTracks: [], leftovers: [], ...extra
+            heldTracks: [], movingTracks: [], leftovers: [], sobras: [], ...extra
         });
         if (!desiredDelta || desiredDelta <= 0 || !Array.isArray(cuts) || cuts.length === 0) {
             return vazio();
@@ -4108,14 +4128,20 @@ export class CapiauTimelineState {
         });
 
         const spaceByTrack = {};
+        const paredeByTrack = {};
         const movingCuts = cuts.filter(c => downstreamIds.has(c.id));
         movingCuts.forEach(m => {
             const mStart = m.timelineStartFrame || 0;
             let parede = 0;
+            let paredeId = null;
             (fixedByTrack[m.track] || []).forEach(f => {
-                if ((f.timelineStartFrame || 0) <= mStart) parede = Math.max(parede, fimDe(f));
+                if ((f.timelineStartFrame || 0) <= mStart && fimDe(f) > parede) {
+                    parede = fimDe(f);
+                    paredeId = f.id;
+                }
             });
             const space = Math.max(0, mStart - parede);
+            if (space < (spaceByTrack[m.track] ?? Infinity)) paredeByTrack[m.track] = paredeId;
             spaceByTrack[m.track] = Math.min(spaceByTrack[m.track] ?? Infinity, space);
         });
         const movingTracks = Object.keys(spaceByTrack);
@@ -4172,6 +4198,26 @@ export class CapiauTimelineState {
             if (leftovers.length === 0) leftovers.push({ track: null, frames: desired - actualDelta });
         }
 
+        // 8. O mesmo vão, ancorado no plano que vem depois dele: é o que a lista "Para conferir" guarda
+        const comVao = leftovers.filter(l => l.track).map(l => l.track);
+        const sobras = [];
+        if (actualDelta < desired) {
+            (comVao.length ? comVao : movingTracks.filter(t => (options.pistasMexidas || []).includes(t))).forEach(t => {
+                const proximo = movingCuts
+                    .filter(c => c.track === t && (c.timelineStartFrame || 0) + actualDelta >= boundaryFrame - 1)
+                    .sort((x, y) => (x.timelineStartFrame || 0) - (y.timelineStartFrame || 0))[0];
+                if (!proximo) return;
+                sobras.push({
+                    track: t,
+                    frames: leftovers.find(l => l.track === t)?.frames ?? (desired - actualDelta),
+                    proximo: proximo.id,
+                    acao: options.acao || "borda",
+                    seguraram: heldTracks,
+                    paredes: heldTracks.filter(h => paredeByTrack[h]).map(h => ({ track: h, clipId: paredeByTrack[h] }))
+                });
+            });
+        }
+
         const report = {
             actualDelta,
             desiredDelta: desired,
@@ -4181,7 +4227,8 @@ export class CapiauTimelineState {
             nothingToMove: false,
             heldTracks,
             movingTracks,
-            leftovers
+            leftovers,
+            sobras
         };
         this.lastRippleReport = report;
         return report;
@@ -4306,7 +4353,7 @@ export class CapiauTimelineState {
             const targetTracks = Array.from(new Set([...syncTracks, trackId])).filter(tId => !this.isTrackLocked(tId));
             const boundaryFrame = startFrame + durationFrames;
 
-            result = this.applyRippleShift(cuts, targetTracks, boundaryFrame, durationFrames, [], { gapByTrack: { [trackId]: durationFrames } });
+            result = this.applyRippleShift(cuts, targetTracks, boundaryFrame, durationFrames, [], { gapByTrack: { [trackId]: durationFrames }, acao: "fechar_vao" });
 
             if (result.actualDelta > 0 || !result.blocked) {
                 this.clearSelectedGap();
@@ -4401,7 +4448,7 @@ export class CapiauTimelineState {
             // Puxa os clipes posteriores nas pistas sincronizadas (e na pista editada, mesmo com Sync Lock
             // desligado), com proteção A/V e pistas travadas
             const syncTracks = this.getRipplePistas(Object.keys(gapByTrack));
-            this.applyRippleShift(cuts, syncTracks, startFrame + durationFrames, durationFrames, deletedIds, { gapByTrack });
+            this.applyRippleShift(cuts, syncTracks, startFrame + durationFrames, durationFrames, deletedIds, { gapByTrack, acao: "apagar" });
 
             if (this.selectedClipId === clipId) this.selectedClipId = null;
             if (this.selectedClipIds) this.selectedClipIds.delete(clipId);
@@ -4514,7 +4561,7 @@ export class CapiauTimelineState {
                 if (maxTrimDuration <= 0) return;
 
                 // Desloca todos os clipes subsequentes nas pistas com Sync Lock ativo com proteção A/V
-                this.applyRippleShift(cuts, syncTracks, minStart + maxTrimDuration, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack });
+                this.applyRippleShift(cuts, syncTracks, minStart + maxTrimDuration, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack, acao: "aparar" });
 
                 this._setCuts(cuts);
 
@@ -4549,7 +4596,7 @@ export class CapiauTimelineState {
                 if (maxTrimDuration <= 0) return;
 
                 // Desloca todos os clipes subsequentes nas pistas com Sync Lock ativo com proteção A/V
-                this.applyRippleShift(cuts, syncTracks, playhead, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack });
+                this.applyRippleShift(cuts, syncTracks, playhead, maxTrimDuration, [], { stayIds: Array.from(targetIds), gapByTrack, acao: "aparar" });
 
                 this._setCuts(cuts);
 
@@ -9053,15 +9100,14 @@ export class CapiauTimelineState {
 
     /**
      * Quantos quadros de MÍDIA sobram em cada ponta de um clipe para alimentar uma fusão, seguindo a mesma regra
-     * do export (grafo_video: emparelhar_transicoes_video): limites travados (hard_boundaries) ou clipe invertido
-     * não têm sobra; foto, fundo de cor e quadro congelado têm sobra de sobra; senão vale o que o arquivo tem
-     * além do trecho usado (com a velocidade).
-     * @returns {{ cabeca: number, cauda: number, motivo: "limites"|"invertido"|"arquivo"|null }}
+     * do export (grafo_video: _transicoes_da_pista): limites travados (hard_boundaries) não têm sobra; foto, fundo
+     * de cor e quadro congelado têm sobra de sobra; senão vale o que o arquivo tem além do trecho usado (com a
+     * velocidade). No clipe invertido a cabeça usa o que vem DEPOIS do trecho no arquivo, e a cauda, o que vem antes.
+     * @returns {{ cabeca: number, cauda: number, motivo: "limites"|"arquivo"|null }}
      */
     _sobraDeMidia(c) {
         if (!c) return { cabeca: Infinity, cauda: Infinity, motivo: null };
         if (c.hard_boundaries) return { cabeca: 0, cauda: 0, motivo: "limites" };
-        if (c.reverse) return { cabeca: 0, cauda: 0, motivo: "invertido" };
         if (c.is_freeze || c.type === "photo" || c.photo_id || c.type === "text" || c.textCategory) {
             return { cabeca: Infinity, cauda: Infinity, motivo: null };
         }
@@ -9112,7 +9158,7 @@ export class CapiauTimelineState {
             return n ? `${lado} "${n}"` : lado;
         };
         const porque = (m) => m === "limites" ? "os limites do trecho estão travados"
-            : (m === "invertido" ? "o plano está invertido" : "o arquivo não tem mais imagem nessa ponta");
+            : "o arquivo não tem mais imagem nessa ponta";
         const partes = [];
         if (congela.a) partes.push(`${nome(congela.a.clipId, "o plano da esquerda")} segura o último quadro por ${textoQuadros(congela.a.frames)} (${porque(congela.a.motivo)})`);
         if (congela.b) partes.push(`${nome(congela.b.clipId, "o plano da direita")} segura o primeiro quadro por ${textoQuadros(congela.b.frames)} (${porque(congela.b.motivo)})`);
@@ -10161,12 +10207,14 @@ export class CapiauTimelineState {
                 encurtada: tr.halfAFrames < b.halfA || tr.halfBFrames < b.halfB
             });
         });
+        this._fusoesDoRolling = resultado; // o fim do arraste (history.commit) guarda o que ficou encurtado
         if (resultado.length > 0) this._emit("timelineTransitionsChanged", this.transitions);
         return resultado;
     }
 
     /** Devolve a(s) fusão(ões) da emenda ao que eram antes do arraste (usado ao cancelar com Esc). */
     restaurarFusoesDoRolling(rollingBase) {
+        this._fusoesDoRolling = null;
         if (!rollingBase || !rollingBase._fusoes) return;
         rollingBase._fusoes.forEach(b => {
             const tr = (this.transitions || []).find(t => t.id === b.id);
@@ -10499,6 +10547,7 @@ export class TimelineHistory {
             inFrame: seq ? seq.inFrame : null,
             outFrame: seq ? seq.outFrame : null,
             markers: (seq && seq.markers) || [],
+            avisos: (seq && seq.avisos) || [],
             selectedMarkerIds: Array.from((seq && seq.selectedMarkerIds) || []),
             transitions: ((seq && seq.transitions) || []).map(t => ({ ...t })),
             selectedTransitionId: (seq && seq.selectedTransitionId) || null,
@@ -10521,7 +10570,10 @@ export class TimelineHistory {
         }
         const before = this.pending;
         this.pending = null;
-        if (JSON.stringify(before, safeHistoryReplacer) === JSON.stringify(this._capture(), safeHistoryReplacer)) return;
+        const mudou = JSON.stringify(before, safeHistoryReplacer) !== JSON.stringify(this._capture(), safeHistoryReplacer);
+        // Depois da comparação: um ripple que não conseguiu andar entra na lista, mas não vira um passo de Ctrl+Z.
+        if (registrarAcontecimentos(seq)) seq._emit("timelineAvisosChanged", seq.id);
+        if (!mudou) return;
         this.undoStack.push(before);
         if (this.undoStack.length > this.limit) this.undoStack.shift();
         this.redoStack = [];
@@ -10592,6 +10644,8 @@ export class TimelineHistory {
                 seq.selectedMarkerIds = new Set(snap.selectedMarkerIds || []);
                 seq._emit("timelineMarkersChanged", seq.markers);
             }
+            // Sem "timelineAvisosChanged": ele grava o estado da aba, e desfazer não deve gravar nada no banco
+            if (snap.avisos !== undefined) seq.avisos = JSON.parse(JSON.stringify(snap.avisos));
             if (snap.transitions !== undefined) {
                 seq.transitions = (snap.transitions || []).map(t => ({ ...t }));
                 seq.selectedTransitionId = snap.selectedTransitionId || null;

@@ -128,10 +128,20 @@ caso("velocidade 0,5×: a sobra dobra em quadros de timeline (B: 6 de arquivo an
     assert.ok(/o plano da direita segura o primeiro quadro por 3 quadros/.test(aviso.text), aviso.text);
 });
 
-caso("plano invertido: não tem sobra e o aviso diz que é por estar invertido", () => {
+caso("plano invertido que sai: a sobra está antes do trecho no arquivo", () => {
     poe(mk("A", 0, 100, 190, { reverse: true }), mk("B", 90, 100, 190));
+    assert.equal(aplicar().aviso.level, "success", "100 quadros antes do trecho: nada congela");
+    poe(mk("A", 0, 4, 94, { reverse: true }), mk("B", 90, 100, 190));
     const { aviso } = aplicar();
-    assert.ok(/esquerda.*último quadro por 15 quadros \(o plano está invertido\)/.test(aviso.text), aviso.text);
+    assert.ok(/esquerda.*último quadro por 11 quadros \(o arquivo não tem mais imagem nessa ponta\)/.test(aviso.text), aviso.text);
+});
+
+caso("plano invertido que entra: a sobra está depois do trecho no arquivo", () => {
+    poe(mk("A", 0, 100, 190), mk("B", 90, 0, 90, { reverse: true }));
+    assert.equal(aplicar().aviso.level, "success", "510 quadros depois do trecho: nada congela, mesmo começando no quadro 0");
+    poe(mk("A", 0, 100, 190), mk("B", 90, 506, 596, { reverse: true }));
+    const { aviso } = aplicar();
+    assert.ok(/direita.*primeiro quadro por 11 quadros \(o arquivo não tem mais imagem nessa ponta\)/.test(aviso.text), aviso.text);
 });
 
 caso("limites travados (hard_boundaries): congela as duas pontas mesmo com arquivo de sobra", () => {

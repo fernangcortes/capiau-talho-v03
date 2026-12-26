@@ -4748,8 +4748,12 @@ export class ProgramPlayer {
         const frameDurSec = 1 / fps;
 
         // Reverso alinhado ao Export (out - 1 frame): corte [in, out) sem vazar o quadro seguinte.
+        // Tocando, a agulha anda em frações de quadro. No avanço a fração cai dentro do mesmo quadro do arquivo;
+        // para trás ela já cairia no quadro seguinte. Por isso aqui valem quadros inteiros: cada quadro do
+        // arquivo fica no ar pela duração toda, como no `reverse` do export (vale também abaixo de 1x).
+        const offsetReversoSec = Math.floor(Math.floor(curFrame - startFrame + 1e-6) * clipSpeed + 1e-6) / fps;
         let rawSec = cut.reverse
-            ? (outSec - frameDurSec - offsetSec)
+            ? (outSec - frameDurSec - offsetReversoSec)
             : (inSec + offsetSec);
 
         // Clamping de handles vs hard boundaries:
@@ -4759,11 +4763,15 @@ export class ProgramPlayer {
         let maxAllowed = Infinity;
 
         if (cut.reverse && !cut.hard_boundaries) {
-            // Plano invertido: o export o trata como sem sobra (grafo_video.py: `hard_boundaries or reverso`)
-            // e congela a borda na fusão. O que sai fica no `in` (último quadro tocado); o que entra, em
-            // `out − 1` (primeiro quadro tocado). Dentro do trecho o instante já cai entre os dois: não muda.
-            minAllowed = inSec;
-            maxAllowed = Math.max(inSec, outSec - frameDurSec);
+            // Plano invertido, como no export (grafo_video.py): o que entra na fusão usa a imagem que sobra
+            // DEPOIS do `out`; o que sai, a que sobra ANTES do `in`. Só congela onde o arquivo acaba: no
+            // quadro 0 ou no último quadro (`maxFrames − 1`; o alvo aqui é o começo do quadro, não o fim).
+            const maxFrames = (typeof TIMELINE_STATE?.getMaxMediaFrames === "function")
+                ? TIMELINE_STATE.getMaxMediaFrames(cut) : Infinity;
+            if (Number.isFinite(maxFrames)) {
+                // O plano nunca é cortado por uma duração anotada menor do que o trecho que ele já usa.
+                maxAllowed = Math.max(outSec, maxFrames / fps) - frameDurSec;
+            }
         } else if (cut.hard_boundaries) {
             minAllowed = inSec;
             // O plano é [in, out): `out` já é o primeiro quadro FORA dele. O export (tpad=clone) congela o

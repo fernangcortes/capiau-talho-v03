@@ -1,8 +1,10 @@
 // src/ui/js/webmcp.js
 // Integração client-side WebMCP (`3A-web`) com detecção progressiva e leitura estruturada do editor.
+import { listarAvisos } from "./avisosSequencia.js";
+import { framesToTimecode } from "./timelineState.js";
 
 /**
- * Especificações canônicas das 5 ferramentas WebMCP em paridade exata com
+ * Especificações canônicas das 6 ferramentas WebMCP em paridade exata com
  * `src/tools/webmcp_schemas.py::export_webmcp_tool_specs()`.
  */
 export const WEBMCP_TOOL_SPECS = [
@@ -94,6 +96,28 @@ export const WEBMCP_TOOL_SPECS = [
                     default: true,
                     description: "Se verdadeiro, inclui sequências fantasmas/clones na listagem.",
                     title: "Include Ghosts",
+                    type: "boolean",
+                },
+            },
+            type: "object",
+        },
+    },
+    {
+        name: "get_sequence_index_alerts",
+        description:
+            "Lista os possíveis problemas da sequência aberta (filtro 'Para conferir' do Índice): imagem parada na fusão, vão que sobrou porque uma pista segurou e fusão encurtada. Só lê: quem marca como visto é a pessoa.",
+        annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+        },
+        inputSchema: {
+            additionalProperties: false,
+            properties: {
+                include_seen: {
+                    default: false,
+                    description: "Se verdadeiro, inclui os itens que a pessoa já marcou como vistos.",
+                    title: "Include Seen",
                     type: "boolean",
                 },
             },
@@ -539,6 +563,37 @@ function _runGetActiveSelection(args = {}) {
     };
 }
 
+function _runGetSequenceIndexAlerts(args = {}) {
+    const seqMgr = _getEditorGlobal("SEQUENCE_MANAGER");
+    const ts = _getEditorGlobal("TIMELINE_STATE") || seqMgr?.getActiveSequence?.() || null;
+    const fps = Number(ts?.fps) || 24;
+    const todos = listarAvisos(ts);
+    const itens = todos.filter(i => !i.visto || Boolean(args?.include_seen)).map(i => ({
+        id: i.chave,
+        tipo: i.tipo,
+        origem: i.origem,
+        titulo: i.titulo,
+        frase: i.frase,
+        pista: i.pista,
+        inicio: i.inicio,
+        fim: i.fim,
+        tc: framesToTimecode(i.inicio, fps),
+        quadros: i.quadros,
+        ...(i.seguraram ? { pistas_que_seguraram: i.seguraram } : {}),
+        quando: i.quando ?? null,
+        visto: i.visto,
+    }));
+    const vistos = todos.filter(i => i.visto).length;
+    return {
+        sequenceId: ts?.id ?? null,
+        sequenceName: ts?.name ?? null,
+        fps,
+        pendentes: todos.length - vistos,
+        vistos,
+        itens,
+    };
+}
+
 function _runListSequenceTabs(args = {}) {
     const includeGhosts = args?.include_ghosts !== undefined ? Boolean(args.include_ghosts) : true;
     const seqMgr = _getEditorGlobal("SEQUENCE_MANAGER");
@@ -740,7 +795,7 @@ async function _runPrepareManualTestScene(args = {}) {
 }
 
 /**
- * Executa uma das 5 ferramentas WebMCP e devolve sempre o envelope padrão MCP.
+ * Executa uma das 6 ferramentas WebMCP e devolve sempre o envelope padrão MCP.
  */
 export async function executeWebMCPTool(name, args = {}) {
     const safeArgs = args && typeof args === "object" ? args : {};
@@ -754,6 +809,8 @@ export async function executeWebMCPTool(name, args = {}) {
                 return _wrapEnvelope(_runGetActiveSelection(safeArgs), false);
             case "list_sequence_tabs":
                 return _wrapEnvelope(_runListSequenceTabs(safeArgs), false);
+            case "get_sequence_index_alerts":
+                return _wrapEnvelope(_runGetSequenceIndexAlerts(safeArgs), false);
             case "prepare_manual_test_scene":
                 return _wrapEnvelope(await _runPrepareManualTestScene(safeArgs), false);
             default:

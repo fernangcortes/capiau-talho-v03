@@ -60,7 +60,9 @@ const context = vm.createContext({
         observe() {}
         unobserve() {}
         disconnect() {}
-    }
+    },
+    // Os imports são retirados abaixo; a lista "Para conferir" tem autoteste próprio (autoteste_avisos_sequencia.mjs)
+    registrarAcontecimentos: () => false
 });
 
 // Carrega timelineState.js
