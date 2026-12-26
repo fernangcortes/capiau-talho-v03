@@ -389,27 +389,63 @@ caso("Plano invertido: continua pausado e seguindo a agulha (não é tocado)", (
     }
 });
 
-// Plano INVERTIDO na fusão: o export trata como sem sobra (grafo_video.py: `hard_boundaries or reverso`) e congela a borda:
-// o que sai fica no `in` (último quadro tocado), o que entra fica em `out − 1` (primeiro quadro tocado).
-caso("Plano invertido SAINDO da fusão: congela no `in` (último quadro tocado), não segue para antes dele", () => {
-    const player = new ProgramPlayer();
-    const el = criarVideo(100);
-    const a = criarPlano({ id: "c_a", timelineStartFrame: 0, inFrame: 60, outFrame: 120, in: 2, out: 4, reverse: true });
-    const linhas = [];
-    for (let f = 55; f <= 60 + meiaFusao; f++) { player._prepareBuffer(el, a, f, true); linhas.push({ f, t: el.currentTime }); }
-    for (const l of linhas.filter(l => l.f >= 59)) assert.equal(quadroMostrado(l.t), 60, `quadro ${l.f}: devia mostrar o quadro 60 (o \`in\`) e mostra o ${quadroMostrado(l.t)}`);
-    for (const l of linhas.filter(l => l.f < 59)) assert.equal(quadroMostrado(l.t), 119 - l.f, `quadro ${l.f}: dentro do plano segue a agulha para trás`);
-});
-
-caso("Plano invertido ENTRANDO na fusão: congela em `out − 1` (primeiro quadro tocado), não começa depois dele", () => {
-    const player = new ProgramPlayer();
-    const el = criarVideo(100);
-    const b = criarPlano({ id: "c_b", timelineStartFrame: 60, inFrame: 60, outFrame: 120, in: 2, out: 4, reverse: true });
-    const linhas = [];
-    for (let f = 60 - meiaFusao; f <= 60 + 8; f++) { player._prepareBuffer(el, b, f, true); linhas.push({ f, t: el.currentTime }); }
-    for (const l of linhas.filter(l => l.f <= 60)) assert.equal(quadroMostrado(l.t), 119, `quadro ${l.f}: devia mostrar o quadro 119 (out − 1) e mostra o ${quadroMostrado(l.t)}`);
-    for (const l of linhas.filter(l => l.f > 60)) assert.equal(quadroMostrado(l.t), 119 - (l.f - 60), `quadro ${l.f}: dentro do plano segue a agulha para trás`);
-});
+// Plano INVERTIDO na fusão, como no export: usa a imagem que sobra (depois do `out` para quem entra, antes do `in` para
+// quem sai) e só congela o que faltar no arquivo. Mesmos casos de tests/render_regressao/test_fusao_invertida.py,
+// a 24 fps com arquivo de 144 quadros e 12 quadros de meia fusão; cada plano ocupa 24 quadros da timeline.
+const N_ARQ = 144, MEIA_INV = 12;
+const CASOS_INVERTIDOS = [
+    // nome, papel, in, out, velocidade, travado, quadros congelados que o aviso tem de dizer
+    ["entra, sobra inteira", "entra", 60, 84, 1, false, 0],
+    ["entra, sobra parcial (5 quadros)", "entra", 115, 139, 1, false, 7],
+    ["entra, sem sobra", "entra", 120, 144, 1, false, 12],
+    ["entra, limites travados", "entra", 60, 84, 1, true, 12],
+    ["entra a 2x, sobra inteira", "entra", 60, 108, 2, false, 0],
+    ["entra a 2x, sobra parcial (10 de arquivo = 5)", "entra", 86, 134, 2, false, 7],
+    ["entra a 2x, sobra parcial ímpar (9 de arquivo = 4)", "entra", 87, 135, 2, false, 8],
+    ["entra a 0,5x, sobra inteira", "entra", 60, 72, 0.5, false, 0],
+    ["entra a 0,5x, sobra parcial (3 de arquivo = 6)", "entra", 129, 141, 0.5, false, 6],
+    ["sai, sobra inteira", "sai", 60, 84, 1, false, 0],
+    ["sai, sobra parcial (5 quadros)", "sai", 5, 29, 1, false, 7],
+    ["sai, sem sobra", "sai", 0, 24, 1, false, 12],
+    ["sai, limites travados", "sai", 60, 84, 1, true, 12],
+    ["sai a 2x, sobra inteira", "sai", 40, 88, 2, false, 0],
+    ["sai a 2x, sobra parcial (10 de arquivo = 5)", "sai", 10, 58, 2, false, 7],
+    ["sai a 2x, sobra parcial ímpar (9 de arquivo = 4)", "sai", 9, 57, 2, false, 8],
+    ["sai a 0,5x, sobra inteira", "sai", 60, 72, 0.5, false, 0],
+    ["sai a 0,5x, sobra parcial (3 de arquivo = 6)", "sai", 3, 15, 0.5, false, 6],
+];
+for (const [nome, papel, ini, fim, vel, travado, congelados] of CASOS_INVERTIDOS) {
+    caso(`Plano invertido ${nome}: tocando, mostra o quadro certo do arquivo e o aviso diz ${congelados}`, () => {
+        TIMELINE_STATE.fps = 24;
+        try {
+            const player = new ProgramPlayer();
+            const el = criarVideo(N_ARQ / 24);
+            const inv = { id: "inv", type: "video", track: "V1", video_id: "vid_t", effects: [], mediaDurationFrames: N_ARQ,
+                timelineStartFrame: papel === "entra" ? 24 : 0, inFrame: ini, outFrame: ini + 24, in: ini / 24, out: fim / 24,
+                speed: vel, reverse: true, hard_boundaries: travado };
+            const outro = { ...inv, id: "outro", timelineStartFrame: papel === "entra" ? 0 : 24, inFrame: 50, outFrame: 74,
+                in: 50 / 24, out: 74 / 24, speed: 1, reverse: false, hard_boundaries: false };
+            const [piso, teto] = travado ? [ini, fim - 1] : [0, N_ARQ - 1];
+            const [de, ate] = papel === "entra" ? [24 - MEIA_INV, 47] : [0, 24 + MEIA_INV - 1];
+            player._prepareBuffer(el, inv, de, false);
+            player.isPlaying = true;
+            for (let q = de; q <= ate; q++) {
+                player._prepareBuffer(el, inv, q, true);
+                player._prepareBuffer(el, inv, q + 0.6, true); // a agulha anda em frações: o quadro não pode adiantar
+                const esperado = Math.min(teto, Math.max(piso, fim - 1 - Math.floor((q - inv.timelineStartFrame) * vel)));
+                assert.ok(Math.abs(el.currentTime * 24 - esperado) < 1e-6, `quadro ${q}: esperado ${esperado}, veio ${(el.currentTime * 24).toFixed(3)}`);
+                assert.ok(el.paused, `quadro ${q}: plano invertido nunca toca, só segue a agulha`);
+            }
+            const antes = STATE.activeTimelineCuts;
+            STATE.activeTimelineCuts = [inv, outro];
+            const [a, b] = papel === "entra" ? ["outro", "inv"] : ["inv", "outro"];
+            const c = TIMELINE_STATE.congelamentoDaFusao({ clipAId: a, clipBId: b, halfAFrames: MEIA_INV, halfBFrames: MEIA_INV });
+            STATE.activeTimelineCuts = antes;
+            assert.equal((papel === "entra" ? c.b : c.a)?.frames ?? 0, congelados, "quadros congelados no aviso");
+            assert.equal(papel === "entra" ? c.a : c.b, null, "o outro plano tem sobra: não congela");
+        } finally { TIMELINE_STATE.fps = FPS; }
+    });
+}
 
 caso("Fora da fusão nada muda: plano invertido dentro do trecho e shuttle para trás de plano normal", () => {
     const player = new ProgramPlayer();
