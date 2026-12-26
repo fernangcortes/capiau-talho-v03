@@ -672,11 +672,13 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
                                         loc, dur, desfoque.get("sigmas") or [],
                                         duracao_janela, float(seq.fps))
             rot_img, rot_sai = f"[tit{k}]", f"[vtit{k}]"
+            # A lista de fotos anda no relogio da timeline (titulos.escrever_ffconcat):
+            # round() acerta o quadro, e a janela tem meio quadro de folga nas pontas.
             filtros.append(
-                f"[{base_t + k}:v]format=rgba,setpts=PTS-STARTPTS+{_fmt(loc)}/TB{rot_img}")
+                f"[{base_t + k}:v]format=rgba,setpts=PTS-STARTPTS+round({_fmt(loc)}/TB){rot_img}")
             filtros.append(
                 f"{atual}{rot_img}overlay=x=0:y=0:format=gbrp:eof_action=pass:"
-                f"enable='between(t,{_fmt(loc)},{_fmt(loc + dur)})'{rot_sai}")
+                f"{grafo_video._enable_janela(loc, loc + dur, float(seq.fps))}{rot_sai}")
             atual = rot_sai
         entradas_total += list(res_t.get("entradas") or [])
         rotulo_video = atual
@@ -713,6 +715,13 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
                 "(entrar -i de arquivo inexistente renderizaria preto/lixo).")
         ss = float(ent.get("ss") or 0.0)
         t = float(ent.get("t") or 0.0)
+        if tipo == "video" and t > 0:
+            # Mesma folga de `grafo_video._por_na_camada`, do lado da leitura: o quadro
+            # 600 marcado a 29,97 cai 20 us depois do 600 do arquivo (30000/1001), e o
+            # corte saia do 601. Comeco e fim recuam juntos.
+            folga = grafo_video.FOLGA_RELOGIO_S
+            t += min(ss, folga) - min(folga, t / 2)
+            ss = max(0.0, ss - folga)
         if ent.get("loop"):
             cmd += ["-loop", "1"]
         if ss > 0:

@@ -128,15 +128,23 @@ def agrupar_estados(chaves: List[str]) -> List[Tuple[int, int, str]]:
     return grupos
 
 
-def escrever_ffconcat(destino: Path, itens: List[Tuple[Path, float]]) -> Path:
+def escrever_ffconcat(destino: Path, itens: List[Tuple[Path, float]], fps: float) -> Path:
     """Lista ffconcat com duracoes. O ultimo arquivo se repete sem duracao: sem isso o
-    demuxer ignora a duracao do ultimo item (comportamento documentado do concat)."""
+    demuxer ignora a duracao do ultimo item (comportamento documentado do concat).
+
+    `framerate` poe a lista no relogio da timeline. Sem ele o PNG anda a 25 fps, de 40 em
+    40 ms: o titulo perdia o primeiro quadro e a animacao pulava e repetia desenhos."""
     linhas = ["ffconcat version 1.0"]
-    for caminho, dur in itens:
+
+    def arquivo(caminho: Path) -> None:
         linhas.append(f"file '{caminho.as_posix()}'")
+        linhas.append(f"option framerate {float(fps):.9g}")
+
+    for caminho, dur in itens:
+        arquivo(caminho)
         linhas.append(f"duration {dur:.6f}")
     if itens:
-        linhas.append(f"file '{itens[-1][0].as_posix()}'")
+        arquivo(itens[-1][0])
     destino.write_text("\n".join(linhas) + "\n", encoding="utf-8")
     return destino
 
@@ -387,7 +395,7 @@ def preparar_titulos(seq, escopo, inicio_s: float, fim_s: float,
             chave_lista = _hash(c.id, q_ini, q_fim, c.bruto)
             lista = escrever_ffconcat(
                 pasta_listas / f"titulo_{chave_lista}.ffconcat",
-                [(g["png"], g["n"] / fps) for g in fotos])
+                [(g["png"], g["n"] / fps) for g in fotos], fps)
             k = len(entradas)
             entradas.append({
                 "tipo": "titulo", "caminho": str(lista), "ss": 0.0,
@@ -397,7 +405,7 @@ def preparar_titulos(seq, escopo, inicio_s: float, fim_s: float,
             if all(g["mascara"] is not None for g in fotos):
                 lista_m = escrever_ffconcat(
                     pasta_listas / f"titulo_{chave_lista}_mascara.ffconcat",
-                    [(g["mascara"], g["n"] / fps) for g in fotos])
+                    [(g["mascara"], g["n"] / fps) for g in fotos], fps)
                 # Sigma a partir de cada instante da camada (so quando muda: escala animada)
                 sigmas: List[Tuple[float, float]] = []
                 t_rel = 0.0

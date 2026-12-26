@@ -60,8 +60,8 @@ Decisoes e paridades registradas:
   em t=0 LOCAL. Fade e Ken Burns medem tempo desde o inicio ORIGINAL do clipe
   (o player usa timelineStartFrame), entao as expressoes recebem o delta ja
   cortado (`delta_tempo`). O overlay precisa do instante NA CAMADA, entao a
-  cadeia termina com `setpts=PTS+<inicio_na_camada>/TB` - sem isso todo clipe
-  apareceria em t=0 da camada, colado no anterior.
+  cadeia termina com um `setpts` que soma o inicio na camada (`_por_na_camada`)
+  - sem isso todo clipe apareceria em t=0 da camada, colado no anterior.
 
 - Contrato com o pacote C: `entradas` traz campos alem dos pedidos na tarefa
   (`clipe_id`, `video_id`, `photo_id`, `pista_id`) porque o grafo NAO resolve
@@ -74,6 +74,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import cor, fade, geometria, modelo
 
 _EPS_TEMPO = 1e-6
+
+# Quanto o plano de video chega ANTES do quadro da timeline (ver `_por_na_camada`).
+# 2 ms cobrem o relogio mais grosso das fontes (mkv/webm em milissegundos, mov em
+# 1/600) e nao alcancam o quadro vizinho nem a 240 fps.
+FOLGA_RELOGIO_S = 0.002
 
 # Modos de mesclagem = formulas da W3C (Compositing and Blending Level 1), as
 # mesmas do mix-blend-mode do player e do globalCompositeOperation do
@@ -157,6 +162,29 @@ def _enable_janela(ini: float, fim: float, fps: float) -> str:
     return f"enable='between(t,{_n(ini - meio)},{_n(fim - meio)})'"
 
 
+def _por_na_camada(clipe: Any, deslocamento: float, fps: float) -> Optional[str]:
+    """`setpts` que leva o clipe (relogio em zero) ao instante dele na camada.
+
+    O overlay mostra o ultimo quadro que ja CHEGOU: um tique depois do quadro da
+    timeline e tarde demais, um tique antes da no mesmo. O relogio do video e o do
+    arquivo, que quase nunca cai em cima do da timeline: 29,97 exatos contra
+    30000/1001 andam 1001,001 tiques por quadro, e arredondar para o mais proximo
+    jogava os quadros 500 a 999, 1500 a 1999... para depois da hora -- um quadro
+    preto e o plano inteiro atrasado em um. Idem 25 em timeline de 30, e mkv em
+    qualquer taxa. Por isso o video chega com uma folga antes, sempre para baixo.
+
+    Foto e cor solida andam no relogio da propria timeline (1/fps): ali o certo e o
+    tique mais proximo, senao 1,033333333 s a 30 fps (30,99999) caia no quadro 30.
+    """
+    if clipe.e_foto or clipe.e_color_matte:
+        if abs(deslocamento) <= 0:
+            return None
+        return f"setpts=PTS+round({_n(deslocamento)}/TB)"
+    # Em camera lenta o erro do relogio do arquivo estica junto com o plano.
+    folga = min(FOLGA_RELOGIO_S * max(1.0, 1.0 / clipe.velocidade), 0.25 / float(fps))
+    return f"setpts=PTS+floor({_n(deslocamento - folga)}/TB)"
+
+
 def _col(rotulo: str) -> str:
     """Garante colchetes num rotulo de stream."""
     r = str(rotulo).strip()
@@ -193,12 +221,8 @@ def _bloco_ativo(clipe, tipo: str) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: float,
-                 opacidade: float, rotulo_base: str
-                 ) -> Tuple[List[str], List[str], str]:
-    """Alfa do clipe -> (filtros_inline, declaracoes_de_grafico, rotulo_cabeca).
-
-    `rotulo_cabeca` so importa no caminho de grafico: e o filtro (opacity
-    constante) que gruda ANTES do split, no consumo do rotulo corrente.
+                 opacidade: float) -> List[str]:
+    """Alfa do clipe -> filtros em linha, para emendar na cadeia do clipe.
 
     - Sem fades e opacity 1: nada (caminho da maioria dos clipes).
     - Opacity constante != 1: `colorchannelmixer=aa=<op>` multiplica o alfa
@@ -207,13 +231,14 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
       `fade=t=in|out:...:alpha=1` (matematicamente identico a curva tri e
       ordens de grandeza mais barato; `fade.usa_atalho_linear` diz quando vale).
     - Caso contrario (curva parametrica ou janelas cruzadas): geq no canal alfa
-      RESTRITO a janela: split -> trim das pecas -> geq so onde ha fade ->
-      concat de volta. geq e caro por pixel; limitado aos ~0,5 s de fade o
-      custo some. Varios fades ativos viram min(...) numa unica expressao,
-      reproduzindo o Math.min do player (NAO produto).
+      ligado so na janela (`enable`). geq e caro por pixel; limitado aos ~0,5 s
+      de fade o custo some. Varios fades ativos viram min(...) numa unica
+      expressao, reproduzindo o Math.min do player (NAO produto).
+      Nada de split -> trim -> concat aqui: zerar o relogio de cada peca fazia o
+      fade de saida sozinho nao acontecer (T recomecava em 0), e peca de 1 quadro
+      no concat repetia ou pulava um quadro do plano.
     """
     inline: List[str] = []
-    grafico: List[str] = []
     op_neutra = abs(opacidade - 1.0) <= 1e-9
 
     todos_cf = clipe.efeitos("crossfade") if escopo.efeito_ligado("crossfade") else []
@@ -256,7 +281,7 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
     if not rampas:
         if not op_neutra:
             inline.append(f"colorchannelmixer=aa={_n(opacidade)}")
-        return inline, grafico, ""
+        return inline
 
     # Janelas no tempo do clipe para detectar sobreposicao
     janelas = sorted(
@@ -284,7 +309,7 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
                 inline.append(f"fade=t=in:st={_n(st_limpo)}:d={_n(d)}:alpha=1")
             else:
                 inline.append(f"fade=t=out:st={_n(st_limpo)}:d={_n(d)}:alpha=1")
-        return inline, grafico, ""
+        return inline
 
     # --- caminho geq -------------------------------------------------------
     lo = max(min(j[0] for j in janelas) - delta, 0.0)          # tempo de stream
@@ -294,7 +319,7 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
         # O trecho renderizado nem alcanca a janela do fade.
         if not op_neutra:
             inline.append(f"colorchannelmixer=aa={_n(opacidade)}")
-        return inline, grafico, ""
+        return inline
 
     termos: List[str] = []
     # ATENCAO: var_tempo="T" e MAIUSCULO no geq - medido no ffmpeg 7.1.4:
@@ -317,40 +342,15 @@ def _montar_alfa(clipe, escopo, delta: float, dur_clipe: float, dur_stream: floa
         termos.append(fade.expressao(cf.get("curve"), cf.get("tension"), prog))
 
     fator = termos[0] if len(termos) == 1 else "min(" + ",".join(termos) + ")"
-    peso = "" if op_neutra else f"{_n(opacidade)}*"
-    expr_alfa = f"'255*{peso}{fator}'"
+    # alpha(X,Y) ja traz a opacidade e o vazio em volta do quadro (tarja do "fit").
+    expr_alfa = f"'alpha(X,Y)*{fator}'"
 
-    base = _sem_colchete(rotulo_base)
-    pecas: List[str] = []
-    rotulos: List[str] = []
-    if lo > _EPS_TEMPO:
-        rotulos.append(f"{base}_fx0")
-        pecas.append(f"trim=start=0:end={_n(lo)},setpts=PTS-STARTPTS")
-    rotulos.append(f"{base}_fxm")
-    pecas.append(
-        f"trim=start={_n(lo)}:end={_n(hi)},setpts=PTS-STARTPTS,"
-        f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a={expr_alfa}"
-    )
-    if hi < dur_stream - _EPS_TEMPO:
-        rotulos.append(f"{base}_fxf")
-        pecas.append(f"trim=start={_n(hi)},setpts=PTS-STARTPTS")
-
-    n = len(pecas)
-    cabeca = "" if op_neutra else f"colorchannelmixer=aa={_n(opacidade)},"
-    grafico.append(f"{cabeca}split={n}" + "".join(_col(r) for r in rotulos))
-    # Cada peca PRECISA de rotulo de saida proprio. Sem ele a declaracao termina
-    # solta: o ffmpeg auto-mapeia o pad como stream de saida extra (aparecem
-    # vost#0:1, #0:2...) e o concat, que tentaria reconsumir os rotulos do split
-    # ja gastos, nunca recebe frame -- o encode morre em "Could not open encoder
-    # before EOF". Medido em 24/08/2026.
-    saidas = [f"{r}o" for r in rotulos]
-    for rot, sai_peca, peca in zip(rotulos, saidas, pecas):
-        grafico.append(f"{_col(rot)}{peca}{_col(sai_peca)}")
-    saida = f"{base}_fxs"
-    grafico.append(
-        "".join(_col(s) for s in saidas) + f"concat=n={n}:v=1:a=0{_col(saida)}"
-    )
-    return [], grafico, saida
+    if not op_neutra:
+        inline.append(f"colorchannelmixer=aa={_n(opacidade)}")
+    inline.append(
+        f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a={expr_alfa}:"
+        f"enable='gte(t,{_n(lo)})*lt(t,{_n(hi)})'")
+    return inline
 
 
 # ---------------------------------------------------------------------------
@@ -369,8 +369,8 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
     `delta_tempo`: segundos ja cortados do COMECO do clipe pela faixa de render
     (fade/KB continuam medindo desde o inicio original, como o player).
     `duracao_stream`: duracao decodificada; default = restante do clipe.
-    `deslocamento_camada`: se informado, fecha a cadeia com
-    `setpts=PTS+<deslocamento>/TB` para o clipe entrar no instante certo.
+    `deslocamento_camada`: se informado, fecha a cadeia com o `setpts` que poe o
+    clipe no instante certo (`_por_na_camada`).
     `completar_fonte_s`: (reverso) duracao pedida da FONTE; se o arquivo acabar
     antes, o ultimo quadro dele se repete ate ali ANTES do `reverse`.
     `so_ultimo_quadro`: a janela inteira cai no congelamento da cauda; a entrada
@@ -379,10 +379,6 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
     w, h = int(seq.largura), int(seq.altura)
     ent = _col(rotulo_entrada)
     sai = _col(rotulo_saida)
-    # Base dos rotulos DERIVADOS (_pre, _fx0, _fxm...). O rotulo de entrada e um
-    # indice de input real ("[0:v]"), e dois-pontos nao pode aparecer em NOME de
-    # rotulo -- "0:v_pre" quebra o parser. Trocado por underscore.
-    base_lbl = _sem_colchete(ent).replace(":", "_")
     delta = max(float(delta_tempo or 0.0), 0.0)
     dur_clipe = clipe.duracao_s
     dur_stream = float(duracao_stream) if duracao_stream else max(dur_clipe - delta, _EPS_TEMPO)
@@ -409,7 +405,6 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
     )
 
     linear: List[str] = []
-    declaracoes: List[str] = []
 
     if not clipe.e_foto and not clipe.e_color_matte:
         # Video chega com -ss antes do -i: garantir base temporal em zero para
@@ -445,33 +440,17 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
             linear.append(f"tpad=start_mode=clone:start_duration={_n(tpad_start_s)}")
         if tpad_stop_s > _EPS_TEMPO:
             linear.append(f"tpad=stop_mode=clone:stop_duration={_n(tpad_stop_s)}")
+    elif clipe.e_foto:
+        # `-loop 1` entrega a foto a 25 fps. Fora da grade da timeline ela chegava
+        # depois do proprio quadro: um preto antes de quase toda foto, ate em 24.
+        linear.append(f"fps={_n(seq.fps)}")
     linear.append("format=rgba")
     linear.extend(geometria.filtro_fit(modo_fit, w, h, aplicar_pad=not crop_ativo_em_fit))
     linear.extend(cor.cadeia_cor(bloco_cor))
 
     # ---- alfa -------------------------------------------------------------
     opacidade = _num(bloco_tf, "opacity", 1.0)
-    inline_alfa, grafico_alfa, saida_alfa = _montar_alfa(
-        clipe, escopo, delta, dur_clipe, dur_stream, opacidade,
-        rotulo_base=base_lbl,
-    )
-
-    # ATENCAO: `atual` e SEMPRE um rotulo entre colchetes. O primeiro filtro cola
-    # nele SEM virgula -- "[rot],filtro" cria um filtro vazio e o ffmpeg recusa o
-    # grafo inteiro com "No such filter: ''" (medido em 24/08/2026).
-    atual = ent
-    if grafico_alfa:
-        if linear:
-            rot_pre = f"{base_lbl}_pre"
-            declaracoes.append(f"{atual}{','.join(linear)}{_col(rot_pre)}")
-            atual = _col(rot_pre)
-            linear = []
-        primeiro, resto = grafico_alfa[0], grafico_alfa[1:]
-        declaracoes.append(f"{atual}{primeiro}")
-        declaracoes.extend(resto)
-        atual = _col(saida_alfa)
-    else:
-        linear.extend(inline_alfa)
+    linear.extend(_montar_alfa(clipe, escopo, delta, dur_clipe, dur_stream, opacidade))
 
     # ---- crop ANTES do transform (ordem CSS 4 -> 5) -----------------------
     if bloco_crop:
@@ -504,17 +483,15 @@ def cadeia_clipe(clipe, seq, escopo, rotulo_entrada, rotulo_saida,
             filtros_tf, offset = geometria.filtros_transform(s, tx, ty, rotacao, w, h)
             linear.extend(filtros_tf)
 
-    if deslocamento_camada is not None and abs(float(deslocamento_camada)) > 0:
-        # round(): o setpts TRUNCA o resultado. Na cor solida o time base e
-        # 1/fps, e 1.033333333 s a 30 fps virava 30,99999 -> quadro 30, um
-        # quadro adiantado (fade e fim do clipe deslocados).
-        linear.append(f"setpts=PTS+round({_n(deslocamento_camada)}/TB)")
+    if deslocamento_camada is not None:
+        desloca = _por_na_camada(clipe, float(deslocamento_camada), float(seq.fps))
+        if desloca:
+            linear.append(desloca)
 
     # Sem filtro nenhum o rotulo de entrada encostaria no de saida ("[a][b]"),
     # que tambem e grafo invalido: `null` e a passagem explicita.
     cauda = ",".join(linear) if linear else "null"
-    declaracoes.append(f"{atual}{cauda}{sai}")
-    return ";".join(declaracoes), offset
+    return f"{ent}{cauda}{sai}", offset
 
 
 # ---------------------------------------------------------------------------
@@ -1107,7 +1084,7 @@ def compor_clipe_com_blend(c_orig, transicoes, pista, seq, escopo, acumulado: st
 
 
 def _cadeia_ajuste(c, escopo, rot_entrada: str, rot_saida: str, delta: float,
-                   dur_stream: float, w: int, h: int, pfx: str) -> List[str]:
+                   dur_stream: float, w: int, h: int) -> str:
     """Filtros da camada de ajuste sobre uma copia do fundo: cor, alfa, crop.
 
     `delta` segue a convencao de `_montar_alfa` (segundos do clipe ja passados
@@ -1117,27 +1094,12 @@ def _cadeia_ajuste(c, escopo, rot_entrada: str, rot_saida: str, delta: float,
     bloco_crop = _bloco_ativo(c, "crop") if escopo.efeito_ligado("crop") else None
     bloco_tf = _bloco_ativo(c, "transform") if escopo.efeito_ligado("transform") else None
 
-    declaracoes: List[str] = []
     filtros_adj = ["format=rgba"]
     if bloco_cor:
         filtros_adj.extend(cor.cadeia_cor(bloco_cor))
 
     opacidade = _num(bloco_tf, "opacity", 1.0)
-    inline_alfa, grafico_alfa, saida_alfa = _montar_alfa(
-        c, escopo, delta, c.duracao_s, dur_stream, opacidade, rotulo_base=pfx
-    )
-    atual_adj = _col(rot_entrada)
-    if grafico_alfa:
-        if filtros_adj:
-            rot_pre = f"{pfx}_pre"
-            declaracoes.append(f"{atual_adj}{','.join(filtros_adj)}{_col(rot_pre)}")
-            atual_adj = _col(rot_pre)
-            filtros_adj = []
-        declaracoes.append(f"{atual_adj}{grafico_alfa[0]}")
-        declaracoes.extend(grafico_alfa[1:])
-        atual_adj = _col(saida_alfa)
-    else:
-        filtros_adj.extend(inline_alfa)
+    filtros_adj.extend(_montar_alfa(c, escopo, delta, c.duracao_s, dur_stream, opacidade))
 
     if bloco_crop:
         filtros_adj.extend(geometria.filtros_crop(
@@ -1145,9 +1107,7 @@ def _cadeia_ajuste(c, escopo, rot_entrada: str, rot_saida: str, delta: float,
             _num(bloco_crop, "bottom", 0.0), _num(bloco_crop, "left", 0.0), w, h,
         ))
 
-    cauda_adj = ",".join(filtros_adj) if filtros_adj else "null"
-    declaracoes.append(f"{atual_adj}{cauda_adj}{_col(rot_saida)}")
-    return declaracoes
+    return f"{_col(rot_entrada)}{','.join(filtros_adj)}{_col(rot_saida)}"
 
 
 def grafo_completo(seq, escopo, inicio_s: float, fim_s: float,
@@ -1229,9 +1189,9 @@ def grafo_completo(seq, escopo, inicio_s: float, fim_s: float,
                 # filtrado, mesclado de volta sobre ele so na janela da camada.
                 def fonte_ajuste(ini_rel, _dur_clipe, dur_jan, rot_copia,
                                  c=c, delta=delta, adj_pfx=adj_pfx):
-                    linhas_aj = _cadeia_ajuste(
+                    linhas_aj = [_cadeia_ajuste(
                         c, escopo, rot_copia, f"{adj_pfx}_out",
-                        delta - ini_rel, dur_jan, w, h, adj_pfx)
+                        delta - ini_rel, dur_jan, w, h)]
                     linhas_aj.append(f"[{adj_pfx}_out]format=gbrap[{adj_pfx}_fonte]")
                     return linhas_aj, f"{adj_pfx}_fonte"
 
@@ -1249,8 +1209,8 @@ def grafo_completo(seq, escopo, inicio_s: float, fim_s: float,
             declaracoes.append(f"{_col(acumulado)}split{_col(base_split)}{_col(in_split)}")
             # A copia tem a duracao INTEIRA do render (t=0 no inicio do render),
             # entao o relogio do fade comeca `loc` segundos antes da camada.
-            declaracoes.extend(_cadeia_ajuste(
-                c, escopo, in_split, out_adj, delta - loc, dur, w, h, adj_pfx))
+            declaracoes.append(_cadeia_ajuste(
+                c, escopo, in_split, out_adj, delta - loc, dur, w, h))
 
             depois_adj = f"_apos_{adj_pfx}"
             declaracoes.append(
