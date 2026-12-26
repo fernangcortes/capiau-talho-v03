@@ -83,8 +83,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + Espaço` ou `Alt + /` | Tocar de IN até OUT | Reproduz o trecho delimitado entre os pontos IN e OUT e pausa |
 | `Ctrl + L` ou `Ctrl + Shift + Espaço` | Alternar Reprodução em Loop | Liga ou desliga a reprodução contínua em loop entre os pontos IN e OUT<br>**Atalho compartilhado, depende do contexto:** Desvincular Par Áudio/Vídeo (Ctrl + L). |
 | `Shift + E` | Inserir na Timeline (Append) | Insere o trecho marcado (IN ➔ OUT) na timeline |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Nudge: Deslocar 1 Frame para Trás (←). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Nudge: Deslocar 1 Frame para Frente (→). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado |
 | `↑` ou `A` | Pular para Ponto Anterior / Início | Program: move a agulha para o corte anterior; Source: vai para IN ou Início |
 | `↓` ou `S` | Pular para Próximo Ponto / Fim | Program: move a agulha para o corte seguinte; Source: vai para OUT ou Fim |
 | `Ctrl + G` | Ir para Timecode / Navegação Numérica | Ativa a entrada de timecode para salto absoluto ou navegação relativa (+/- frames) |
@@ -97,9 +97,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + V` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `C` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + C` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução |
-| `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
-| `Shift + N` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência |
+| `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
+| `Shift + N` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência |
 | `Shift + R` ou `X` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Marcar Clipe (IN / OUT) (X). |
 | `T` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita |
 | `Shift + T` | Selecionar Faixa para Trás | Ativa a ferramenta de seleção de todos os clipes à esquerda |
@@ -134,11 +134,11 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Alt + Del` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo<br>**Atalho compartilhado, depende do contexto:** Lift no Intervalo IN–OUT (Alt + Del). |
 | `Quote` ou `Alt + Shift + Del` | Extract (Ripple Delete) no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT e puxa os clipes posteriores para fechar o espaço |
 | `Ctrl + L` ou `Ctrl + Shift + U` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente<br>**Atalho compartilhado, depende do contexto:** Alternar Reprodução em Loop (Ctrl + L). |
-| `←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
-| `→` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
-| `Alt + ←` ou `[` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Trim Ponto OUT: Recuar 1 Frame ([). |
-| `Alt + Shift + ←` ou `[` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Trim Ponto IN: Recuar 1 Frame ([). |
-| `Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
+| `Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Ctrl + Alt + ←` ou `[` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
+| `Ctrl + Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
+| `Alt + Shift + ←` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
 | `Alt + Shift + →` ou `]` | Trim Ponto OUT: Avançar 1 Frame | Avança a ponta final do clipe selecionado em 1 frame |
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
@@ -162,7 +162,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
 | `Alt + A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y). |
 | `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Lift Delete (Apagar Clipe) (Del); Alternar Snapping Magnético (N). |
 
 #### 6. Canvas, Zoom & Histórico
@@ -261,9 +261,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + →` | Câmera Lenta Avanço (Ctrl + →) | Reproduz em câmera lenta para frente (0.25x). Segurar reproduz enquanto pressionado |
 | `Ctrl + ←` | Câmera Lenta Recuo (Ctrl + ←) | Reproduz em câmera lenta reversa (-0.25x). Segurar reproduz enquanto pressionado |
 | `K + J` ou `←` | Jog Recuar 1 Frame (K + J) | Segure K e pressione J para recuar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
 | `K + L` ou `→` | Jog Avançar 1 Frame (K + L) | Segure K e pressione L para avançar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
 | `I` | Marcar Ponto de Entrada (IN) | Define o ponto inicial de corte no Player ou Linha do Tempo |
 | `O` | Marcar Ponto de Saída (OUT) | Define o ponto final de corte no Player ou Linha do Tempo |
 | `Ctrl + Shift + I` ou `Alt + I` | Limpar Ponto IN | Remove o ponto de entrada (IN) no Player ou Linha do Tempo |
@@ -287,9 +287,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + V` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `C` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + C` ou `Ctrl + Shift + K` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução<br>**Atalho compartilhado, depende do contexto:** Alternar Momento Crucial (Player / Galeria) (Ctrl + Shift + K). |
-| `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
-| `N` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
+| `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
+| `N` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
 | `R` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Girar Mídia sob Cursor (+90°) (R). |
 | `R` | Girar Mídia sob Cursor (+90°) | Rotaciona a mídia sob o cursor (hover) na biblioteca ou no monitor de origem<br>**Atalho compartilhado, depende do contexto:** Esticar / Comprimir Taxa de Velocidade (Rate Stretch) (R). |
 | `A` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita<br>**Atalho compartilhado, depende do contexto:** Alternar Tomadas / Alternativas de IA (A). |
@@ -325,8 +325,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Semicolon` ou `Alt + Del` | Lift no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT nas pistas ativas deixando o espaço vazio (gap)<br>**Atalho compartilhado, depende do contexto:** Apagar Faixa Única (Desvincular Par) (Alt + Del). |
 | `Alt + Del` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo<br>**Atalho compartilhado, depende do contexto:** Lift no Intervalo IN–OUT (Alt + Del). |
 | `Ctrl + L` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente<br>**Atalho compartilhado, depende do contexto:** Alternar Reprodução em Loop (Ctrl + L). |
-| `Alt + ←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
-| `Alt + →` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
 | `Ctrl + Alt + ←` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
 | `Ctrl + Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
 | `Ctrl + Shift + ←` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
@@ -353,8 +353,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
 | `Shift + T` ou `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor<br>**Atalho compartilhado, depende do contexto:** Selecionar Faixa para Frente (A). |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y). |
-| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Corte Contínuo Adjacente (Rolling Edit) (N). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y). |
+| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Corte Contínuo Adjacente (Rolling) (N). |
 
 #### 6. Canvas, Zoom & Histórico
 
@@ -452,9 +452,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + →` | Câmera Lenta Avanço (Ctrl + →) | Reproduz em câmera lenta para frente (0.25x). Segurar reproduz enquanto pressionado |
 | `Ctrl + ←` | Câmera Lenta Recuo (Ctrl + ←) | Reproduz em câmera lenta reversa (-0.25x). Segurar reproduz enquanto pressionado |
 | `K + J` ou `←` | Jog Recuar 1 Frame (K + J) | Segure K e pressione J para recuar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
 | `K + L` ou `→` | Jog Avançar 1 Frame (K + L) | Segure K e pressione L para avançar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
 | `I` | Marcar Ponto de Entrada (IN) | Define o ponto inicial de corte no Player ou Linha do Tempo |
 | `O` | Marcar Ponto de Saída (OUT) | Define o ponto final de corte no Player ou Linha do Tempo |
 | `Alt + I` | Limpar Ponto IN | Remove o ponto de entrada (IN) no Player ou Linha do Tempo |
@@ -478,10 +478,10 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + A` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `B` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + B` ou `Ctrl + Shift + \` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução |
-| `Shift + Y` ou `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Selecionar Faixa para Frente (Y); Aceitar Sugestão de IA (Y). |
-| `Y` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita<br>**Atalho compartilhado, depende do contexto:** Deslizar Conteúdo Interno (Slip Tool) (Y); Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
-| `N` ou `T` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N); Alternar Tomadas / Alternativas de IA (T). |
+| `Shift + Y` ou `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Selecionar Faixa para Frente (Y); Aceitar Sugestão de IA (Y). |
+| `Y` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita<br>**Atalho compartilhado, depende do contexto:** Deslizar Conteúdo Interno (Slip) (Y); Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
+| `N` ou `T` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N); Alternar Tomadas / Alternativas de IA (T). |
 | `R` ou `Shift + R` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Girar Mídia sob Cursor (+90°) (R). |
 | `R` | Girar Mídia sob Cursor (+90°) | Rotaciona a mídia sob o cursor (hover) na biblioteca ou no monitor de origem<br>**Atalho compartilhado, depende do contexto:** Esticar / Comprimir Taxa de Velocidade (Rate Stretch) (R). |
 | `Ctrl + Y` | Selecionar Faixa para Trás | Ativa a ferramenta de seleção de todos os clipes à esquerda<br>**Atalho compartilhado, depende do contexto:** Refazer Ação (Redo) (Ctrl + Y). |
@@ -516,8 +516,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + Backspace` ou `Quote` | Extract (Ripple Delete) no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT e puxa os clipes posteriores para fechar o espaço<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Shift + Backspace). |
 | `Alt + Del` ou `Alt + Backspace` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo |
 | `Ctrl + Alt + L` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente |
-| `Alt + ←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
-| `Alt + →` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
 | `Shift + ,` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
 | `Shift + .` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
 | `Ctrl + ,` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
@@ -543,9 +543,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | Atalho | Ação | Contexto/observação |
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
-| `T` ou `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor<br>**Atalho compartilhado, depende do contexto:** Corte Contínuo Adjacente (Rolling Edit) (T); Ferramenta de Seleção (A). |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y); Selecionar Faixa para Frente (Y). |
-| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Del); Corte Contínuo Adjacente (Rolling Edit) (N). |
+| `T` ou `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor<br>**Atalho compartilhado, depende do contexto:** Corte Contínuo Adjacente (Rolling) (T); Ferramenta de Seleção (A). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y); Selecionar Faixa para Frente (Y). |
+| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Del); Corte Contínuo Adjacente (Rolling) (N). |
 
 #### 6. Canvas, Zoom & Histórico
 
@@ -643,9 +643,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + →` | Câmera Lenta Avanço (Ctrl + →) | Reproduz em câmera lenta para frente (0.25x). Segurar reproduz enquanto pressionado |
 | `Ctrl + ←` | Câmera Lenta Recuo (Ctrl + ←) | Reproduz em câmera lenta reversa (-0.25x). Segurar reproduz enquanto pressionado |
 | `K + J` ou `←` | Jog Recuar 1 Frame (K + J) | Segure K e pressione J para recuar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
 | `K + L` ou `→` | Jog Avançar 1 Frame (K + L) | Segure K e pressione L para avançar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
 | `I` | Marcar Ponto de Entrada (IN) | Define o ponto inicial de corte no Player ou Linha do Tempo |
 | `O` | Marcar Ponto de Saída (OUT) | Define o ponto final de corte no Player ou Linha do Tempo |
 | `Alt + I` | Limpar Ponto IN | Remove o ponto de entrada (IN) no Player ou Linha do Tempo |
@@ -669,9 +669,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + A` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `B` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + B` ou `Cmd + Shift + B` ou `Ctrl + Shift + B` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução |
-| `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Alternar Tomadas / Alternativas de IA (Y); Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
-| `N` ou `T` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
+| `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Alternar Tomadas / Alternativas de IA (Y); Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
+| `N` ou `T` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
 | `R` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Girar Mídia sob Cursor (+90°) (R). |
 | `R` | Girar Mídia sob Cursor (+90°) | Rotaciona a mídia sob o cursor (hover) na biblioteca ou no monitor de origem<br>**Atalho compartilhado, depende do contexto:** Esticar / Comprimir Taxa de Velocidade (Rate Stretch) (R). |
 | `P` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita |
@@ -708,8 +708,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + Del` ou `Quote` | Extract (Ripple Delete) no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT e puxa os clipes posteriores para fechar o espaço<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Shift + Del). |
 | `Alt + Del` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo |
 | `Cmd + Shift + S` ou `Ctrl + Shift + S` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente<br>**Atalho compartilhado, depende do contexto:** Salvar Preset de Workspace (Ctrl + Shift + S). |
-| `Alt + ←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
-| `Alt + →` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
 | `Shift + ,` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
 | `Shift + .` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
 | `Alt + ,` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
@@ -734,9 +734,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | Atalho | Ação | Contexto/observação |
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
-| `Y` ou `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor<br>**Atalho compartilhado, depende do contexto:** Deslizar Conteúdo Interno (Slip Tool) (Y); Aceitar Sugestão de IA (Y); Ferramenta de Seleção (A). |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y); Alternar Tomadas / Alternativas de IA (Y). |
-| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Lift Delete (Apagar Clipe) (Del); Lift no Intervalo IN–OUT (Del); Corte Contínuo Adjacente (Rolling Edit) (N). |
+| `Y` ou `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor<br>**Atalho compartilhado, depende do contexto:** Deslizar Conteúdo Interno (Slip) (Y); Aceitar Sugestão de IA (Y); Ferramenta de Seleção (A). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y); Alternar Tomadas / Alternativas de IA (Y). |
+| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Lift Delete (Apagar Clipe) (Del); Lift no Intervalo IN–OUT (Del); Corte Contínuo Adjacente (Rolling) (N). |
 
 #### 6. Canvas, Zoom & Histórico
 
@@ -833,10 +833,10 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + ←` | Shuttle Acelerado / Recuo Rápido (Shift + ←) | Reproduz acelerado para trás. Toques repetidos aumentam a velocidade reversa; segurar reproduz acelerado enquanto pressionado |
 | `Ctrl + →` | Câmera Lenta Avanço (Ctrl + →) | Reproduz em câmera lenta para frente (0.25x). Segurar reproduz enquanto pressionado |
 | `Ctrl + ←` | Câmera Lenta Recuo (Ctrl + ←) | Reproduz em câmera lenta reversa (-0.25x). Segurar reproduz enquanto pressionado |
-| `K + J` ou `←` | Jog Recuar 1 Frame (K + J) | Segure K e pressione J para recuar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←); Nudge: Deslocar 1 Frame para Trás (←). |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←); Nudge: Deslocar 1 Frame para Trás (←). |
-| `K + L` ou `→` | Jog Avançar 1 Frame (K + L) | Segure K e pressione L para avançar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→); Nudge: Deslocar 1 Frame para Frente (→). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→); Nudge: Deslocar 1 Frame para Frente (→). |
+| `K + J` ou `←` | Jog Recuar 1 Frame (K + J) | Segure K e pressione J para recuar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←). |
+| `K + L` ou `→` | Jog Avançar 1 Frame (K + L) | Segure K e pressione L para avançar exatamente 1 frame<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→). |
 | `I` | Marcar Ponto de Entrada (IN) | Define o ponto inicial de corte no Player ou Linha do Tempo |
 | `O` | Marcar Ponto de Saída (OUT) | Define o ponto final de corte no Player ou Linha do Tempo |
 | `Ctrl + Shift + I` ou `Alt + I` | Limpar Ponto IN | Remove o ponto de entrada (IN) no Player ou Linha do Tempo |
@@ -848,8 +848,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + Espaço` | Tocar de IN até OUT | Reproduz o trecho delimitado entre os pontos IN e OUT e pausa |
 | `Ctrl + Shift + Espaço` ou `Ctrl + L` | Alternar Reprodução em Loop | Liga ou desliga a reprodução contínua em loop entre os pontos IN e OUT<br>**Atalho compartilhado, depende do contexto:** Ajustar Sequência na Tela (Zoom to Fit) (Ctrl + Shift + Espaço); Desvincular Par Áudio/Vídeo (Ctrl + L). |
 | `E` | Inserir na Timeline (Append) | Insere o trecho marcado (IN ➔ OUT) na timeline |
-| `Alt + ←` ou `↑` | Pular para Ponto Anterior / Início | Program: move a agulha para o corte anterior; Source: vai para IN ou Início<br>**Atalho compartilhado, depende do contexto:** Trim Ponto IN: Recuar 1 Frame (Alt + ←). |
-| `Alt + →` ou `↓` | Pular para Próximo Ponto / Fim | Program: move a agulha para o corte seguinte; Source: vai para OUT ou Fim<br>**Atalho compartilhado, depende do contexto:** Trim Ponto IN: Avançar 1 Frame (Alt + →). |
+| `Alt + ←` ou `↑` | Pular para Ponto Anterior / Início | Program: move a agulha para o corte anterior; Source: vai para IN ou Início |
+| `Alt + →` ou `↓` | Pular para Próximo Ponto / Fim | Program: move a agulha para o corte seguinte; Source: vai para OUT ou Fim |
 | `Ctrl + G` | Ir para Timecode / Navegação Numérica | Ativa a entrada de timecode para salto absoluto ou navegação relativa (+/- frames) |
 
 #### 2. Ferramentas & Modos
@@ -861,9 +861,9 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Shift + S` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `C` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + C` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução |
-| `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes<br>**Atalho compartilhado, depende do contexto:** Crossfade de Áudio (Potência Constante) (U). |
-| `N` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
+| `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes<br>**Atalho compartilhado, depende do contexto:** Crossfade de Áudio (Potência Constante) (U). |
+| `N` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência<br>**Atalho compartilhado, depende do contexto:** Rejeitar Sugestão de IA (N). |
 | `Shift + R` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Dividir Clipe no Playhead (Split) (Shift + R). |
 | `M` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita<br>**Atalho compartilhado, depende do contexto:** Adicionar / Editar Marcador (M). |
 | `Shift + M` | Selecionar Faixa para Trás | Ativa a ferramenta de seleção de todos os clipes à esquerda<br>**Atalho compartilhado, depende do contexto:** Pular para o Próximo Marcador (Shift + M). |
@@ -886,7 +886,7 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Ctrl + Shift + F` | Congelar Quadro (Freeze Frame) | Captura o quadro sob a agulha e insere um segmento estático na timeline (Ctrl+Shift+F) |
 | `Ctrl + R` | Velocidade / Duração do Clipe (Speed / Duration) | Abre o diálogo de velocidade percentual, duração proporcional e reversão do clipe selecionado (Ctrl+R) |
 | `Ctrl + Alt + R` | Preencher Espaço na Trilha (Fit to Gap) | Estende a duração do clipe ajustando a velocidade para preencher automaticamente o espaço vazio adjacente na pista (Ctrl+Alt+R) |
-| `Ctrl + Shift + D` ou `U` | Crossfade de Áudio (Potência Constante) | Aplica transição de crossfade de áudio de potência constante (Equal-Power) na emenda entre clipes contíguos ou no clipe selecionado (Ctrl+Shift+D)<br>**Atalho compartilhado, depende do contexto:** Deslizar Posição na Timeline (Slide Tool) (U). |
+| `Ctrl + Shift + D` ou `U` | Crossfade de Áudio (Potência Constante) | Aplica transição de crossfade de áudio de potência constante (Equal-Power) na emenda entre clipes contíguos ou no clipe selecionado (Ctrl+Shift+D)<br>**Atalho compartilhado, depende do contexto:** Deslizar Posição na Timeline (Slide) (U). |
 | `Ctrl + D` | Transição de Vídeo Padrão (Cross Dissolve) | Aplica transição de vídeo (Cross Dissolve, Dip to Black ou Dip to White) na emenda contígua sob a agulha ou entre os clipes selecionados (Ctrl+D) |
 | `Enter` | Renderizar Efeitos In para Out (Cache NLE) | Pré-renderiza o intervalo da timeline (In-Out ou trechos pesados) para playback suave em cache (Enter)<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Enter). |
 | `Shift + R` ou `X` | Dividir Clipe no Playhead (Split) | Fatia o clipe sob a agulha de reprodução (ou o clipe selecionado)<br>**Atalho compartilhado, depende do contexto:** Esticar / Comprimir Taxa de Velocidade (Rate Stretch) (Shift + R); Marcar Clipe (IN / OUT) (X). |
@@ -898,10 +898,10 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | `Alt + Backspace` ou `Semicolon` | Lift no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT nas pistas ativas deixando o espaço vazio (gap) |
 | `Alt + Del` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo |
 | `Ctrl + Shift + U` ou `Ctrl + L` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente<br>**Atalho compartilhado, depende do contexto:** Alternar Reprodução em Loop (Ctrl + L). |
-| `←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline<br>**Atalho compartilhado, depende do contexto:** Jog Recuar 1 Frame (K + J) (←); Navegar 1 Frame para Trás (←). |
-| `→` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline<br>**Atalho compartilhado, depende do contexto:** Jog Avançar 1 Frame (K + L) (→); Navegar 1 Frame para Frente (→). |
-| `Alt + ←` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Pular para Ponto Anterior / Início (Alt + ←). |
-| `Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Pular para Próximo Ponto / Fim (Alt + →). |
+| `Ctrl + Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Ctrl + Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Ctrl + Shift + ←` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
+| `Ctrl + Shift + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
 | `Alt + Shift + ←` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
 | `Alt + Shift + →` | Trim Ponto OUT: Avançar 1 Frame | Avança a ponta final do clipe selecionado em 1 frame |
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
@@ -926,8 +926,8 @@ Gerado por `node scripts/gerar_atalhos.mjs`. Não edite o bloco abaixo à mão.
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
 | `A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y). |
-| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Del); Corte Contínuo Adjacente (Rolling Edit) (N). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y). |
+| `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Ripple Delete (Apagar e Fechar Espaço) (Del); Corte Contínuo Adjacente (Rolling) (N). |
 
 #### 6. Canvas, Zoom & Histórico
 

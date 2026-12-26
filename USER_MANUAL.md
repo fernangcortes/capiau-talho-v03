@@ -33,6 +33,12 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **As setas andam a agulha** | `←` e `→` movem a agulha 1 quadro mesmo com um clipe selecionado. Para empurrar o clipe, use `Alt` + seta. Para ajustar a entrada dele, `Ctrl + Alt` + seta. | [5.7](#57-seleção-acompanha-a-agulha) |
+| **Apagar, aparar e inserir sem bagunçar as pistas** | `R`, `Q`, `W`, `Ctrl` + arrastar a borda e inserir não deixam mais um clipe sobre o outro. Quando sobra um vão, o Talho diz qual pista segurou. | [5.6](#56-edição-rápida-com-uma-mão-q-w-e-r-e-a-s-d-f) |
+| **A prévia da fusão mostra o que sai no arquivo** | Um clipe sem sobra de imagem congela na prévia, tocando, pelo mesmo tempo que no vídeo exportado. Ao aplicar a fusão, um aviso diz qual clipe congela. | [5.27](#527-ferramentas-rolling-slip-e-slide) |
+| **Seus temas ficam** | Agrupar de novo não apaga mais o que você pôs ou tirou de um tema. Dá para renomear, fixar e juntar temas na aba **Temas**. | [2.4](#24-agrupamento-em-temas) |
+| **Aviso de resumo desatualizado** | Quando você corrige uma fala, o inspetor avisa que o resumo e as etiquetas vieram do texto antigo. Nada é refeito sozinho. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
+| **Menos cortes falsos em depoimentos** | A análise confere os cortes que coincidem com a compressão do vídeo. Vale para as próximas análises. | [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **O painel diz por que não há transcrição** | Um vídeo sem fala sai da fila e aparece como **Sem fala, conferido em** tal dia. Se a transcrição falhou, o painel mostra o motivo e oferece **Tentar de novo**. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | **Lotes sem repetição e aviso do que vai para a nuvem** | **Tudo**, na transcrição, pula o que já tem fala, e a análise de imagem inclui o B-roll que foi transcrito antes. A tela inicial diz o que fica no computador e o que sai, conforme os motores escolhidos. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.3](#23-decupagem-visual-de-b-rolls-e-fotos) |
 | **Importar timeline do Kdenlive, Premiere, Resolve e Final Cut** | O projeto `.kdenlive` abre direto. Você confere mídias, títulos, marcadores e legendas antes de gravar, e o que faltar entra como offline, no lugar certo. | [8.3](#83-importação-de-timelines-o-caminho-inverso) |
@@ -188,7 +194,15 @@ Para a IA classificar seus clipes logo na ingestão:
 
 Cada tipo de material tem seu próprio limite de grupos, e ficam os maiores: 40 para quadros e fotos, 20 para falas de entrevista e 10 para a conversa gravada nos B-rolls. Assim, um acervo com muitas imagens não deixa as entrevistas sem tema. Os limites ficam em **Configurações**, categoria **Temas & Busca** (Modo Profissional); com 0, aquele tipo de fala não cria temas.
 
-**Atenção:** cada recálculo refaz os trechos de todos os temas do projeto e apaga os temas que ficarem vazios. Transcrições, resumos e o índice de busca não mudam.
+**Atenção:** cada recálculo refaz os vínculos automáticos e apaga os temas que ficarem vazios. O que você arrumou fica: os trechos que você pôs num tema continuam nele, e os que tirou não voltam. Antes de começar, a tela mostra quantos vínculos serão refeitos e quantos ficam. Transcrições, resumos e o índice de busca não mudam.
+
+**Vínculos antigos:** os que já existiam antes desta versão contam como automáticos, porque não havia registro de quem os fez.
+
+**Cuidar dos temas.** Cada cartão da aba **Temas** tem três botões:
+
+- **Fixar:** o recálculo não muda o nome nem a descrição do tema, e não o junta em outro. **Soltar** desfaz.
+- **Renomear:** se já houver um tema com esse nome, o Talho avisa e nada muda.
+- **Juntar em…:** passa os trechos para o tema escolhido, que mantém nome e descrição. Uma confirmação diz quantos trechos mudam de lugar.
 
 **Se a IA falhar:** o Talho pede de novo, em até 3 rodadas, só os nomes que faltaram. Se algum grupo continuar sem nome, ou se não houver chave da OpenRouter, o recálculo para e os temas atuais ficam como estavam. A aba **Tarefas** mostra um cartão "Temas não recalculados" com o motivo, como o limite de gasto da chave. Resolva a causa e clique de novo em **Organizar com IA**.
 
@@ -337,7 +351,7 @@ O CapIAu-Talho usa a organização clássica por pistas dos editores profissiona
 ### 5.3 Overwrite e ripple insert
 
 - **Arraste padrão (overwrite / livre):** mover um clipe ou soltar uma mídia da biblioteca o posiciona onde está o cursor, respeitando o snapping, sem empurrar os clipes à direita.
-- **Modo inserção (`Ctrl` + arrastar ou soltar):** com `Ctrl` (`Cmd` no Mac) pressionado, aparece uma linha guia vertical roxa com setas. Ao soltar, o **ripple insert** abre espaço e empurra os clipes posteriores nas pistas com Sync Lock ativo.
+- **Modo inserção (`Ctrl` + arrastar ou soltar):** com `Ctrl` (`Cmd` no Mac) pressionado, aparece uma linha guia vertical roxa com setas. Ao soltar, o **ripple insert** abre espaço e empurra os clipes posteriores na pista de destino e nas pistas com Sync Lock ativo. Um clipe que atravessa o ponto é dividido.
 
 ### 5.4 Snapping magnético
 
@@ -358,10 +372,12 @@ Para montar rápido com a mão esquerda, sem depender do mouse:
 - `Q` (ripple trim head): corta do início do clipe até a agulha e fecha o vão.
 - `W` (ripple trim tail): corta da agulha até o fim do clipe e fecha o vão.
 - `E`: divide o clipe sob a agulha, sem seleção prévia (se houver clipe selecionado, divide o selecionado).
-- `R`: ripple delete do clipe ou gap selecionado (ou do que estiver sob a agulha).
+- `R`: ripple delete do clipe ou gap selecionado (ou do que estiver sob a agulha). Com vários clipes separados, fecha todos os vãos. Com o cursor sobre uma mídia da biblioteca ou do Source, `R` só gira a mídia.
 - `A` e `S`: levam a agulha ao ponto de corte anterior e ao seguinte.
 - `D`: seleciona o clipe sob a agulha na pista ativa. `Shift+D` seleciona todos os clipes sob a agulha nas pistas destravadas, somando à seleção.
 - `F`: ativa ou desativa o clipe. Clipes desativados ganham hachura diagonal e a etiqueta `[DESATIVADO]`, ficam sem áudio no player e são ignorados na exportação.
+
+**Quando sobra um vão.** Se uma pista não tem espaço para andar, ela segura as outras, para o som não sair de sincronia. A mensagem diz qual pista segurou e quantos quadros sobraram. Para liberar, desligue o Sync Lock dessa pista ou abra espaço nela.
 
 > **Atenção:** `A` tem papéis diferentes conforme o contexto. Com o foco na timeline, pula para o corte anterior; com a biblioteca ou o Source Player em foco, abre o Inspetor de Mídia (seção 9.1).
 
@@ -369,11 +385,22 @@ Para montar rápido com a mão esquerda, sem depender do mouse:
 
 Ativo por padrão. Ao navegar (`J`/`K`/`L`, setas, `A`/`S` ou arrastando na régua), o clipe que cruza a agulha na pista ativa é selecionado automaticamente, o que permite fazer trims, divisões e ajustes no Inspetor sem tocar no mouse. Alterne com `Ctrl+Alt+P` ou pelo botão com indicador ciano na barra de ferramentas.
 
+**Setas com um clipe selecionado (perfil CapIAu):**
+
+| Tecla | O que faz |
+|---|---|
+| `←` / `→` | Anda a agulha 1 quadro |
+| `Alt` + seta | Empurra o clipe 1 quadro, junto com o par vinculado |
+| `Ctrl + Alt` + seta | Ajusta a entrada do clipe em 1 quadro |
+| `Alt + Shift` + seta | Ajusta a saída do clipe em 1 quadro |
+
+Se `Ctrl + Alt` + seta girar a tela, é um atalho do driver de vídeo da Intel: desligue-o no painel da Intel ou troque a tecla no editor de atalhos.
+
 ### 5.8 Vínculo de clipes (A/V) e J/L-cuts
 
 - **Vínculo automático.** Vídeo e seu áudio entram acoplados: ao mover o vídeo, o áudio acompanha em sincronia.
 - **J-cut e L-cut.** Para fazer edições independentes (por exemplo, estender o áudio de uma fala sobre o B-roll seguinte), selecione o clipe e desvincule o par com `Ctrl+Shift+U`. Depois disso, você pode mover e aparar cada pista separadamente.
-- **Ripple trim.** Arraste a borda de corte segurando `Ctrl` para ajustar a duração e empurrar ou puxar os clipes seguintes nas pistas com Sync Lock.
+- **Ripple trim.** Arraste a borda de corte segurando `Ctrl` para ajustar a duração. O começo do clipe fica no lugar, e os clipes seguintes avançam ou recuam na mesma pista e nas pistas com Sync Lock.
 
 > **Atenção:** a tecla `U` sozinha não desvincula: ela seleciona a ferramenta **Slide**. Em alguns contextos `Ctrl+L` também desvincula, mas ele serve ao loop de reprodução; prefira `Ctrl+Shift+U`.
 
@@ -561,9 +588,13 @@ Além da seleção e da lâmina (`C` corta uma pista; `Shift+C` corta todas), tr
 
 | Ferramenta | Atalho | O que faz |
 |---|---|---|
-| **Rolling Edit** | `Shift+N` | Move a emenda entre dois clipes: um ganha o que o outro perde, com o tempo total constante. |
+| **Rolling** | `Shift+N` | Move a emenda entre dois clipes: um ganha o que o outro perde, com o tempo total constante. A fusão da emenda vai junto; se não couber mais, é encurtada, com aviso. |
 | **Slip** | `Y` | Desliza o conteúdo dentro do clipe (muda qual trecho da mídia aparece) sem mover o clipe nem alterar sua duração. |
 | **Slide** | `U` | Desliza o clipe entre os vizinhos, que se ajustam para compensar. |
+
+Quando o arraste para, o contador diz o motivo: o arquivo acabou ou o vizinho chegou a 1 quadro.
+
+**Fusão sem sobra de imagem.** Uma fusão usa imagem além do corte. Se o arquivo não tem essa sobra, o clipe congela no quadro da borda, na prévia e no vídeo exportado. Ao aplicar com `Ctrl+D`, o aviso diz qual clipe congela e por quantos quadros.
 
 > **Atenção:** `U` seleciona a ferramenta Slide; ela não desvincula áudio e vídeo (para isso, veja 5.8). `V` volta à ferramenta de seleção.
 
@@ -1060,8 +1091,8 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Shift + Espaço` ou `Alt + /` | Tocar de IN até OUT | Reproduz o trecho delimitado entre os pontos IN e OUT e pausa |
 | `Ctrl + L` ou `Ctrl + Shift + Espaço` | Alternar Reprodução em Loop | Liga ou desliga a reprodução contínua em loop entre os pontos IN e OUT<br>**Atalho compartilhado, depende do contexto:** Desvincular Par Áudio/Vídeo (Ctrl + L). |
 | `Shift + E` | Inserir na Timeline (Append) | Insere o trecho marcado (IN ➔ OUT) na timeline |
-| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Nudge: Deslocar 1 Frame para Trás (←). |
-| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente (quando nenhum clipe estiver selecionado)<br>**Atalho compartilhado, depende do contexto:** Nudge: Deslocar 1 Frame para Frente (→). |
+| `←` | Navegar 1 Frame para Trás | Move a agulha 1 frame para trás, com ou sem clipe selecionado |
+| `→` | Navegar 1 Frame para Frente | Move a agulha 1 frame para frente, com ou sem clipe selecionado |
 | `↑` ou `A` | Pular para Ponto Anterior / Início | Program: move a agulha para o corte anterior; Source: vai para IN ou Início |
 | `↓` ou `S` | Pular para Próximo Ponto / Fim | Program: move a agulha para o corte seguinte; Source: vai para OUT ou Fim |
 | `Ctrl + G` | Ir para Timecode / Navegação Numérica | Ativa a entrada de timecode para salto absoluto ou navegação relativa (+/- frames) |
@@ -1074,9 +1105,9 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Shift + V` | Seleção por Caixa / Retângulo (Marquee) | Ativa a ferramenta de seleção por retângulo (arraste para selecionar clipes e marcadores) |
 | `C` | Ferramenta Lâmina / Gilete (Blade) | Ativa a ferramenta de corte de precisão por cursor na trilha |
 | `Shift + C` | Lâmina Global na Agulha | Fatia todas as pistas destravadas na coordenada da agulha de reprodução |
-| `Y` | Deslizar Conteúdo Interno (Slip Tool) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
-| `U` | Deslizar Posição na Timeline (Slide Tool) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
-| `Shift + N` | Corte Contínuo Adjacente (Rolling Edit) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência |
+| `Y` | Deslizar Conteúdo Interno (Slip) | Desliza os pontos IN e OUT da mídia bruta mantendo a posição e duração na timeline<br>**Atalho compartilhado, depende do contexto:** Aceitar Sugestão de IA (Y). |
+| `U` | Deslizar Posição na Timeline (Slide) | Move o clipe na timeline mantendo seu conteúdo intacto e compensando nos vizinhos adjacentes |
+| `Shift + N` | Corte Contínuo Adjacente (Rolling) | Ajusta o ponto de corte entre dois clipes contíguos sem alterar a duração total da sequência |
 | `Shift + R` ou `X` | Esticar / Comprimir Taxa de Velocidade (Rate Stretch) | Altera a velocidade do clipe arrastando suas bordas para esticar ou comprimir a taxa temporal<br>**Atalho compartilhado, depende do contexto:** Marcar Clipe (IN / OUT) (X). |
 | `T` | Selecionar Faixa para Frente | Ativa a ferramenta de seleção de todos os clipes à direita |
 | `Shift + T` | Selecionar Faixa para Trás | Ativa a ferramenta de seleção de todos os clipes à esquerda |
@@ -1111,11 +1142,11 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | `Alt + Del` | Apagar Faixa Única (Desvincular Par) | Apaga apenas o vídeo ou o áudio selecionado, preservando o outro fluxo<br>**Atalho compartilhado, depende do contexto:** Lift no Intervalo IN–OUT (Alt + Del). |
 | `Quote` ou `Alt + Shift + Del` | Extract (Ripple Delete) no Intervalo IN–OUT | Apaga o conteúdo dentro do intervalo IN–OUT e puxa os clipes posteriores para fechar o espaço |
 | `Ctrl + L` ou `Ctrl + Shift + U` | Desvincular Par Áudio/Vídeo | Quebra a vinculação estrita entre o vídeo e seu par de áudio correspondente<br>**Atalho compartilhado, depende do contexto:** Alternar Reprodução em Loop (Ctrl + L). |
-| `←` | Nudge: Deslocar 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Trás (←). |
-| `→` | Nudge: Deslocar 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline<br>**Atalho compartilhado, depende do contexto:** Navegar 1 Frame para Frente (→). |
-| `Alt + ←` ou `[` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Trim Ponto OUT: Recuar 1 Frame ([). |
-| `Alt + Shift + ←` ou `[` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame<br>**Atalho compartilhado, depende do contexto:** Trim Ponto IN: Recuar 1 Frame ([). |
-| `Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
+| `Alt + ←` | Empurrar o Clipe 1 Frame para Trás | Move o clipe selecionado 1 frame para a esquerda na timeline |
+| `Alt + →` | Empurrar o Clipe 1 Frame para Frente | Move o clipe selecionado 1 frame para a direita na timeline |
+| `Ctrl + Alt + ←` ou `[` | Trim Ponto IN: Recuar 1 Frame | Expande ou contrai a ponta inicial do clipe selecionado em 1 frame |
+| `Ctrl + Alt + →` | Trim Ponto IN: Avançar 1 Frame | Avança a ponta inicial do clipe selecionado em 1 frame |
+| `Alt + Shift + ←` | Trim Ponto OUT: Recuar 1 Frame | Recua a ponta final do clipe selecionado em 1 frame |
 | `Alt + Shift + →` ou `]` | Trim Ponto OUT: Avançar 1 Frame | Avança a ponta final do clipe selecionado em 1 frame |
 | `D` | Selecionar Clipe sob a Agulha | Seleciona o clipe na trilha ativa posicionado sob a agulha de reprodução (D) |
 | `Shift + D` | Multi-Seleção na Agulha (Adicionar à Seleção) | Seleciona todos os clipes sob a agulha em todas as pistas e adiciona à seleção existente (Shift+D) |
@@ -1139,7 +1170,7 @@ O Guia de Atalhos traz um teclado esquemático em tamanho real:
 | :--- | :--- | :--- |
 | `Ctrl + Alt + B` | Alternar Detecção Facial no Source | Exibe ou oculta a camada visual de caixas de detecção facial e grounding no Monitor de Origem (Source) |
 | `Alt + A` | Alternar Tomadas / Alternativas de IA | Abre o seletor de tomadas alternativas em clipes gerados por IA / Inspetor |
-| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip Tool) (Y). |
+| `Enter` ou `Y` | Aceitar Sugestão de IA | Aprova a sugestão da faixa fantasma de IA, tornando-a clipe real na trilha<br>**Atalho compartilhado, depende do contexto:** Renderizar Efeitos In para Out (Cache NLE) (Enter); Deslizar Conteúdo Interno (Slip) (Y). |
 | `Del` ou `N` | Rejeitar Sugestão de IA | Descarta e remove a sugestão fantasma da timeline<br>**Atalho compartilhado, depende do contexto:** Lift Delete (Apagar Clipe) (Del); Alternar Snapping Magnético (N). |
 
 ##### 6. Canvas, Zoom & Histórico

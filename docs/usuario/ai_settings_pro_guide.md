@@ -635,7 +635,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 199 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 200 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -696,6 +696,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `context.script_block_max_chars` | Roteiro: tamanho máximo do bloco de contexto | `6000` | 1000 a 12000 | pro | both | sim | Teto de caracteres do resumo do roteiro injetado nas análises (~1,5-2k tokens no valor padrão). Menor = mais barato por chamada, mas cita menos personagens/locações. |
 | `vision.use_segments` | Visão: usar segmentação real (shots/beats) | ligado |  | simple | both | sim | Analisa 1 frame por trecho detectado (corte ou mudança visual) em vez do relógio fixo. Menos chamadas de API e janelas de busca precisas. |
 | `segment.detect_threshold` | Segmentação: sensibilidade a cortes | `27.0` | 5.0 a 60.0 | pro | both | sim | Menor = mais cortes detectados (mais sensível). O padrão 27 funciona para a maioria do material. |
+| `segment.keyframe_cut_min_diff` | Segmentação: conferir cortes colados na compressão | `8.0` | 0.0 a 40.0 | pro | both | sim | O vídeo comprimido renova o grão da imagem de tempos em tempos, e isso pode parecer um corte. Um corte nesse ponto só vale se a imagem mudar de verdade. Maior = descarta mais; 0 = desliga a conferência e aceita todos os cortes. |
 | `segment.min_beat_shot_s` | Segmentação: duração mín. p/ dividir em beats (s) | `20` | 5 a 120 | pro | both | sim | Planos mais longos que isso são subdivididos quando o conteúdo visual muda (câmera na mão, plano-sequência). |
 | `segment.beat_embedder` | Segmentação: método de deriva dos beats | `hsv` | `hsv`, `clip` | pro | both | sim | Como medir a mudança visual dentro de planos longos. 'hsv' (cor) é rápido na CPU e é o padrão; 'clip' (IA visual) é mais preciso, porém bem mais lento. Você pode reanalisar um vídeo específico com CLIP sob demanda no inspetor. |
 | `segment.beat_drift_threshold` | Segmentação: deriva visual p/ novo beat | `0.35` | 0.05 a 0.9 | pro | both | sim | Quanto o visual precisa mudar para abrir um novo trecho dentro do mesmo plano. Menor = mais beats. |
