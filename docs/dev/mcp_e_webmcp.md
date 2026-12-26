@@ -85,7 +85,7 @@ python -m src.mcp.stdio_bridge --healthcheck
 
 ## 4. Sub-bloco `3A-web`: WebMCP Client-Side (`src/ui/js/webmcp.js`)
 
-Sob detecção progressiva (`document.modelContext.registerTool` → `navigator.modelContext.registerTool` → `navigator.modelContext.provideContext`), o arquivo [`src/ui/js/webmcp.js`](../../src/ui/js/webmcp.js) registra `5` ferramentas client-side em paridade estrita com [`src/tools/webmcp_schemas.py`](../../src/tools/webmcp_schemas.py) (expostas em `GET /api/tools/schemas` e verificadas por `tests/autoteste_webmcp.mjs`):
+Sob detecção progressiva (`document.modelContext.registerTool` → `navigator.modelContext.registerTool` → `navigator.modelContext.provideContext`), o arquivo [`src/ui/js/webmcp.js`](../../src/ui/js/webmcp.js) registra `6` ferramentas client-side em paridade estrita com [`src/tools/webmcp_schemas.py`](../../src/tools/webmcp_schemas.py) (expostas em `GET /api/tools/schemas` e verificadas por `tests/autoteste_webmcp.mjs`):
 
 | Ferramenta WebMCP | Função na Aba Conectada | Modo |
 | :--- | :--- | :--- |
@@ -93,6 +93,7 @@ Sob detecção progressiva (`document.modelContext.registerTool` → `navigator.
 | `get_vram_cache_stats` | Inspeciona `RenderCacheManager` (`ImageBitmap`s e snapshots) sem invalidar texturas | Somente leitura |
 | `get_active_selection` | Retorna corte/gap/transição selecionado, marcadores e resumo de efeitos no Inspector | Somente leitura |
 | `list_sequence_tabs` | Lista sequências e clones fantasmas gerenciados pelo `SEQUENCE_MANAGER` | Somente leitura |
+| `get_sequence_index_alerts` | Lista os itens de **Para conferir** do Índice (imagem parada na fusão, vão segurado, fusão encurtada); `include_seen` inclui os vistos | Somente leitura |
 | `prepare_manual_test_scene` | Pré-arma sequência, playhead, seleção, zoom e painéis antes da revisão humana | Pré-armação UI |
 
 ---

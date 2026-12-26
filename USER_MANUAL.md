@@ -33,6 +33,8 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Lista Para conferir** | O Índice guarda o que uma edição pode ter deixado para trás: imagem parada na fusão, vão que outra pista segurou e fusão encurtada. O clique leva a agulha ao lugar. | [19](#19-índice-de-sequência) |
+| **O slip acompanha a mão** | O lado do arraste mudou: para a direita, aparece um momento anterior do arquivo; para a esquerda, um momento mais adiante. | [5.27](#527-ferramentas-rolling-slip-e-slide) |
 | **As setas andam a agulha** | `←` e `→` movem a agulha 1 quadro mesmo com um clipe selecionado. Para empurrar o clipe, use `Alt` + seta. Para ajustar a entrada dele, `Ctrl + Alt` + seta. | [5.7](#57-seleção-acompanha-a-agulha) |
 | **Apagar, aparar e inserir sem bagunçar as pistas** | `R`, `Q`, `W`, `Ctrl` + arrastar a borda e inserir não deixam mais um clipe sobre o outro. Quando sobra um vão, o Talho diz qual pista segurou. | [5.6](#56-edição-rápida-com-uma-mão-q-w-e-r-e-a-s-d-f) |
 | **A prévia da fusão mostra o que sai no arquivo** | Um clipe sem sobra de imagem congela na prévia, tocando, pelo mesmo tempo que no vídeo exportado. Ao aplicar a fusão, um aviso diz qual clipe congela. | [5.27](#527-ferramentas-rolling-slip-e-slide) |
@@ -594,7 +596,7 @@ Além da seleção e da lâmina (`C` corta uma pista; `Shift+C` corta todas), tr
 
 Quando o arraste para, o contador diz o motivo: o arquivo acabou ou o vizinho chegou a 1 quadro.
 
-**Fusão sem sobra de imagem.** Uma fusão usa imagem além do corte. Se o arquivo não tem essa sobra, o clipe congela no quadro da borda, na prévia e no vídeo exportado. Ao aplicar com `Ctrl+D`, o aviso diz qual clipe congela e por quantos quadros.
+**Fusão sem sobra de imagem.** Uma fusão usa imagem além do corte. Se o arquivo não tem essa sobra, o clipe congela no quadro da borda, na prévia e no vídeo exportado. Ao aplicar com `Ctrl+D`, o aviso diz qual clipe congela e por quantos quadros. O clipe invertido também usa a sobra do arquivo. O que congelou fica na lista **Para conferir** do [Índice](#19-índice-de-sequência).
 
 > **Atenção:** `U` seleciona a ferramenta Slide; ela não desvincula áudio e vídeo (para isso, veja 5.8). `V` volta à ferramenta de seleção.
 
@@ -1413,6 +1415,7 @@ Em resumo:
 O **Índice** é uma aba do painel direito com uma tabela de tudo o que está na timeline ativa: clipes, lacunas e marcadores, com entrada, saída, duração, fonte e cor. Clicar numa linha leva a agulha até o item; ler a tabela não muda nada na timeline.
 
 - **Alertas automáticos (sem IA):** **FLASH** (clipe de 1 a 5 quadros), **GAP** (espaço de 1 a 5 quadros; o respiro entre legendas não conta), **CORTE INÚTIL** (dois pedaços do mesmo trecho emendados), **DUPLICADO**, **FPS** e **RES** diferentes da sequência, **OFFLINE**, **FORA DO PROJETO**, pista **MUTADA/OCULTA**, clipe **DESAT.**, **SYNC** (vídeo e áudio fora de sincronia), **`FALA SOBREPOSTA`** (quando o corte intercepta trechos com vozes simultâneas registrados em `dialogue_utterance`), selos de cor técnica (**HDR→SDR**, **HDR→SDR · PROXY ANTIGO**, **HDR SEM CONVERSÃO** e **LOG SEM COR**) com botões diretos para **Refazer proxy**, **Converter** ou desligar, e revisão de **legendas (`4B-idx`)** com os selos **`>17 CPS`**, **`>42×2`**, **`PISCA CORTE`** e **`ÓRFÃ`**.
+- **Para conferir:** lista a imagem parada na fusão, o vão que sobrou porque outra pista segurou e a fusão encurtada. O número no ícone do Índice diz quantos faltam. O clique leva a agulha ao lugar e marca o trecho por 3 segundos. `Espaço` marca como visto, e o que você resolve sai sozinho.
 - **Filtros e busca:** chips filtram por tipo de alerta, incluindo **`Legendas`** e **`Leg. c/ aviso`**; a busca procura por nome. Os selos **`ESCUTAR`**, **`CONFIRMAR`** e **`REVISADO`** são clicáveis e alternam o status de revisão da legenda (desfeito com um único `Ctrl+Z`).
 - **Seleção:** clique, `Ctrl`+clique e `Shift`+clique. Na tabela, `↑`/`↓` andam, `Enter` salta, `T` vai ao próximo To-Do e `Espaço` conclui ou reabre um To-Do.
 - **Lote:** com linhas marcadas ou um filtro ativo, aparece a barra de lote: aplicar cor, ativar ou desativar, remover flash frames, unir cortes inúteis, fechar micro-gaps, concluir To-Dos e remover. Cada ação é **um único** `Ctrl+Z`.

@@ -1,6 +1,6 @@
 # Defeitos do Talho achados na produção dos vídeos
 
-Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e juntados na `main` em 25/12/2026.** O 17 não era defeito. O 18 foi decidido: inverter. O 19 segue aberto.
+Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e juntados na `main` em 25/12/2026.** O 17 não era defeito. O 18 foi invertido e entrou na `main` em 26/12. O 19 está em medição.
 
 ## Decisões de Fernando (25/12/2026)
 
@@ -10,11 +10,11 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | Setas (item 9) | A seta sozinha anda a agulha, `Alt` + seta empurra o plano, `Ctrl` + `Alt` + seta ajusta a entrada |
 | Lado do slip (item 18) | Inverter: arrastar para a direita mostra um momento anterior. Fernando conferiu num vídeo do YouTube que é assim nos outros programas |
 | Miniaturas (item 19) | Medir no programa de verdade numa próxima sessão |
-| Fusão de plano invertido | Melhorar a exportação numa próxima sessão, para usar a sobra do arquivo |
+| Fusão de plano invertido | Usar a sobra do arquivo. Feito em `04d1fc4` |
 | Vídeos 1 e 6 da série 2 | Cortar as falas que ficaram erradas |
 | Vídeos 3, 4 e 5 da série 2 | Refazer as cenas com os textos novos |
 
-**Ideia de Fernando, ainda sem data:** os avisos dos itens 2, 5 e 10 aparecerem também no Índice de Sequência, como histórico do que passou batido. O clique levaria a agulha ao lugar, com destaque na timeline por alguns segundos, e o MCP poderia ler a lista.
+**Ideia de Fernando, feita em `8893bab`:** os avisos dos itens 2, 5 e 10 ficam na lista **Para conferir** do Índice de Sequência. O clique leva a agulha ao lugar e marca o trecho por 3 segundos. A leitura por programas de fora, pelo `/mcp`, ficou registrada no Grande Plano.
 
 ## Onde está o conserto
 
@@ -25,6 +25,9 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | `d786e67` | textos das setas e do rolling (12 e 13) |
 | `aeec851` | 15, 16, 20 e 21 |
 | `fa0b03e` | manual, wiki e atalhos |
+| `dc7f679` | 18, o lado do slip |
+| `04d1fc4` | plano invertido usando a sobra, na exportação e na prévia |
+| `8893bab` | lista **Para conferir** no Índice |
 
 - Provas: `evidencias/2026-12-25_correcao-defeitos/`, começando pelo `RELATORIO.md`.
 - As linhas de código citadas abaixo valem para `af033b8`, antes do conserto.
@@ -52,15 +55,15 @@ Lista de 25/12/2026, com 21 itens. **18 corrigidos, aprovados por Fernando e jun
 | 15 | Cortes falsos na análise de depoimentos | média | dados do banco | 6 | corrigido |
 | 16 | Agrupar temas de novo apaga o que foi arrumado à mão | alta | código | 6 | corrigido |
 | 17 | Exportar logo depois do Ctrl + D, sem salvar | a conferir | só por script | 1 | não era defeito |
-| 18 | Lado do arraste no slip | a conferir | visto | 4 | decidido: inverter |
-| 19 | Miniaturas atrasam no arraste, e o monitor demora a abrir | a conferir | visto só na cópia | 4 | aberto |
+| 18 | Lado do arraste no slip | a conferir | visto | 4 | invertido |
+| 19 | Miniaturas atrasam no arraste, e o monitor demora a abrir | a conferir | visto só na cópia | 4 | em medição |
 | 20 | Corrigir a fala não avisa que o resumo ficou velho | melhoria | visto | 6 | corrigido |
 | 21 | Não dá para renomear, fixar ou juntar temas pela tela | melhoria | código | 6 | corrigido |
 
 ## Lote 1: a fusão (`player.js`)
 
 ### 1. A prévia da fusão, tocando, não mostra o que sai no arquivo
-**Corrigido.** Tocando, a prévia segura os mesmos quadros que o arquivo exportado: 15 na fusão de 1 segundo e 45 na de 3 segundos. Antes segurava 1 ou 2. A fusão com sobra não mudou. O plano invertido também congela na prévia, porque o arquivo exportado faz isso mesmo quando há sobra.
+**Corrigido.** Tocando, a prévia segura os mesmos quadros que o arquivo exportado: 15 na fusão de 1 segundo e 45 na de 3 segundos. Antes segurava 1 ou 2. A fusão com sobra não mudou. Desde `04d1fc4`, o plano invertido também usa a sobra do arquivo, na exportação e na prévia, e só congela onde ela acaba.
 
 **O que acontece.** Uma fusão em que o plano que entra começa no primeiro quadro do arquivo não tem imagem sobrando.
 - No filme exportado, esse plano fica congelado durante a primeira metade da fusão. É o certo.
@@ -198,9 +201,9 @@ No slide, o arraste para quando acaba o arquivo do vizinho, e nada é dito. O vi
 **Pronto quando:** o contador do arraste mostra o motivo da parada, por exemplo "fim do arquivo da janela".
 
 ### 18. A conferir: lado do arraste no slip
-**Decidido por Fernando em 25/12: inverter.** O conserto está na branch `fgc/slip-lado-do-arraste`. Os manuais do Premiere se contradizem ([CS3](https://www.manualslib.com/manual/233470/Adobe-65021048.html?page=119) e [CS6](https://www.manualsdir.com/manuals/753889/adobe-premiere-pro-cs6.html?page=226)).
+**Invertido em `dc7f679`, por decisão de Fernando em 25/12.** Arrastar para a direita mostra um momento anterior do arquivo. Os manuais do Premiere se contradizem ([CS3](https://www.manualslib.com/manual/233470/Adobe-65021048.html?page=119) e [CS6](https://www.manualsdir.com/manuals/753889/adobe-premiere-pro-cs6.html?page=226)).
 
-No Talho, arrastar para a direita avança no arquivo. No Premiere parece ser o contrário, mas não achamos fonte que confirme. Confira no próprio Premiere antes de decidir. Se mudar, o vídeo 4 da série 2 fica errado.
+Antes, arrastar para a direita avançava no arquivo. No Premiere parece ser o contrário, mas não achamos fonte que confirme. Fernando conferiu num vídeo do YouTube. O vídeo 4 da série 2 está sendo refeito por causa disso.
 
 ### 19. A conferir: demora
 **Aberto.** Só há causa provável: no arraste, cada movimento pede uma miniatura nova; na abertura, centenas de miniaturas de rosto ocupam a fila, que atende 6 por vez.
