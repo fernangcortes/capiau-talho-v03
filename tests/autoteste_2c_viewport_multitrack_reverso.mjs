@@ -630,12 +630,16 @@ console.log("\n▶ Cenário 3: Defeito #6 — Reverso alinhado ao Export (out - 
         assert.ok(Math.abs(clampBelow - 10 / 24) < 1e-9, "hard_boundaries=true deve clampar piso em inSec (10/24)");
         assert.ok(Math.abs(clampAbove - 17 / 24) < 1e-9, "hard_boundaries=true deve clampar teto em outSec - 1/fps (17/24)");
 
+        // Plano invertido sem hard_boundaries: o export o trata como SEM sobra (grafo_video.py: `hard_boundaries or reverso`)
+        // e congela a borda na fusão; a prévia segue: fica entre `in` e `out − 1`, mesmo havendo arquivo além.
         const revHandle = { ...revCut1x, hard_boundaries: false };
-        const handlePastOut = player._targetSecondsFor(revHandle, -2); // 19/24 dentro de [0, 240/24]
-        const handlePastIn = player._targetSecondsFor(revHandle, 12);  // 5/24 dentro de [0, 240/24]
-        assert.ok(Math.abs(handlePastOut - 19 / 24) < 1e-9, "hard_boundaries=false permite navegar no handle superior (19/24)");
-        assert.ok(Math.abs(handlePastIn - 5 / 24) < 1e-9, "hard_boundaries=false permite navegar no handle inferior (5/24)");
-        console.log("   ✔ Reverso validado em 1x, 2x, 0.5x e hard_boundaries true/false (zero vazamento de outFrame).");
+        const handlePastOut = player._targetSecondsFor(revHandle, -2); // raw 19/24 > out − 1/24
+        const handlePastIn = player._targetSecondsFor(revHandle, 12);  // raw 5/24 < in
+        assert.ok(Math.abs(handlePastOut - 17 / 24) < 1e-9, "invertido sem hard_boundaries congela no teto out − 1/fps (17/24), como o export");
+        assert.ok(Math.abs(handlePastIn - 10 / 24) < 1e-9, "invertido sem hard_boundaries congela no piso in (10/24), como o export");
+        const revDentro = player._targetSecondsFor(revHandle, 3); // dentro do trecho: não muda
+        assert.ok(Math.abs(revDentro - 14 / 24) < 1e-9, "dentro do trecho o invertido segue a agulha (14/24)");
+        console.log("   ✔ Reverso validado em 1x, 2x, 0.5x e hard_boundaries true/false (zero vazamento de outFrame; invertido congela nas bordas como o export).");
     } finally {
         TIMELINE_STATE.getMaxMediaFrames = oldGetMaxMediaFrames;
     }
