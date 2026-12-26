@@ -944,16 +944,16 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "themes_search", "level": "simple", "scope": "both", "requires_reprocess": True,
     },
     {
-        "key": "burst.similarity_threshold", "type": "float", "default": 0.80, "min": 0.80, "max": 0.999, "step": 0.005,
+        "key": "burst.similarity_threshold", "type": "float", "default": 0.91, "min": 0.80, "max": 0.999, "step": 0.005,
         "label": "Rajadas: similaridade mínima",
         "help": "Quão parecidas duas fotos precisam ser para entrarem na mesma rajada. Menor = agrupa mais (e arrisca juntar fotos diferentes); maior = só quadros praticamente idênticos.",
-        "help_tech": "Cosseno mínimo entre embeddings CLIP da foto e da líder do grupo corrente. Padrão 0,80 medido em 06/10/2026 nas 1.424 fotos de MONSTRO (docs/planos/REVISAO_CATEGORIAS.md, seção 10): 0,97 juntava 6%; 0,80 junta 48% (736 chamadas de visão) e o Fernando conferiu nas folhas de contato que os grupos de fronteira são de fato a mesma sequência.",
+        "help_tech": "Cosseno mínimo entre embeddings CLIP da foto e da líder do grupo corrente. Padrão 0,91 (era 0,80), medido em 26/12/2026 nas 1.424 fotos de MONSTRO (docs/planos/REVISAO_CATEGORIAS.md, seção 10): junta 26% das fotos e a descrição herdada não serve em cerca de 2% delas; em 0,80 seriam 17%. Foto sem data usa no mínimo LIMIAR_SEM_DATA, em burst_service.py.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {
         "key": "burst.time_window_s", "type": "int", "default": 30, "min": 0, "max": 600, "step": 5,
         "label": "Rajadas: janela de tempo (s)",
-        "help": "Intervalo máximo entre duas fotos da mesma pasta para que possam formar uma rajada. 0 = ignora o tempo e agrupa só por semelhança visual. Foto sem data é agrupada pelo número do arquivo e por uma semelhança mais alta (0,93, ou 0,95 se o nome não tiver numeração).",
+        "help": "Intervalo máximo entre duas fotos da mesma pasta para que possam formar uma rajada. 0 = ignora o tempo e agrupa só por semelhança visual. Foto sem data é agrupada pelo número do arquivo e por uma semelhança de no mínimo 0,91 (0,95 se o nome não tiver numeração).",
         "help_tech": "Diferença máxima entre a hora da foto e a da líder do grupo (photo.recorded_at; na falta, EXIF ou mtime do original); 0 desliga o critério temporal.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
@@ -961,7 +961,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "key": "burst.max_group_size", "type": "int", "default": 10, "min": 2, "max": 200, "step": 1,
         "label": "Rajadas: tamanho máximo do grupo",
         "help": "Teto de fotos por rajada. Atingido o limite, a próxima foto abre um grupo novo (e é analisada): com 10, uma sequência longa recebe uma análise a mais a cada 10 fotos.",
-        "help_tech": "Corta o encadeamento em group_photo_bursts. Padrão 10 (era 30) desde 06/10/2026, junto com o limiar 0,80: grupos grandes não ficam com uma descrição só.",
+        "help_tech": "Corta o encadeamento em group_photo_bursts. Padrão 10 (era 30) desde 06/10/2026: grupos grandes não ficam com uma descrição só.",
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {

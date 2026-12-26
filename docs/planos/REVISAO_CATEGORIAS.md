@@ -259,6 +259,11 @@ são 736 chamadas de visão (48% de economia). O teto 10 faz uma sequência long
 a mais a cada 10 fotos. As fotos do grupo herdam só a descrição: mantêm o próprio vetor CLIP e os
 rostos (detectados na ingestão para todas).
 
+**Limiar trocado em 26/12/2026: 0,91, com o mesmo teto de 10.** A pergunta mudou: não basta ser a
+mesma sequência, a descrição da líder precisa servir para a outra foto. Em 312 pares julgados às
+cegas, ela não serve em cerca de 2% das fotos que herdam com 0,91, e em 17% com 0,80. Números e
+ressalvas na Seção 5, decisão 6, do `GRANDE_PLANO_UNIFICADO_2026-11.md`.
+
 ## 11. Quando a visão entra na decisão da categoria (proposta, em aberto)
 
 Hoje a triagem já usa imagem: 4 quadros em posições fixas (10, 35, 60 e 85% da duração), mais

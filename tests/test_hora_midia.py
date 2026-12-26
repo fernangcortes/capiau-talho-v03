@@ -13,6 +13,7 @@ from src.db.connection import get_db
 from src.db.schema import init_db
 from src.services import burst_service as B
 from src.services import vision_batch as V
+from src.services.settings_registry import SETTINGS_REGISTRY
 from src.services.settings_service import ResolvedSettings
 
 AJUSTES = {"burst.enabled": True, "clip.enabled": True, "burst.similarity_threshold": 0.8,
@@ -136,11 +137,21 @@ def nomes(*lista, pasta="Z:/hd"):
 
 
 def test_sem_data_junta_numero_vizinho_e_exige_mais_semelhanca(banco, semelhanca, capsys):
-    """O limiar do projeto é 0,80; sem a hora para conferir, o piso sobe para 0,93."""
+    """Com o limiar do projeto em 0,80, sem a hora para conferir, o piso sobe para 0,91."""
     nomes("IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg", "IMG_9.jpg")
-    semelhanca.update({"IMG_2.jpg": cos(.94), "IMG_3.jpg": cos(.90)})
+    semelhanca.update({"IMG_2.jpg": cos(.92), "IMG_3.jpg": cos(.90)})
     assert grupos() == [[1, 2], [3], [4]]  # 3 pouco parecida; 4 idêntica, mas longe no número
     assert "4 de 4 fotos sem data" in capsys.readouterr().out
+
+
+def test_limiar_padrao_com_data_junta_092_e_separa_090(banco, semelhanca, monkeypatch):
+    """O padrão do programa é 0,91, medido em 26/12/2026: abaixo dele some gente da descrição."""
+    padrao = next(s["default"] for s in SETTINGS_REGISTRY if s["key"] == "burst.similarity_threshold")
+    monkeypatch.setitem(AJUSTES, "burst.similarity_threshold", padrao)
+    cadastrar(["Z:/hd/IMG_1.jpg", "Z:/hd/IMG_2.jpg", "Z:/hd/IMG_3.jpg"],
+              datas={i: f"2025-03-01 10:00:0{i}" for i in range(3)})
+    semelhanca.update({"IMG_2.jpg": cos(.92), "IMG_3.jpg": cos(.90)})
+    assert grupos() == [[1, 2], [3]]
 
 
 def test_sem_data_tolera_uma_foto_apagada_no_meio(banco, semelhanca):

@@ -23,11 +23,12 @@ from src.search.semantic import SemanticSearch
 from src.services.settings_service import SettingsService
 
 
-# Pisos de semelhança para foto SEM data. Medidos em 26/12/2026 contra os 196 grupos feitos
-# com a hora real nas 1.424 fotos do MONSTRO: com número vizinho, 0,93 refaz 184 deles e as
-# 7 junções a mais são a mesma cena; sem numeração, 0,93 já mistura ângulos diferentes.
+# Pisos de semelhança para foto SEM data, medidos em 26/12/2026 nas 1.424 fotos do MONSTRO.
+# Com número vizinho, 0,91: em 312 pares julgados às cegas, a descrição da líder não serve em
+# ~2% das fotos que herdam, e de 0,90 a 0,91 o que é ruim ou duvidoso salta de 3% para 30%.
+# Sem numeração, 0,95: em 0,93 já mistura ângulos diferentes.
 # dHash e ORB+RANSAC foram medidos e saíram: não distinguem o que a hora separa.
-LIMIAR_SEM_DATA = 0.93
+LIMIAR_SEM_DATA = 0.91
 LIMIAR_SEM_DATA_NEM_NUMERO = 0.95
 _SALTO_MAXIMO = 2  # tolera uma foto apagada no meio da sequência
 _NUMERO_NO_FIM = re.compile(r"^(.*?)(\d+)$")
