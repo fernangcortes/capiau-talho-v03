@@ -280,6 +280,20 @@ A regra velha que desfazia o nome corrigido ("Wambier" virava "Zambier") foi con
 - **Não rodou:** `test_f0_otio_export`, porque falta instalar o `opentimelineio`.
 - Cada conserto ganhou o próprio teste.
 
+## Para investigar depois: testes que já falhavam (26/12/2026)
+Pedido do usuário: salvar para investigar depois. Rodada em `21e0f34`, comparada com `c91cede`. Nenhuma falha é nova.
+
+| Teste | O erro | Suspeita |
+|---|---|---|
+| `test_render_recursos_editor.py` (27) e `test_render_in_out_proxies_matte.py` (1) | `table timeline has no column named kind` | O próprio teste cria a tabela `timeline` à mão (linhas 51 e 164), sem a coluna `kind`. Trocar pela criação oficial do banco. **Enquanto isso, fundo colorido, mesclagem e camada de ajuste na exportação ficam sem essa proteção** |
+| `test_f11_export.py`, listagem de timelines (4) | `no such column: kind` | A mesma |
+| `test_cor_transformacao_entrada.py` (1) | Esperava `proxy`, veio `original` | Não investigada. Pode ser defeito de verdade: olhar primeiro |
+| `test_bloco_0c_higiene_seguranca.py` (1) | Procura um texto que não está mais no arquivo | Teste desatualizado |
+| `test_modelos_locais.py` (1) | Pede o `.venv-nemo` antes | Ambiente deste computador |
+| `test_navegador_lancador.py` (1) e `test_render_titulos_regressao.py` (1) | Tempo acima de 100 ms; falha só na rodada inteira | Computador carregado |
+| Interface: `3point_editing`, `tema_tokens`, `timeline_io` | `addEventListener is not a function`; 20 cores fora do padrão; `Unexpected token 'export'` | O primeiro e o último parecem do teste; o do meio é cor escrita direto |
+| `test_f0_otio_export.py` | Não roda | Falta o pacote `opentimelineio` neste Python |
+
 ## Vídeos que mudam depois do conserto
 | Item | Vídeo da série 2 | O que fazer |
 |---|---|---|
