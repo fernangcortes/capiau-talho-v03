@@ -320,7 +320,8 @@ html[data-motion="off"] .cf-step { opacity: 1; }
 }
 
 /* elementos das cenas (SVG) */
-.cf-scene text { font-family: var(--font-mono); }
+/* :where() deixa a fonte das classes abaixo (.sv-title, .sv-count, .sv-val) valer */
+:where(.cf-scene) text { font-family: var(--font-mono); }
 .sv-panel { fill: rgba(255, 255, 255, 0.035); stroke: var(--line-2); stroke-width: 1; }
 .sv-panel--emerald { fill: rgba(26, 230, 128, 0.05); stroke: rgba(26, 230, 128, 0.32); }
 .sv-lbl { font: 600 10px var(--font-mono); letter-spacing: 0.12em; fill: var(--fg-3); }

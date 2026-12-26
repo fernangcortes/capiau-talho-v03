@@ -225,12 +225,20 @@
         const gPk = svg.querySelector("[data-wire-packets]");
         const len = {};
 
-        function rel(el, rr) {
-            const r = el.getBoundingClientRect();
-            return {
-                l: r.left - rr.left, t: r.top - rr.top, r: r.right - rr.left, b: r.bottom - rr.top,
-                cx: r.left - rr.left + r.width / 2, cy: r.top - rr.top + r.height / 2,
-            };
+        // Mede a posição final da caixa. getBoundingClientRect incluiria o deslocamento
+        // da animação de entrada, e cada caixa entra num tempo diferente: medir no meio
+        // dela desalinhava os fios ou trocava o traçado do desktop pelo do celular.
+        function rel(el) {
+            let l = 0;
+            let t = 0;
+            for (let n = el; n && n !== root; n = n.offsetParent) {
+                l += n.offsetLeft;
+                t += n.offsetTop;
+                if (n !== el) { l += n.clientLeft; t += n.clientTop; }
+            }
+            const w = el.offsetWidth;
+            const h = el.offsetHeight;
+            return { l, t, r: l + w, b: t + h, cx: l + w / 2, cy: t + h / 2 };
         }
         function setLabel(k, x, y, anchor) {
             const el = label[k];
@@ -240,14 +248,15 @@
             el.setAttribute("text-anchor", anchor);
         }
         function layout() {
-            const rr = root.getBoundingClientRect();
-            if (!rr.width || !rr.height) return false;
-            svg.setAttribute("viewBox", `0 0 ${f1(rr.width)} ${f1(rr.height)}`);
-            const S = rel(box.storage, rr);
-            const K = rel(box.backend, rr);
-            const F = rel(box.frontend, rr);
-            const C = rel(box.cloud, rr);
-            const M = rel(machine, rr);
+            const W = root.offsetWidth;
+            const H = root.offsetHeight;
+            if (!W || !H) return false;
+            svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+            const S = rel(box.storage);
+            const K = rel(box.backend);
+            const F = rel(box.frontend);
+            const C = rel(box.cloud);
+            const M = rel(machine);
             const row = S.r <= K.l + 1 && Math.abs(S.t - K.t) < 4;
             let d1, d2, d3;
             if (row) {

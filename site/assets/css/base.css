@@ -760,8 +760,11 @@ kbd, .kbd {
 .js [data-reveal="right"] { transform: translate3d(44px, 0, 0); }
 .js [data-reveal="scale"] { transform: scale(0.94); }
 .js [data-reveal="blur"] { transform: translate3d(0, 14px, 0); filter: blur(12px); }
-.js [data-reveal="clip"] { opacity: 1; transform: none; clip-path: inset(0 100% 0 0); }
-.js [data-reveal].is-in { opacity: 1; transform: none; filter: none; clip-path: inset(0 0 0 0); }
+/* só o tipo "clip" recorta, e com folga: a entrelinha dos títulos é menor que as
+   letras, e um recorte rente à caixa come a perna do g, do j e do ç */
+.js [data-reveal="clip"] { opacity: 1; transform: none; clip-path: inset(-0.3em 100% -0.3em -0.3em); }
+.js [data-reveal].is-in { opacity: 1; transform: none; filter: none; }
+.js [data-reveal="clip"].is-in { clip-path: inset(-0.3em); }
 
 /* ── Movimento desligado ────────────────────────────────────────────────────
    Preferência do sistema ou botão "Pausar animações". Tudo para no estado base. */
