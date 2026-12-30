@@ -5807,134 +5807,155 @@ export class ProgramPlayer {
     }
 
     syncAudioTracks(cuts, currentFrame) {
-        if (!cuts || !cuts.length) return;
         const audioTracks = (TIMELINE_STATE?.tracks || []).filter(t => t.kind === "audio");
-        if (!audioTracks.length) return;
-        const seen = new Set();
+        const seen = new Set(audioTracks.map(t => t.id));
         const fps = TIMELINE_STATE?.fps || 24;
-        this._sincronizarLimitadorMix(cuts);
 
-        audioTracks.forEach(track => {
-            seen.add(track.id);
-            let el = this.getAudioElement(track.id);
-
-            // Se a pista de áudio estiver oculta e o mute de reprodução estiver ativo
-            if (track.hidden && TIMELINE_STATE.muteHiddenTracksPlayback) {
-                if (!el.paused) el.pause();
-                el.dataset.activeClipId = "";
-                const elTr = this.audioTransitionPool?.[track.id];
-                if (elTr && !elTr.paused) elTr.pause();
-                return;
+        if (!cuts || !cuts.length) {
+            // Sem clipes na timeline: pausa elementos ainda pertencentes a pistas ativas
+            // e segue para descartar eventuais pistas removidas.
+            if (this.audioPool) {
+                Object.keys(this.audioPool).forEach(tid => {
+                    if (seen.has(tid)) {
+                        const el = this.audioPool[tid];
+                        if (el && !el.paused) el.pause();
+                        if (el && el.dataset) el.dataset.activeClipId = "";
+                    }
+                });
             }
+            if (this.audioTransitionPool) {
+                Object.keys(this.audioTransitionPool).forEach(tid => {
+                    if (seen.has(tid)) {
+                        const trEl = this.audioTransitionPool[tid];
+                        if (trEl && !trEl.paused) trEl.pause();
+                        if (trEl && trEl.dataset) trEl.dataset.activeClipId = "";
+                    }
+                });
+            }
+        } else if (audioTracks.length) {
+            this._sincronizarLimitadorMix(cuts);
 
-            // Verifica se há transição de corte ativa nesta pista no quadro atual
-            const activeTrans = (TIMELINE_STATE?.transitions || []).find(t =>
-                t.track === track.id &&
-                currentFrame >= (t.cutFrame - (t.halfAFrames !== undefined ? t.halfAFrames : 15)) &&
-                currentFrame < (t.cutFrame + (t.halfBFrames !== undefined ? t.halfBFrames : 15))
-            );
+            audioTracks.forEach(track => {
+                let el = this.getAudioElement(track.id);
 
-            if (activeTrans) {
-                const cA = cuts.find(c => c.id === activeTrans.clipAId);
-                const cB = cuts.find(c => c.id === activeTrans.clipBId);
-
-                if (cA && cB) {
-                    const halfA = activeTrans.halfAFrames !== undefined ? activeTrans.halfAFrames : 15;
-                    const halfB = activeTrans.halfBFrames !== undefined ? activeTrans.halfBFrames : 15;
-                    const tStart = activeTrans.cutFrame - halfA;
-                    const tEnd = activeTrans.cutFrame + halfB;
-                    const span = Math.max(1, tEnd - tStart);
-                    const progress = Math.max(0, Math.min(1, (currentFrame - tStart) / span));
-
-                    const gainA = evaluateFadeCurve(1 - progress, activeTrans.curve || "equal_power", activeTrans.tension || 0);
-                    const gainB = evaluateFadeCurve(progress, activeTrans.curve || "equal_power", activeTrans.tension || 0);
-
-                    const elTrans = this.getTransitionAudioElement(track.id);
-
-                    // Sincroniza ambos os clipes simultaneamente durante a janela de transição (fusão contínua)
-                    this._syncSingleAudioElement(el, cA, currentFrame, gainA, track, fps);
-                    this._syncSingleAudioElement(elTrans, cB, currentFrame, gainB, track, fps);
+                // Se a pista de áudio estiver oculta e o mute de reprodução estiver ativo
+                if (track.hidden && TIMELINE_STATE.muteHiddenTracksPlayback) {
+                    if (!el.paused) el.pause();
+                    el.dataset.activeClipId = "";
+                    const elTr = this.audioTransitionPool?.[track.id];
+                    if (elTr && !elTr.paused) elTr.pause();
                     return;
                 }
-            }
 
-            // Se não há transição ativa no momento, verifica se o elemento secundário estava tocando ou associado ao clipe
-            const elTrans = this.audioTransitionPool?.[track.id];
-            if (elTrans && elTrans.dataset.activeClipId) {
-                const followingCut = cuts.find(c =>
+                // Verifica se há transição de corte ativa nesta pista no quadro atual
+                const activeTrans = (TIMELINE_STATE?.transitions || []).find(t =>
+                    t.track === track.id &&
+                    currentFrame >= (t.cutFrame - (t.halfAFrames !== undefined ? t.halfAFrames : 15)) &&
+                    currentFrame < (t.cutFrame + (t.halfBFrames !== undefined ? t.halfBFrames : 15))
+                );
+
+                if (activeTrans) {
+                    const cA = cuts.find(c => c.id === activeTrans.clipAId);
+                    const cB = cuts.find(c => c.id === activeTrans.clipBId);
+
+                    if (cA && cB) {
+                        const halfA = activeTrans.halfAFrames !== undefined ? activeTrans.halfAFrames : 15;
+                        const halfB = activeTrans.halfBFrames !== undefined ? activeTrans.halfBFrames : 15;
+                        const tStart = activeTrans.cutFrame - halfA;
+                        const tEnd = activeTrans.cutFrame + halfB;
+                        const span = Math.max(1, tEnd - tStart);
+                        const progress = Math.max(0, Math.min(1, (currentFrame - tStart) / span));
+
+                        const gainA = evaluateFadeCurve(1 - progress, activeTrans.curve || "equal_power", activeTrans.tension || 0);
+                        const gainB = evaluateFadeCurve(progress, activeTrans.curve || "equal_power", activeTrans.tension || 0);
+
+                        const elTrans = this.getTransitionAudioElement(track.id);
+
+                        // Sincroniza ambos os clipes simultaneamente durante a janela de transição (fusão contínua)
+                        this._syncSingleAudioElement(el, cA, currentFrame, gainA, track, fps);
+                        this._syncSingleAudioElement(elTrans, cB, currentFrame, gainB, track, fps);
+                        return;
+                    }
+                }
+
+                // Se não há transição ativa no momento, verifica se o elemento secundário estava tocando ou associado ao clipe
+                const elTrans = this.audioTransitionPool?.[track.id];
+                if (elTrans && elTrans.dataset.activeClipId) {
+                    const followingCut = cuts.find(c =>
+                        c.track === track.id &&
+                        currentFrame >= (c.timelineStartFrame ?? 0) &&
+                        currentFrame < ((c.timelineStartFrame ?? 0) + ((c.outFrame ?? 0) - (c.inFrame ?? 0)))
+                    );
+                    if (followingCut && elTrans.dataset.activeClipId === String(followingCut.id)) {
+                        // Promoção contínua sem recarregar nem buscar: elTrans vira o elemento principal da pista
+                        this.audioPool[track.id] = elTrans;
+                        this.audioTransitionPool[track.id] = el;
+                        el.pause();
+                        el.dataset.activeClipId = "";
+                        el = elTrans;
+                    } else {
+                        if (!elTrans.paused) elTrans.pause();
+                        elTrans.dataset.activeClipId = "";
+                    }
+                }
+
+                // Reprodução normal de clipe individual
+                const cut = cuts.find(c =>
                     c.track === track.id &&
                     currentFrame >= (c.timelineStartFrame ?? 0) &&
                     currentFrame < ((c.timelineStartFrame ?? 0) + ((c.outFrame ?? 0) - (c.inFrame ?? 0)))
                 );
-                if (followingCut && elTrans.dataset.activeClipId === String(followingCut.id)) {
-                    // Promoção contínua sem recarregar nem buscar: elTrans vira o elemento principal da pista
-                    this.audioPool[track.id] = elTrans;
-                    this.audioTransitionPool[track.id] = el;
-                    el.pause();
+
+                // Vão na pista (nenhum clipe sob a agulha): o som do clipe que acabou não pode
+                // seguir tocando o resto do arquivo-fonte. Paridade com o export, que corta o
+                // áudio no `out` do clipe. A reserva pré-carregada do próximo clipe fica intacta.
+                if (!cut) {
+                    if (!el.paused) el.pause();
                     el.dataset.activeClipId = "";
-                    el = elTrans;
-                } else {
-                    if (!elTrans.paused) elTrans.pause();
-                    elTrans.dataset.activeClipId = "";
+                    if (typeof this._cancelarTrocaAudio === "function") this._cancelarTrocaAudio(track.id);
+                    return;
                 }
-            }
 
-            // Reprodução normal de clipe individual
-            const cut = cuts.find(c =>
-                c.track === track.id &&
-                currentFrame >= (c.timelineStartFrame ?? 0) &&
-                currentFrame < ((c.timelineStartFrame ?? 0) + ((c.outFrame ?? 0) - (c.inFrame ?? 0)))
-            );
-
-            // Vão na pista (nenhum clipe sob a agulha): o som do clipe que acabou não pode
-            // seguir tocando o resto do arquivo-fonte. Paridade com o export, que corta o
-            // áudio no `out` do clipe. A reserva pré-carregada do próximo clipe fica intacta.
-            if (!cut) {
-                if (!el.paused) el.pause();
-                el.dataset.activeClipId = "";
-                if (typeof this._cancelarTrocaAudio === "function") this._cancelarTrocaAudio(track.id);
-                return;
-            }
-
-            // Se houver reserva pré-carregada e posicionada para este corte, promove de imediato
-            const clipChanged = cut ? (el.dataset.activeClipId !== String(cut.id)) : Boolean(el.dataset.activeClipId);
-            const alvoCut = cut ? this._fonteAudioEfetiva(cut, (STATE.allVideos || []).find(v => String(v.id) === String(cut.parent_video_id || cut.video_id)) || {}) : null;
-            const audioSrcCut = alvoCut?.src;
-            const reserva = typeof this._parReservaAudio === "function" ? this._parReservaAudio(track.id, el) : null;
-            if (cut && clipChanged && reserva && reserva.dataset.activeClipId === String(cut.id) &&
-                reserva.dataset.loadedSrc === audioSrcCut && reserva.readyState >= 2) {
-                const estavaTocando = !el.paused || this.isPlaying;
-                const rate = el.playbackRate;
-                if (!el.paused) el.pause();
-                this.liberarAudioAoVivo(el);
-                this.audioPool[track.id] = reserva;
-                el = reserva;
-                el.playbackRate = rate;
-                if (estavaTocando && this.isPlaying && this.playbackSpeed > 0) {
-                    this._retomarContextoAudioAoVivo();
-                    el.play().catch(() => {});
+                // Se houver reserva pré-carregada e posicionada para este corte, promove de imediato
+                const clipChanged = cut ? (el.dataset.activeClipId !== String(cut.id)) : Boolean(el.dataset.activeClipId);
+                const alvoCut = cut ? this._fonteAudioEfetiva(cut, (STATE.allVideos || []).find(v => String(v.id) === String(cut.parent_video_id || cut.video_id)) || {}) : null;
+                const audioSrcCut = alvoCut?.src;
+                const reserva = typeof this._parReservaAudio === "function" ? this._parReservaAudio(track.id, el) : null;
+                if (cut && clipChanged && reserva && reserva.dataset.activeClipId === String(cut.id) &&
+                    reserva.dataset.loadedSrc === audioSrcCut && reserva.readyState >= 2) {
+                    const estavaTocando = !el.paused || this.isPlaying;
+                    const rate = el.playbackRate;
+                    if (!el.paused) el.pause();
+                    this.liberarAudioAoVivo(el);
+                    this.audioPool[track.id] = reserva;
+                    el = reserva;
+                    el.playbackRate = rate;
+                    if (estavaTocando && this.isPlaying && this.playbackSpeed > 0) {
+                        this._retomarContextoAudioAoVivo();
+                        el.play().catch(() => {});
+                    }
                 }
-            }
 
-            this._syncSingleAudioElement(el, cut, currentFrame, 1.0, track, fps);
+                this._syncSingleAudioElement(el, cut, currentFrame, 1.0, track, fps);
 
-            // F4: conduz a troca tratado/original pendente (se houver)
-            this._dirigirTrocaSuave(track.id, cut, currentFrame);
-        });
+                // F4: conduz a troca tratado/original pendente (se houver)
+                this._dirigirTrocaSuave(track.id, cut, currentFrame);
+            });
+        }
 
         if (this.audioPool) {
             Object.keys(this.audioPool).forEach(tid => {
                 if (!seen.has(tid)) {
                     const el = this.audioPool[tid];
                     el.pause();
-                    this.liberarAudioAoVivo(el); // solta o grafo antes de descartar o elemento
+                    this.descartarAudioAoVivo(el); // desconecta definitivamente sem reconectar ao barramento
                     el.src = "";
                     el.remove();
                     delete this.audioPool[tid];
                     if (this.audioTransitionPool && this.audioTransitionPool[tid]) {
                         const trEl = this.audioTransitionPool[tid];
                         trEl.pause();
-                        this.liberarAudioAoVivo(trEl);
+                        this.descartarAudioAoVivo(trEl);
                         trEl.src = "";
                         trEl.remove();
                         delete this.audioTransitionPool[tid];
@@ -5945,7 +5966,7 @@ export class ProgramPlayer {
                         [par.a, par.b].forEach(x => {
                             if (x && x !== el) {
                                 x.pause();
-                                this.liberarAudioAoVivo(x);
+                                this.descartarAudioAoVivo(x);
                                 x.src = "";
                                 x.remove();
                             }
@@ -6174,7 +6195,7 @@ export class ProgramPlayer {
                 console.warn("[player] nó do gate não criou; cadeia segue sem gate:", err);
             }
         }
-        const topo = this._topologiaAudioAoVivo(p, !!g.gate);
+        const topo = this._topologiaAudioAoVivo(p, precisaGate(p) && !!g.gate);
         const destino = this._destinoAudioAoVivo(g.ctx);
         if (topo === g.topologia && g.destino === destino) {
             this._aplicarParams(g, p); // só valores mudaram: barato, sem rewiring
@@ -6257,6 +6278,28 @@ export class ProgramPlayer {
         } catch (err) {
             console.error("[player] falha ao liberar grafo de áudio:", err);
         }
+    }
+
+    /**
+     * Descarta definitivamente o grafo WebAudio de um elemento prestes a ser removido:
+     * desconecta todos os nós (sem reconectar a fonte ao barramento/destino), remove de
+     * `ativos` e do WeakMap `grafos` para permitir coleta de lixo. Elemento nunca roteado = no-op.
+     */
+    descartarAudioAoVivo(el) {
+        const est = this._estadoAudioAoVivo();
+        const g = (el && typeof el === "object") ? est.grafos.get(el) : null;
+        if (!g) return;
+        est.ativos.delete(g);
+        try {
+            this._desconectarInterno(g);
+        } catch (err) {
+            console.error("[player] falha ao desconectar grafo de áudio no descarte:", err);
+        }
+        g.topologia = "";
+        g.destino = null;
+        g.p = null;
+        g.gate = null;
+        est.grafos.delete(el);
     }
 
     /**

@@ -389,10 +389,24 @@ def calcular_nivelador(
     forca: float = 0.6,
     modo: str = "baixar",
     max_pontos: int = 256,
+    speed: float = 1.0,
+    reverse: bool = False,
 ) -> Dict[str, Any]:
-    """Calcula curva de nivelamento por RMS em janelas de 200 ms (passo 100 ms). Nao e LUFS."""
+    """Calcula curva de nivelamento por RMS em janelas de 200 ms (passo 100 ms). Nao e LUFS.
+
+    Os pontos retornados (`time_offset_s`) ficam no dominio local da timeline
+    `[0, dur_fonte / speed]`. Quando `reverse=True`, as amostras sao invertidas antes
+    do calculo de RMS e da suavizacao ataque/soltura para espelhar a reproducao reversa.
+
+    Nota de contrato (v1): `modo="baixar"` gera ganhos em `[-12, 0] dB` (teto linear 1.0).
+    `modo="subir"` gera ganhos em `[-12, +12] dB` no nucleo puro, reservado para futuro
+    suporte de faixas acima de 0 dB; a rota HTTP v1 aceita apenas `modo="baixar"`.
+    """
     amostras = np.asarray(amostras_f32, dtype=np.float32).ravel()
     sr = max(1, int(taxa))
+    vel = float(speed)
+    if not math.isfinite(vel) or vel <= 0.0:
+        raise ValueError(f"Velocidade invalida para nivelador: {speed!r} (deve ser > 0).")
     forca_clamped = max(0.0, min(1.0, float(forca)))
     modo_norm = (modo or "baixar").strip().lower()
     if modo_norm not in ("baixar", "subir"):
@@ -407,21 +421,24 @@ def calcular_nivelador(
     if amostras.size == 0:
         return {"points": [], "stats": stats_vazio, "nao_e_lufs": True}
 
+    if reverse:
+        amostras = amostras[::-1].copy()
+
     win_len = max(1, int(round(0.200 * sr)))
     hop_len = max(1, int(round(0.100 * sr)))
-    dt_s = hop_len / float(sr)
+    dt_s = (hop_len / float(sr)) / vel
 
     tempos: List[float] = []
     rms_db_list: List[float] = []
     if amostras.size <= win_len:
         rms = float(np.sqrt(np.mean(amostras.astype(np.float64) ** 2)))
-        tempos.append((amostras.size * 0.5) / float(sr))
+        tempos.append(((amostras.size * 0.5) / float(sr)) / vel)
         rms_db_list.append(20.0 * math.log10(max(rms, 1e-10)))
     else:
         for idx in range(0, amostras.size - win_len + 1, hop_len):
             seg = amostras[idx : idx + win_len]
             rms = float(np.sqrt(np.mean(seg.astype(np.float64) ** 2)))
-            tempos.append((idx + win_len * 0.5) / float(sr))
+            tempos.append(((idx + win_len * 0.5) / float(sr)) / vel)
             rms_db_list.append(20.0 * math.log10(max(rms, 1e-10)))
 
     rms_arr = np.asarray(rms_db_list, dtype=np.float64)

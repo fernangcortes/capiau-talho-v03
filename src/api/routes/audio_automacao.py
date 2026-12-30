@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from src.api.dependencies import get_db_conn
+from src.api.security import require_local_auth
 from src.config import CONFIG
 from src.db.repositories.media import MediaRepository
 from src.media.audio_analise import (
@@ -104,6 +105,8 @@ class NiveladorRequest(BaseModel):
     forca: float = Field(0.6, ge=0.0, le=1.0)
     modo: str = "baixar"
     max_pontos: int = Field(256, ge=2, le=256)
+    speed: float = Field(1.0, gt=0.0, le=100.0)
+    reverse: bool = False
 
 
 def _resolver_caminho_midia(video: Optional[Dict[str, Any]], video_id: int) -> Optional[Path]:
@@ -178,7 +181,7 @@ def _buscar_palavras_video(conn: sqlite3.Connection, video_id: int) -> List[Dict
     ]
 
 
-@router.post("/api/audio/ducking")
+@router.post("/api/audio/ducking", dependencies=[Depends(require_local_auth)])
 def gerar_ducking(
     payload: DuckingRequest,
     conn: sqlite3.Connection = Depends(get_db_conn),
@@ -313,17 +316,26 @@ def gerar_ducking(
     }
 
 
-@router.post("/api/audio/nivelador")
+@router.post("/api/audio/nivelador", dependencies=[Depends(require_local_auth)])
 def gerar_nivelador(
     payload: NiveladorRequest,
     conn: sqlite3.Connection = Depends(get_db_conn),
 ):
     """Gera faixa editavel volume_nivelador por RMS em janelas (nao e LUFS)."""
     modo_norm = (payload.modo or "baixar").strip().lower()
-    if modo_norm not in ("baixar", "subir"):
+    if modo_norm == "subir":
         raise HTTPException(
             status_code=400,
-            detail=f"Modo invalido '{payload.modo}'. Use 'baixar' ou 'subir'.",
+            detail=(
+                "O modo 'subir' (ganho acima de 0 dB) não é suportado pelas faixas de "
+                "automação na v1 (teto atual 0 dB / 1,0). Use modo='baixar' ou aplique "
+                "reforço no controle de volume do clipe."
+            ),
+        )
+    if modo_norm != "baixar":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Modo invalido '{payload.modo}'. Use 'baixar'.",
         )
 
     video = MediaRepository.get_video(conn, payload.video_id)
@@ -358,6 +370,8 @@ def gerar_nivelador(
         forca=payload.forca,
         modo=modo_norm,
         max_pontos=payload.max_pontos,
+        speed=payload.speed,
+        reverse=payload.reverse,
     )
 
     keyframes_meta = {
@@ -368,6 +382,8 @@ def gerar_nivelador(
             "out_s": out_s,
             "forca": payload.forca,
             "modo": modo_norm,
+            "speed": float(payload.speed),
+            "reverse": bool(payload.reverse),
         },
         "stats": res["stats"],
         "nao_e_lufs": True,

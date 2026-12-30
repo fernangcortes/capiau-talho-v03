@@ -2543,7 +2543,7 @@ def _enfileirar_render_ia(conn: sqlite3.Connection, video_id: int,
     }
 
 
-@router.post("/api/video/{video_id}/audio/render")
+@router.post("/api/video/{video_id}/audio/render", dependencies=[Depends(require_local_auth)])
 def render_audio_video(video_id: int, payload: AudioRenderRequest,
                        conn: sqlite3.Connection = Depends(get_db_conn)):
     """Aplica a cadeia ffmpeg e gera o WAV tratado (Tipo B, secao 6 do plano).

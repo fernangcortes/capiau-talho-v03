@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from tests.auth_helpers import auth_headers
 from src.api.server import app
 from src.config import CONFIG
 from src.db.connection import get_db
@@ -173,6 +174,7 @@ class TestDuckingRotaAPI(unittest.TestCase):
     def test_ducking_via_transcript_com_in_out_e_clipe_reverso_ignorado(self):
         resp = self.client.post(
             "/api/audio/ducking",
+            headers=auth_headers(),
             json={
                 "alvo": {"id": "mus1", "timeline_start": 0.0, "duracao_s": 12.0},
                 "vozes": [
@@ -214,6 +216,7 @@ class TestDuckingRotaAPI(unittest.TestCase):
     def test_ducking_fallback_dialogue_word_e_speed(self):
         resp = self.client.post(
             "/api/audio/ducking",
+            headers=auth_headers(),
             json={
                 "alvo_inicio_s": 1.0,
                 "alvo_duracao_s": 10.0,
@@ -245,6 +248,7 @@ class TestDuckingRotaAPI(unittest.TestCase):
 
         resp = self.client.post(
             "/api/audio/ducking",
+            headers=auth_headers(),
             json={
                 "alvo_inicio_s": 0.0,
                 "alvo_duracao_s": 12.0,
@@ -272,6 +276,7 @@ class TestDuckingRotaAPI(unittest.TestCase):
     def test_ducking_ignora_clipe_sem_midia_quando_ha_voz_valida(self):
         resp_misto = self.client.post(
             "/api/audio/ducking",
+            headers=auth_headers(),
             json={
                 "alvo_inicio_s": 0.0,
                 "alvo_duracao_s": 12.0,
@@ -300,6 +305,7 @@ class TestDuckingRotaAPI(unittest.TestCase):
 
         resp_so_inexistente = self.client.post(
             "/api/audio/ducking",
+            headers=auth_headers(),
             json={
                 "alvo_inicio_s": 0.0,
                 "alvo_duracao_s": 12.0,

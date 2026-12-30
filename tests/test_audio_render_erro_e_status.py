@@ -8,6 +8,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from tests.auth_helpers import auth_headers
 from src.api.routes import media as media_routes
 from src.api.server import app
 from src.config import CONFIG
@@ -105,6 +106,7 @@ class TestAudioDenoiseStatusERenderErros(unittest.TestCase):
         with mock.patch.object(media_routes, "_motor_ia_do_worker", return_value=ausente):
             resp = self.client.post(
                 "/api/video/401/audio/render",
+                headers=auth_headers(),
                 json={"in": 0.0, "out": 2.0, "preset": "resgate_ia", "previa": True, "engine": "local"},
             )
         self.assertEqual(resp.status_code, 400, resp.text)
@@ -116,6 +118,7 @@ class TestAudioDenoiseStatusERenderErros(unittest.TestCase):
     def test_post_render_trilha_retorna_400_com_detail_de_trava_categoria(self):
         resp = self.client.post(
             "/api/video/402/audio/render",
+            headers=auth_headers(),
             json={"in": 0.0, "out": 2.0, "preset": "resgate_estourado", "previa": True, "engine": "local"},
         )
         self.assertEqual(resp.status_code, 400, resp.text)
@@ -135,6 +138,7 @@ class TestAudioDenoiseStatusERenderErros(unittest.TestCase):
              mock.patch.object(media_routes, "_despachar_worker_audio", return_value={"lancado": True, "pid": 99999}):
             resp = self.client.post(
                 "/api/video/401/audio/render",
+                headers=auth_headers(),
                 json={"in": 0.0, "out": 2.0, "preset": "resgate_ia", "previa": True, "engine": "local"},
             )
         self.assertEqual(resp.status_code, 200, resp.text)

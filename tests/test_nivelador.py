@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from fastapi.testclient import TestClient
 
+from tests.auth_helpers import auth_headers
 from src.api.server import app
 from src.config import CONFIG
 from src.db.schema import init_db
@@ -107,6 +108,7 @@ class TestNiveladorRotaAPI(unittest.TestCase):
     def test_post_nivelador_retorna_curva_e_aviso(self):
         resp = self.client.post(
             "/api/audio/nivelador",
+            headers=auth_headers(),
             json={"video_id": 201, "in": 0.0, "out": 8.0, "forca": 0.6, "modo": "baixar"},
         )
         self.assertEqual(resp.status_code, 200, resp.text)

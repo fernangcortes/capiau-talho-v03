@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from tests.auth_helpers import auth_headers
 from src.api.server import app
 from src.config import CONFIG
 from src.db.connection import get_db
@@ -160,6 +161,7 @@ class TestTravaCategoriaRotasAPI(unittest.TestCase):
                 with self.subTest(video_id=vid, cadeia=cadeia):
                     resp = self.client.post(
                         f"/api/video/{vid}/audio/render",
+                        headers=auth_headers(),
                         json={"in": 0.0, "out": 2.0, "cadeia": cadeia, "previa": True},
                     )
                     self.assertEqual(resp.status_code, 400, resp.text)
@@ -169,6 +171,7 @@ class TestTravaCategoriaRotasAPI(unittest.TestCase):
         # Cadeia sem denoise passa em categoria trilha (status 200)
         resp_sem = self.client.post(
             "/api/video/301/audio/render",
+            headers=auth_headers(),
             json={"in": 0.0, "out": 2.0, "cadeia": ["loudnorm:-16:-1.5"], "previa": True},
         )
         self.assertEqual(resp_sem.status_code, 200, resp_sem.text)
@@ -177,6 +180,7 @@ class TestTravaCategoriaRotasAPI(unittest.TestCase):
         if shutil.which("ffmpeg"):
             resp_forcado = self.client.post(
                 "/api/video/301/audio/render",
+                headers=auth_headers(),
                 json={
                     "in": 0.0,
                     "out": 2.0,
@@ -191,6 +195,7 @@ class TestTravaCategoriaRotasAPI(unittest.TestCase):
             for vid in (305, 306):
                 resp_fala = self.client.post(
                     f"/api/video/{vid}/audio/render",
+                    headers=auth_headers(),
                     json={"in": 0.0, "out": 2.0, "cadeia": ["afftdn:6"], "previa": True},
                 )
                 self.assertEqual(resp_fala.status_code, 200, resp_fala.text)

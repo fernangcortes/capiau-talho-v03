@@ -767,20 +767,21 @@ def montar_comando(seq, pedido, destino, *, rel_midia=None,
     avisos_comando: List[str] = []
     script_filtro: Optional[Path] = None
     if len(filter_complex_str) > LIMITE_FILTER_COMPLEX_INLINE:
-        if destino_validado or destino_path.parent.exists():
+        if destino_validado:
             destino_path.parent.mkdir(parents=True, exist_ok=True)
             script_filtro = destino_path.with_name(destino_path.name + ".filter_complex.txt")
+            script_filtro.write_text(filter_complex_str, encoding="utf-8")
+            cmd += ["-/filter_complex", str(script_filtro)]
+            avisos_comando.append(
+                f"GRAFO_EM_ARQUIVO: filter_complex com {len(filter_complex_str)} caracteres "
+                f"gravado em script ({script_filtro.name}) para evitar limite de CLI."
+            )
         else:
-            fd, tmp_nome = tempfile.mkstemp(prefix="capiau_fc_", suffix=".filter_complex.txt")
-            import os
-            os.close(fd)
-            script_filtro = Path(tmp_nome)
-        script_filtro.write_text(filter_complex_str, encoding="utf-8")
-        cmd += ["-/filter_complex", str(script_filtro)]
-        avisos_comando.append(
-            f"GRAFO_EM_ARQUIVO: filter_complex com {len(filter_complex_str)} caracteres "
-            f"gravado em script ({script_filtro.name}) para evitar limite de CLI."
-        )
+            cmd += ["-filter_complex", filter_complex_str]
+            avisos_comando.append(
+                f"GRAFO_EM_ARQUIVO: filter_complex com {len(filter_complex_str)} caracteres "
+                "sera gravado em arquivo .filter_complex.txt ao executar com destino validado."
+            )
     else:
         cmd += ["-filter_complex", filter_complex_str]
     cmd += ["-map", f"[{fim_v}_final]"]

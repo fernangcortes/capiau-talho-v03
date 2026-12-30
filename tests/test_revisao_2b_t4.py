@@ -398,3 +398,209 @@ def test_execucao_fecha_navegador_antes_de_limpar_tmpdir_audio(tmp_path, monkeyp
     assert "nav_fechar" in eventos
     # O ultimo _limpar_audio (no finally) DEVE acontecer DEPOIS de nav_fechar
     assert eventos.index("nav_fechar") < len(eventos) - 1 - eventos[::-1].index("limpar_audio")
+
+
+def test_nivelador_speed_e_reverse_alinham_dominio_timeline(tmp_path):
+    """Nivelador respeita speed != 1.0 e reverse=True, gerando tempos em [0, dur/speed]."""
+    import math
+    import wave
+
+    from fastapi.testclient import TestClient
+
+    from src.api.server import app
+    from src.config import CONFIG
+    from src.db.connection import get_db
+    from src.db.schema import init_db
+    from src.media.audio_analise import calcular_nivelador
+    from tests.auth_helpers import auth_headers
+
+    sr = 16000
+    n_bloco = 2 * sr  # 2 s cada -> total 4 s
+    t = np.arange(n_bloco, dtype=np.float64) / float(sr)
+    portadora = np.sin(2.0 * math.pi * 440.0 * t)
+    rms_base = float(np.sqrt(np.mean(portadora ** 2)))
+    bloco_forte = (portadora * ((10.0 ** (-12.0 / 20.0)) / rms_base)).astype(np.float32)
+    bloco_fraco = (portadora * ((10.0 ** (-30.0 / 20.0)) / rms_base)).astype(np.float32)
+    sinal_assimetrico = np.concatenate([bloco_forte, bloco_fraco])  # 0..2s forte, 2..4s fraco
+
+    # Direto em 2x: dominio [0, 2.0s]; inicio forte recebe ganho menor que fim fraco
+    res_2x = calcular_nivelador(sinal_assimetrico, taxa=sr, forca=0.6, modo="baixar", speed=2.0, reverse=False)
+    pts_2x = res_2x["points"]
+    assert pts_2x and max(p["time_offset_s"] for p in pts_2x) <= 2.0 + 1e-6
+    assert pts_2x[0]["value"] < pts_2x[-1]["value"]
+
+    # Direto em 0.5x: dominio [0, 8.0s]
+    res_05x = calcular_nivelador(sinal_assimetrico, taxa=sr, forca=0.6, modo="baixar", speed=0.5, reverse=False)
+    pts_05x = res_05x["points"]
+    assert pts_05x and max(p["time_offset_s"] for p in pts_05x) > 4.0
+    assert max(p["time_offset_s"] for p in pts_05x) <= 8.0 + 1e-6
+
+    # Reverso em 2x: inicio passa a ser o trecho fraco (ganho maior) e fim o forte (ganho menor)
+    res_rev = calcular_nivelador(sinal_assimetrico, taxa=sr, forca=0.6, modo="baixar", speed=2.0, reverse=True)
+    pts_rev = res_rev["points"]
+    assert pts_rev and max(p["time_offset_s"] for p in pts_rev) <= 2.0 + 1e-6
+    assert pts_rev[0]["value"] > pts_rev[-1]["value"]
+
+    # Via rota HTTP (com speed e reverse) usando banco isolado
+    wav_path = tmp_path / "assim.wav"
+    pcm = np.clip(sinal_assimetrico * 32767.0, -32768.0, 32767.0).astype("<i2")
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+    orig_db = CONFIG.DB_PATH
+    orig_proxies = CONFIG.PROXIES_DIR
+    try:
+        CONFIG.DB_PATH = tmp_path / "niv_h2.db"
+        CONFIG.PROXIES_DIR = tmp_path / "proxies"
+        CONFIG.PROXIES_DIR.mkdir(parents=True, exist_ok=True)
+        init_db(CONFIG.DB_PATH)
+        with get_db() as conn:
+            conn.execute("INSERT OR IGNORE INTO project (id, name) VALUES (1, 'P')")
+            conn.execute(
+                "INSERT INTO video (id, project_id, filename, filepath, hash, duration) VALUES (501, 1, 'assim.wav', ?, 'h501', 4.0)",
+                (str(wav_path),),
+            )
+            conn.commit()
+        client = TestClient(app)
+        resp = client.post(
+            "/api/audio/nivelador",
+            headers=auth_headers(),
+            json={"video_id": 501, "in": 0.0, "out": 4.0, "forca": 0.6, "modo": "baixar", "speed": 2.0, "reverse": True},
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["keyframes_meta"]["params"]["speed"] == 2.0
+        assert data["keyframes_meta"]["params"]["reverse"] is True
+        assert max(p["time_offset_s"] for p in data["points"]) <= 2.0 + 1e-6
+        assert data["points"][0]["value"] > data["points"][-1]["value"]
+    finally:
+        CONFIG.DB_PATH = orig_db
+        CONFIG.PROXIES_DIR = orig_proxies
+
+
+def test_nivelador_modo_subir_recusado_com_400(tmp_path):
+    """Na v1 (teto 0 dB / 1.0), POST /api/audio/nivelador recusa modo='subir' com HTTP 400."""
+    from fastapi.testclient import TestClient
+
+    from src.api.server import app
+    from src.config import CONFIG
+    from src.db.schema import init_db
+    from tests.auth_helpers import auth_headers
+
+    orig_db = CONFIG.DB_PATH
+    try:
+        CONFIG.DB_PATH = tmp_path / "niv_subir.db"
+        init_db(CONFIG.DB_PATH)
+        client = TestClient(app)
+        resp = client.post(
+            "/api/audio/nivelador",
+            headers=auth_headers(),
+            json={"video_id": 1, "in": 0.0, "out": 2.0, "modo": "subir"},
+        )
+        assert resp.status_code == 400
+        detail = resp.json()["detail"].lower()
+        assert "0 db" in detail
+        assert "baixar" in detail
+    finally:
+        CONFIG.DB_PATH = orig_db
+
+
+def test_rotas_post_audio_exigem_require_local_auth(tmp_path):
+    """POST /api/audio/ducking, /api/audio/nivelador e /api/video/{id}/audio/render exigem token local e Origin/Host local."""
+    from fastapi.testclient import TestClient
+
+    from src.api.routes import media as media_routes
+    from src.api.security import require_local_auth
+    from src.api.server import app
+    from src.config import CONFIG
+    from src.db.schema import init_db
+    from tests.auth_helpers import auth_headers
+
+    alvos = {
+        "/api/audio/ducking": ("POST", {"alvo_inicio_s": 0.0, "alvo_duracao_s": 2.0, "vozes": []}),
+        "/api/audio/nivelador": ("POST", {"video_id": 999, "in": 0.0, "out": 2.0, "modo": "baixar"}),
+        "/api/video/{video_id}/audio/render": ("POST", {"in": 0.0, "out": 2.0, "cadeia": ["loudnorm:-16:-1.5"]}),
+    }
+
+    todas_rotas = list(app.routes) + list(audio_automacao.router.routes) + list(media_routes.router.routes)
+    for path_tmpl in alvos:
+        rota = next((r for r in todas_rotas if getattr(r, "path", None) == path_tmpl and "POST" in getattr(r, "methods", set())), None)
+        assert rota is not None, f"Rota POST {path_tmpl} nao encontrada"
+        assert any(d.call is require_local_auth for d in rota.dependant.dependencies), f"Falta require_local_auth em {path_tmpl}"
+
+    orig_db = CONFIG.DB_PATH
+    try:
+        CONFIG.DB_PATH = tmp_path / "auth_audio.db"
+        init_db(CONFIG.DB_PATH)
+        client = TestClient(app)
+        for path_tmpl, (method, payload) in alvos.items():
+            url = path_tmpl.replace("{video_id}", "999")
+            assert client.request(method, url, json=payload).status_code == 401
+            assert client.request(method, url, headers={"Authorization": "Bearer invalido"}, json=payload).status_code == 401
+            assert client.request(method, url, headers=auth_headers({"Origin": "https://atacante.exemplo"}), json=payload).status_code == 403
+            assert client.request(method, url, headers=auth_headers({"Host": "atacante.exemplo:8000"}), json=payload).status_code == 403
+            r_ok = client.request(method, url, headers=auth_headers({"Origin": "http://127.0.0.1:8000"}), json=payload)
+            assert r_ok.status_code not in (401, 403), f"{url} retornou {r_ok.status_code} com auth valida"
+    finally:
+        CONFIG.DB_PATH = orig_db
+
+
+def test_comando_nao_escreve_filter_complex_txt_quando_destino_nao_validado(tmp_path):
+    """Com destino_validado=False, comando.montar_comando nao cria .filter_complex.txt no disco nem no temp."""
+    import tempfile
+
+    wav_curto = tmp_path / "curto.wav"
+    wav_curto.write_bytes(b"RIFF")
+    vid_mp4 = tmp_path / "base.mp4"
+    vid_mp4.write_bytes(b"MP4")
+
+    clipes = [
+        {"id": "v_base", "type": "video", "track": "V1", "timeline_start": 0.0, "in": 0.0, "out": 10.0, "video_id": 1}
+    ]
+    for k in range(10):
+        pts = [{"time_offset_s": round(j * 0.009, 4), "value": 0.3 + 0.5 * ((j % 2) == 0), "easing": "linear"} for j in range(100)]
+        clipes.append({"id": f"a_{k}", "type": "audio", "track": "A1", "timeline_start": float(k), "in": 0.0, "out": 1.0, "video_id": 2, "keyframes": {"volume": pts}})
+
+    seq = modelo.normalizar({
+        "version": 2,
+        "fps": 24,
+        "width": 320,
+        "height": 180,
+        "tracks": [{"id": "V1", "kind": "video", "order": 0}, {"id": "A1", "kind": "audio", "order": 1}],
+        "clips": clipes,
+    })
+    pedido = modelo.Pedido(timeline_id=99, kind="draft")
+
+    class _FonteFake:
+        def __init__(self, c):
+            self.caminho = c
+            self.wav_tratado = None
+
+    class _RelMidiaFake:
+        def __init__(self):
+            self.fontes = {"v_base": _FonteFake(vid_mp4), **{f"a_{k}": _FonteFake(wav_curto) for k in range(10)}}
+
+        def callback_tratado(self):
+            return lambda c: None
+
+    pasta_out = tmp_path / "out_dir"
+    pasta_out.mkdir(parents=True, exist_ok=True)
+    destino = pasta_out / "saida.mp4"
+    tmp_dir = Path(tempfile.gettempdir())
+    antes_tmp = {p.name for p in tmp_dir.glob("capiau_fc_*.filter_complex.txt")}
+
+    res_nao_validado = comando.montar_comando(seq, pedido, destino, rel_midia=_RelMidiaFake(), destino_validado=False)
+    assert res_nao_validado["filter_complex_script"] is None
+    assert "-filter_complex" in res_nao_validado["cmd"]
+    assert "-/filter_complex" not in res_nao_validado["cmd"]
+    assert list(pasta_out.glob("*.filter_complex.txt")) == []
+    depois_tmp = {p.name for p in tmp_dir.glob("capiau_fc_*.filter_complex.txt")}
+    assert depois_tmp == antes_tmp
+
+    res_validado = comando.montar_comando(seq, pedido, destino, rel_midia=_RelMidiaFake(), destino_validado=True)
+    assert res_validado["filter_complex_script"] is not None
+    assert "-/filter_complex" in res_validado["cmd"]
+    assert Path(res_validado["filter_complex_script"]).is_file()

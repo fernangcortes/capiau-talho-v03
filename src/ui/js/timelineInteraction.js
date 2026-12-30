@@ -1,7 +1,11 @@
 // Controlador de Interatividade, Cliques e Atalhos da Timeline (CapIAu-Talho)
 import { STATE } from "./state.js";
+import { CapIAuAPI } from "./api.js";
 import { SEQUENCE_MANAGER, TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames, framesToSeconds, framesToTimecode, formatRulerTimecode, evaluateFadeCurve, FADE_CURVE_PRESETS, getClipSyncStatus, CLIP_COLOR_LABELS, resolveClipColorLabel, textoQuadros } from "./timelineState.js";
 import { setTabVisibility } from "./tabsCustomization.js";
+
+const CATEGORIAS_AUDIO_SEM_FALA = new Set(["trilha", "efeito", "ambiente", "room_tone"]);
+const PRESETS_AUDIO_COM_DENOISE = new Set(["resgate_estourado", "ambiencia_preservada", "resgate_ia", "voz_limpa_ia"]);
 
 function escapeHtml(str) {
     return String(str ?? "")
@@ -4483,7 +4487,7 @@ export class CapiauTimelineInteraction {
                 it.innerHTML = `
                     <span style="display:flex; align-items:center; gap:var(--sp-8);">
                         <i class="fa-solid ${iconClass}" style="color:${color}; width:14px; text-align:center;"></i>
-                        <span>${labelText}</span>
+                        <span>${escapeHtml(labelText)}</span>
                     </span>
                 `;
                 if (enabled) {
@@ -7305,29 +7309,25 @@ export class CapiauTimelineInteraction {
         const buscar = this._fetchAudioAutoDuble || fetch;
         let data = null;
         try {
-            const resp = await buscar("/api/audio/ducking", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    alvo: {
-                        id: alvo.id,
-                        timeline_start: clipStartS,
-                        duracao_s: clipDurS,
-                    },
-                    alvo_inicio_s: clipStartS,
-                    alvo_duracao_s: clipDurS,
-                    vozes: voiceClips.map(vc => {
-                        const vStartF = vc.timelineStartFrame !== undefined ? vc.timelineStartFrame : Math.round((vc.timeline_start || 0) * fps);
-                        return {
-                            id: String(vc.id),
-                            video_id: Number(vc.parent_video_id || vc.video_id),
-                            timeline_start: vStartF / fps,
-                            in_s: vc.in !== undefined ? vc.in : ((vc.inFrame || 0) / fps),
-                            out_s: vc.out !== undefined ? vc.out : ((vc.outFrame || 0) / fps),
-                            speed: (typeof vc.speed === "number" && vc.speed > 0) ? vc.speed : 1.0,
-                            reverse: Boolean(vc.reverse),
-                        };
-                    }),
+            const resp = await this._fetchPostJsonAutenticado(buscar, "/api/audio/ducking", {
+                alvo: {
+                    id: alvo.id,
+                    timeline_start: clipStartS,
+                    duracao_s: clipDurS,
+                },
+                alvo_inicio_s: clipStartS,
+                alvo_duracao_s: clipDurS,
+                vozes: voiceClips.map(vc => {
+                    const vStartF = vc.timelineStartFrame !== undefined ? vc.timelineStartFrame : Math.round((vc.timeline_start || 0) * fps);
+                    return {
+                        id: String(vc.id),
+                        video_id: Number(vc.parent_video_id || vc.video_id),
+                        timeline_start: vStartF / fps,
+                        in_s: vc.in !== undefined ? vc.in : ((vc.inFrame || 0) / fps),
+                        out_s: vc.out !== undefined ? vc.out : ((vc.outFrame || 0) / fps),
+                        speed: (typeof vc.speed === "number" && vc.speed > 0) ? vc.speed : 1.0,
+                        reverse: Boolean(vc.reverse),
+                    };
                 }),
             });
             if (!resp.ok) {
@@ -7394,18 +7394,19 @@ export class CapiauTimelineInteraction {
         const startFrame = alvo.timelineStartFrame !== undefined ? alvo.timelineStartFrame : Math.round((alvo.timeline_start || 0) * fps);
         const durFrames = Math.max(1, (alvo.outFrame || 0) - (alvo.inFrame || 0));
 
+        const clipSpeed = (typeof alvo.speed === "number" && Number.isFinite(alvo.speed) && alvo.speed > 0) ? alvo.speed : 1.0;
+        const clipReverse = Boolean(alvo.reverse);
+
         const buscar = this._fetchAudioAutoDuble || fetch;
         let data = null;
         try {
-            const resp = await buscar("/api/audio/nivelador", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    video_id: Number(alvo.parent_video_id || alvo.video_id),
-                    in_s: alvo.in !== undefined ? alvo.in : ((alvo.inFrame || 0) / fps),
-                    out_s: alvo.out !== undefined ? alvo.out : ((alvo.outFrame || 0) / fps),
-                    modo: "baixar",
-                }),
+            const resp = await this._fetchPostJsonAutenticado(buscar, "/api/audio/nivelador", {
+                video_id: Number(alvo.parent_video_id || alvo.video_id),
+                in_s: alvo.in !== undefined ? alvo.in : ((alvo.inFrame || 0) / fps),
+                out_s: alvo.out !== undefined ? alvo.out : ((alvo.outFrame || 0) / fps),
+                modo: "baixar",
+                speed: clipSpeed,
+                reverse: clipReverse,
             });
             if (!resp.ok) {
                 throw new Error(await this._lerDetalheErroHttp(resp));
@@ -9396,6 +9397,16 @@ export class CapiauTimelineInteraction {
                         <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
                         <div id="adj-ar-estimativa" style="font-size:var(--fs-10); color:var(--accent); padding:var(--sp-2) 0;"></div>
                         <div id="adj-ar-aviso-ia" style="display:none; font-size:var(--fs-10); color:#facc15; padding:var(--sp-2) 0;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
+                        ${(() => {
+                            const catSemFala = this._categoriaAudioSemFala(alvoRender || clip);
+                            const mostrarForcarDenoise = Boolean(catSemFala && this._opcoesTemDenoise(opcoesIniciais, presetInicial));
+                            return `<div id="adj-ar-forcar-denoise-wrap" class="adjustments-row adj-ar-passo-row" data-control-id="ar_forcar_denoise" style="${mostrarForcarDenoise ? '' : 'display:none;'}">
+                            <label class="adj-ar-check-label" style="color:#facc15;" title="Libera denoise manualmente em mídias marcadas como trilha, efeito, ambiente ou room_tone">
+                                <input id="adj-ar-forcar-denoise" type="checkbox" style="accent-color: var(--accent); margin:0; cursor:pointer;">
+                                <span>Forçar denoise em mídia sem fala${catSemFala ? ` (${this._audioDiagEsc(catSemFala)})` : ''}</span>
+                            </label>
+                        </div>`;
+                        })()}
                         <div style="display:flex; gap:var(--sp-12); align-items:center; padding:var(--sp-4) 0;">
                             <button id="adj-ar-previa" title="Processa só 15 s a partir do In do clipe, para decidir antes de comprometer o trecho todo" style="background:none; border:none; color:var(--accent); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-play"></i> Prever 15 s</button>
                             <button id="adj-ar-aplicar" title="Entra numa fila de render e grava um WAV tratado; o original nunca é tocado" style="background:none; border:none; color:var(--color-emerald); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-gears"></i> Aplicar</button>
@@ -9468,7 +9479,7 @@ export class CapiauTimelineInteraction {
                         <div class="audio-auto-panel" data-control-id="vol_automacao">
                             <div class="audio-auto-strip">
                                 <span class="audio-auto-item">
-                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="${duckTip}">
+                                    <button type="button" id="btn-audio-ducking" class="btn-audio-auto btn-audio-auto-duck" data-tooltip="${escapeHtml(duckTip)}">
                                         <i class="fa-solid fa-microphone-lines"></i>
                                         <span class="audio-auto-label">Abaixar sob a voz</span>
                                     </button>
@@ -10214,6 +10225,7 @@ export class CapiauTimelineInteraction {
             denoise_ia_db: ia ? numero("adj-ar-ia-db", dbDef) : undefined,
             denoise_ia_sem_limite: semLimiteIa,
             denoise_ia_mix: ia ? Math.max(0, Math.min(100, Math.round(numero("adj-ar-ia-mix", 100)))) : 100,
+            forcar_denoise: marcado("adj-ar-forcar-denoise"),
         };
     }
 
@@ -10257,7 +10269,70 @@ export class CapiauTimelineInteraction {
         const preset = this._presetDeOpcoesAudioRender(opcoes);
         if (preset) corpo.preset = preset;
         else corpo.cadeia = this._montarCadeiaLocal(opcoes);
+        if (opcoes && opcoes.forcar_denoise === true) corpo.forcar_denoise = true;
         return corpo;
+    }
+
+    _categoriaAudioSemFala(clip) {
+        if (!clip) return null;
+        const vidId = clip.parent_video_id !== undefined && clip.parent_video_id !== null ? clip.parent_video_id : clip.video_id;
+        if (vidId === undefined || vidId === null) return null;
+        const video = (STATE.allVideos || []).find(v => v && String(v.id) === String(vidId));
+        const cat = String(video?.category || "").trim().toLowerCase();
+        return CATEGORIAS_AUDIO_SEM_FALA.has(cat) ? cat : null;
+    }
+
+    _opcoesTemDenoise(opcoes, presetVal = null) {
+        if (opcoes && opcoes.ia === true) return true;
+        if (presetVal && PRESETS_AUDIO_COM_DENOISE.has(presetVal)) return true;
+        const matched = this._presetDeOpcoesAudioRender(opcoes);
+        return Boolean(matched && PRESETS_AUDIO_COM_DENOISE.has(matched));
+    }
+
+    _erroExigeForcarDenoise(msg) {
+        const txt = String(msg || "").toLowerCase();
+        return txt.includes("forcar_denoise") || txt.includes("material sem fala");
+    }
+
+    _revelarForcarDenoise(container) {
+        const wrap = (container && typeof container.querySelector === "function"
+            ? container.querySelector("#adj-ar-forcar-denoise-wrap")
+            : null) || (this._getAdjustmentsDoc()?.getElementById("adj-ar-forcar-denoise-wrap") ?? null);
+        if (wrap) {
+            if (!wrap.dataset) wrap.dataset = {};
+            wrap.dataset.reveladoPorErro = "1";
+            if (wrap.style) wrap.style.display = "";
+        }
+    }
+
+    async _fetchPostJsonAutenticado(buscar, url, bodyObj) {
+        const montarHeaders = async (forceRefresh = false) => {
+            const base = { "Content-Type": "application/json" };
+            if (CapIAuAPI && typeof CapIAuAPI.getAuthHeaders === "function") {
+                try {
+                    return await CapIAuAPI.getAuthHeaders(base, forceRefresh);
+                } catch (_) {
+                    return base;
+                }
+            }
+            return base;
+        };
+        const headers = await montarHeaders(false);
+        let resp = await buscar(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(bodyObj),
+        });
+        if (resp && resp.status === 401 && CapIAuAPI && typeof CapIAuAPI.getAuthHeaders === "function") {
+            if (typeof CapIAuAPI.clearLocalToken === "function") CapIAuAPI.clearLocalToken();
+            const retryHeaders = await montarHeaders(true);
+            resp = await buscar(url, {
+                method: "POST",
+                headers: retryHeaders,
+                body: JSON.stringify(bodyObj),
+            });
+        }
+        return resp;
     }
 
     /** Tolerante aos dois formatos de análise: chaves curtas do plano (lufs/tp/nf/lra/
@@ -10604,11 +10679,7 @@ export class CapiauTimelineInteraction {
         let data = null;
         let falha = null;
         try {
-            const resp = await buscar(`/api/video/${videoId}/audio/render`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(corpo),
-            });
+            const resp = await this._fetchPostJsonAutenticado(buscar, `/api/video/${videoId}/audio/render`, corpo);
             if (resp.ok) data = await resp.json();
             else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
@@ -10624,6 +10695,7 @@ export class CapiauTimelineInteraction {
 
         if (falha || !data || data.ok !== true) {
             const msg = falha || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "Resposta inválida da rota de render.");
+            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container);
             this._registrarErroRender(alvoId, msg);
             if (this._audioRenderGeracoes[alvoId] === geracao) this._gravarEfeitoAudioRender(alvoId, { status: "failed" });
             this._pintarResultado(alvoId);
@@ -10775,11 +10847,7 @@ export class CapiauTimelineInteraction {
         let data = null;
         let falha = null;
         try {
-            const resp = await buscar(`/api/video/${videoId}/audio/render`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(corpo),
-            });
+            const resp = await this._fetchPostJsonAutenticado(buscar, `/api/video/${videoId}/audio/render`, corpo);
             if (resp.ok) data = await resp.json();
             else falha = await this._extrairErroHttpAudio(resp, "Rota de render não encontrada no servidor (HTTP 404).");
         } catch (err) {
@@ -10794,7 +10862,9 @@ export class CapiauTimelineInteraction {
         const saidaViva = container.querySelector("#adj-ar-previa-out") || saida;
 
         if (falha || !data || data.ok !== true) {
-            saidaViva.innerHTML = erroBox(falha || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "Resposta inválida da rota de render."));
+            const msg = falha || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "Resposta inválida da rota de render.");
+            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container);
+            saidaViva.innerHTML = erroBox(msg);
             return;
         }
 
@@ -11341,6 +11411,18 @@ export class CapiauTimelineInteraction {
             const tetoVal = tetoRange && isFinite(parseFloat(tetoRange.value)) ? parseFloat(tetoRange.value) : -1.5;
             const tetoValEl = container.querySelector("#adj-ar-teto-val");
             if (tetoValEl) tetoValEl.textContent = `${tetoVal.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dBTP`;
+
+            const forcarWrap = container.querySelector("#adj-ar-forcar-denoise-wrap");
+            const forcarCheck = container.querySelector("#adj-ar-forcar-denoise");
+            if (forcarWrap) {
+                const alvoForcar = STATE.activeTimelineCuts.find(c => c.id === this._alvoAudioRenderId(clip)) || clip;
+                const catSemFala = this._categoriaAudioSemFala(alvoForcar);
+                const reveladoPorErro = Boolean(forcarWrap.dataset && forcarWrap.dataset.reveladoPorErro === "1");
+                const temDenoise = this._opcoesTemDenoise(this._lerOpcoesAudioRender(container), presetSel ? presetSel.value : null);
+                const mostrarForcar = reveladoPorErro || Boolean(catSemFala && temDenoise);
+                if (forcarWrap.style) forcarWrap.style.display = mostrarForcar ? "" : "none";
+                if (!mostrarForcar && forcarCheck) forcarCheck.checked = false;
+            }
         };
 
         const recalcEstimativa = () => {

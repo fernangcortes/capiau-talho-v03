@@ -105,7 +105,7 @@ export function topologiaCadeia(p, comGate) {
     if (!p.eqOn && !p.dynOn) return t.concat("destino").join(">");
     if (p.eqOn && p.hpfHz > 0) t.push("hpf");
     if (p.eqOn) t.push("low", "mid", "high");
-    if (comGate) t.push("gate");
+    if (comGate && precisaGate(p)) t.push("gate");
     if (p.dynOn && p.compRatio > 1) t.push("comp");
     t.push("makeup", "destino");
     return t.join(">");
