@@ -99,28 +99,136 @@ function _ehCapitalizadaMeio(palavra, idx) {
 }
 
 /**
- * Regras de estilo da legenda PT-BR aplicadas a cada palavra da transcrição ANTES do
- * agrupamento (a contagem de 42 caracteres e o fim de frase já enxergam o texto final).
- * A transcrição fica intacta: só o texto da legenda muda. Ponto de extensão para o
- * vocabulário do projeto (bloco 4G): novas regras entram nesta lista, com `id` estável.
+ * Regras de estilo da legenda PT-BR aplicadas à legenda (nunca à transcrição).
+ * Espelha exatamente as regras automáticas padrão de `src/legendas/regras_estilo.json`.
  */
 export const REGRAS_ESTILO_LEGENDA = Object.freeze([
     // Fala interrompida: o ASR marca "uma coisa de—"; na legenda brasileira, reticências.
-    Object.freeze({ id: "travessao_final_reticencias", de: /[—–]+$/u, para: "..." }),
+    Object.freeze({
+        id: "travessao_final_reticencias",
+        de: /[—–]+$/u,
+        para: "...",
+        escopo: "palavra",
+        nivel: "automatica",
+        ativo: true,
+    }),
+    Object.freeze({
+        id: "reticencias_quatro_pontos",
+        de: /\.{4,}/gu,
+        para: "...",
+        escopo: "palavra",
+        nivel: "automatica",
+        ativo: true,
+    }),
+    Object.freeze({
+        id: "espaco_antes_pontuacao",
+        de: /\s+([,.;:!?])/gu,
+        para: "$1",
+        escopo: "cue",
+        nivel: "automatica",
+        ativo: true,
+    }),
+    Object.freeze({
+        id: "espacos_multiplos",
+        de: /[ \t]{2,}/gu,
+        para: " ",
+        escopo: "cue",
+        nivel: "automatica",
+        ativo: true,
+    }),
 ]);
 
-/** Aplica `REGRAS_ESTILO_LEGENDA` ao texto de uma palavra. */
-export function aplicarEstiloLegenda(texto, regras = REGRAS_ESTILO_LEGENDA) {
+const _FLAGS_JS_VALIDAS = new Set(["g", "i", "m", "s", "u", "v", "y", "d"]);
+
+/**
+ * Converte lista JSON `{ id, de, flags, para, escopo, nivel, ativo, ativo_padrao }`
+ * em regras JS aplicáveis com `RegExp` seguro (ignora regexes inválidas).
+ */
+export function compilarRegrasEstilo(listaJson) {
+    if (!Array.isArray(listaJson)) return [];
+    const saida = [];
+    for (const r of listaJson) {
+        if (!r || typeof r !== "object" || !r.de) continue;
+        const escopo = r.escopo || "palavra";
+        const nivel = r.nivel || "automatica";
+        const ativo = r.ativo !== undefined
+            ? Boolean(r.ativo)
+            : (r.ativo_padrao !== undefined ? Boolean(r.ativo_padrao) : true);
+        const para = String(r.para ?? "");
+        let regex = null;
+        if (r.de instanceof RegExp) {
+            regex = r.de;
+        } else {
+            const rawFlags = String(r.flags ?? "");
+            const seen = new Set();
+            let flagsLimpos = "";
+            for (const ch of rawFlags) {
+                if (_FLAGS_JS_VALIDAS.has(ch) && !seen.has(ch)) {
+                    seen.add(ch);
+                    flagsLimpos += ch;
+                }
+            }
+            if (escopo === "cue" && rawFlags.includes("g") && !seen.has("g")) {
+                flagsLimpos += "g";
+            }
+            try {
+                regex = new RegExp(String(r.de), flagsLimpos);
+            } catch {
+                continue;
+            }
+        }
+        saida.push({
+            id: String(r.id || ""),
+            de: regex,
+            para,
+            escopo,
+            nivel,
+            ativo,
+        });
+    }
+    return saida;
+}
+
+function _resolverRegrasEstilo(regrasEstilo) {
+    if (regrasEstilo == null) return REGRAS_ESTILO_LEGENDA;
+    if (!Array.isArray(regrasEstilo)) return REGRAS_ESTILO_LEGENDA;
+    if (regrasEstilo.some(r => r && typeof r.de === "string")) {
+        return compilarRegrasEstilo(regrasEstilo);
+    }
+    return regrasEstilo;
+}
+
+/** Aplica regras de estilo ao texto de uma palavra ou cue. */
+export function aplicarEstiloLegenda(texto, regras = REGRAS_ESTILO_LEGENDA, opcoes = {}) {
     let t = String(texto ?? "");
-    for (const r of regras) t = t.replace(r.de, r.para);
+    const lista = regras == null ? REGRAS_ESTILO_LEGENDA : regras;
+    const escopoFiltro = opcoes?.escopo ?? null;
+    for (const r of lista) {
+        if (!r || r.ativo === false) continue;
+        if (escopoFiltro) {
+            const escopoRegra = r.escopo || "palavra";
+            if (escopoRegra !== escopoFiltro) continue;
+        }
+        let regex = r.de;
+        if (!(regex instanceof RegExp)) {
+            if (!regex) continue;
+            try {
+                regex = new RegExp(String(regex), String(r.flags ?? ""));
+            } catch {
+                continue;
+            }
+        }
+        t = t.replace(regex, r.para ?? "");
+    }
     return t;
 }
 
 /** Remove tokens vazios/ruído (♪, ) e cola pontuação solta na palavra anterior. */
-export function limparEColarPontuacao(palavras) {
+export function limparEColarPontuacao(palavras, regrasEstilo = REGRAS_ESTILO_LEGENDA) {
+    const regrasComp = _resolverRegrasEstilo(regrasEstilo);
     const saida = [];
     for (const w of palavras || []) {
-        const txt = aplicarEstiloLegenda(String(w?.texto ?? w?.word ?? "").trim());
+        const txt = aplicarEstiloLegenda(String(w?.texto ?? w?.word ?? "").trim(), regrasComp, { escopo: "palavra" });
         if (!txt || _SIMBOLO_RUIDO.test(txt)) continue;
         if (_PONTUACAO_SOLTA.test(txt) && saida.length > 0) {
             const ant = saida[saida.length - 1];
@@ -582,19 +690,25 @@ export function agruparClassico(palavrasBrutas, regrasIn = {}, contexto = {}) {
         ...regrasIn,
         idioma,
     };
+    const regrasEstilo = _resolverRegrasEstilo(regras.regras_estilo);
 
     const cues = [];
     for (const fluxo of _separarFluxos(palavrasBrutas)) {
-        cues.push(..._agruparFluxoClassico(fluxo, regras, idioma));
+        cues.push(..._agruparFluxoClassico(fluxo, regras, idioma, regrasEstilo));
     }
     if (cues.length === 0) return [];
     // Devolve as legendas; `.sobrasDescartadas` (não enumerável) lista migalhas tiradas (passo 4).
-    return _aplicarTemposECortes(cues, regras, contexto);
+    const resultado = _aplicarTemposECortes(cues, regras, contexto);
+    for (const c of resultado) {
+        c.linhas = c.linhas.map(ln => aplicarEstiloLegenda(ln, regrasEstilo, { escopo: "cue" }));
+        c.texto = c.linhas.join("\n");
+    }
+    return resultado;
 }
 
 /** Agrupa UM fluxo de voz (uma pista de áudio): frases, diálogo com travessão e tags. */
-function _agruparFluxoClassico(palavrasBrutas, regras, idioma) {
-    const pals = limparEColarPontuacao(palavrasBrutas);
+function _agruparFluxoClassico(palavrasBrutas, regras, idioma, regrasEstilo = REGRAS_ESTILO_LEGENDA) {
+    const pals = limparEColarPontuacao(palavrasBrutas, regrasEstilo);
     if (pals.length === 0) return [];
 
     const brutos = [];
@@ -736,10 +850,11 @@ function _agruparFluxoClassico(palavrasBrutas, regras, idioma) {
  */
 export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null, contexto = {}) {
     const regras = { ...REGRAS_DINAMICAS_PADRAO, ...regrasIn };
+    const regrasEstilo = _resolverRegrasEstilo(regras.regras_estilo);
     const fps = Number(regras.fps) || 24;
     const F = 1 / fps;
     // Um fluxo de voz por pista de áudio (ver _separarFluxos): falas simultâneas não se misturam.
-    const fluxosPals = _separarFluxos(palavrasBrutas).map(f => limparEColarPontuacao(f)).filter(f => f.length > 0);
+    const fluxosPals = _separarFluxos(palavrasBrutas).map(f => limparEColarPontuacao(f, regrasEstilo)).filter(f => f.length > 0);
     if (fluxosPals.length === 0) return [];
 
     const medir = typeof medirTexto === "function"
@@ -825,7 +940,7 @@ export function agruparDinamico(palavrasBrutas, regrasIn = {}, medirTexto = null
         for (let s = regras.tam_base; s >= regras.tam_min; s -= regras.passo_tam) {
             if (cabeDuasLinhas(grp, s)) { tam = s; break; }
         }
-        const linhas = quebrarVisual(grp, tam);
+        const linhas = quebrarVisual(grp, tam).map(ln => aplicarEstiloLegenda(ln, regrasEstilo, { escopo: "cue" }));
         const first = grp[0];
         const last = grp[grp.length - 1];
         const pos = _resolverPosicao(ini, fim, regras, contexto);

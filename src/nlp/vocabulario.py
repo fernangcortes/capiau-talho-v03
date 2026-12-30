@@ -10,6 +10,7 @@ Em `aliases` há dois tipos de item, e a diferença importa:
                                        na fala fica como foi dito.
   {"errado": "Wambi", "certo": "..."}  grafia errada: corrigida em todo lugar, na fala também.
 """
+import difflib
 import json
 import re
 import sqlite3
@@ -191,23 +192,122 @@ def grafia_pelo_som(nomes: Tuple[str, ...]) -> GrafiaPeloSom:
 
 # ── Fala transcrita ─────────────────────────────────────────────────────────
 
+_CABECALHOS_CREDITOS = frozenset("""creditos créditos elenco equipe tecnica técnica ficha realizacao realização
+producao produção direcao direção elenco principal participacao participação especial agradecimentos
+apoio patrocinio patrocínio distribuicao distribuição musica música trilha sonora pos-producao pós-produção
+finalizacao finalização casting equipe de producao equipe de produção""".split("\n")[0:1] + [
+    "créditos", "creditos", "elenco", "equipe", "equipe técnica", "equipe tecnica",
+    "ficha técnica", "ficha tecnica", "realização", "realizacao", "produção", "producao",
+    "direção", "direcao", "agradecimentos", "apoio", "patrocínio", "patrocinio",
+    "participação especial", "participacao especial", "elenco principal", "finalização", "finalizacao",
+])
+
+
+def _tc_tem_regra_nivel(conn: sqlite3.Connection) -> bool:
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(transcript_correcao)").fetchall()}
+        return "regra" in cols and "nivel" in cols
+    except sqlite3.Error:
+        return False
+
+
+def _normalizar_lista_str(bruto: Any) -> List[str]:
+    if bruto is None:
+        return []
+    if isinstance(bruto, str):
+        try:
+            bruto = json.loads(bruto)
+        except ValueError:
+            bruto = [p.strip() for p in re.split(r"[\n,;]+", bruto) if p.strip()]
+    if not isinstance(bruto, (list, tuple, set)):
+        return []
+    out: List[str] = []
+    vistos = set()
+    for item in bruto:
+        s = str(item or "").strip().lower()
+        if s and s not in vistos:
+            vistos.add(s)
+            out.append(s)
+    return out
+
+
+def _ler_nunca_trocar_config(conn: sqlite3.Connection, project_id: int) -> List[str]:
+    """Lê `vocabulario.nunca_trocar` com precedência project_setting -> app_setting -> SettingsService."""
+    for sql, params in (
+        ("SELECT value_json FROM project_setting WHERE project_id = ? AND key = ?", (project_id, "vocabulario.nunca_trocar")),
+        ("SELECT value_json FROM app_setting WHERE key = ?", ("vocabulario.nunca_trocar",)),
+    ):
+        try:
+            row = conn.execute(sql, params).fetchone()
+            if row is not None and row[0] is not None:
+                return _normalizar_lista_str(row[0])
+        except sqlite3.Error:
+            pass
+    try:
+        from src.services.settings_service import SettingsService
+        return _normalizar_lista_str(SettingsService.get_settings(project_id).get("vocabulario.nunca_trocar"))
+    except Exception:
+        return []
+
+
+def _palavras_comuns_projeto(conn: sqlite3.Connection, project_id: int) -> set[str]:
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT t.word FROM transcript t JOIN video v ON v.id = t.video_id WHERE v.project_id = ?",
+            (project_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        return set()
+    return {
+        tok.lower()
+        for (w,) in rows
+        if w and str(w)[0].islower()
+        for tok in _PALAVRA.findall(str(w))
+    }
+
+
 def _corretor(conn: sqlite3.Connection, project_id: int) -> Tuple[Dict[str, str], GrafiaPeloSom]:
     from src.nlp.name_fixer import carregar_regras
-    comuns = {t.lower() for (w,) in conn.execute("SELECT DISTINCT t.word FROM transcript t JOIN video v ON v.id = t.video_id WHERE v.project_id = ?",
-                                                 (project_id,)) if w and w[0].islower() for t in _PALAVRA.findall(w)}
+    comuns = _palavras_comuns_projeto(conn, project_id) | set(_ler_nunca_trocar_config(conn, project_id))
     return (carregar_regras(project_id, conn, so_grafia=True), GrafiaPeloSom([p["nome"] for p in pessoas(conn, project_id)], comuns))
 
 
-def guardar_original(conn: sqlite3.Connection, video_id: int, antes: Sequence[Dict[str, Any]], depois: Sequence[Dict[str, Any]]) -> None:
+def guardar_original(
+    conn: sqlite3.Connection,
+    video_id: int,
+    antes: Sequence[Dict[str, Any]],
+    depois: Sequence[Dict[str, Any]],
+    *,
+    origem: str = "local",
+    regra: Optional[str] = None,
+    nivel: str = "certeza",
+) -> None:
     """Registra em transcript_correcao como o transcritor tinha escrito cada palavra trocada."""
+    tem_extras = _tc_tem_regra_nivel(conn)
     linhas = []
     for k, p in enumerate(depois):
         fim = depois[k + 1]["_i"] if k + 1 < len(depois) else len(antes)
         originais = antes[p["_i"]:fim]
         era = " ".join(str(o["word"]) for o in originais)
         if era != str(p["word"]):
-            linhas.append((video_id, originais[0]["start_time"], originais[-1]["end_time"], era, p["word"]))
-    conn.executemany("INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois) VALUES (?, ?, ?, ?, ?)", linhas)
+            if tem_extras:
+                linhas.append((video_id, originais[0]["start_time"], originais[-1]["end_time"], era, p["word"], origem, regra, nivel))
+            else:
+                linhas.append((video_id, originais[0]["start_time"], originais[-1]["end_time"], era, p["word"], origem))
+    if not linhas:
+        return
+    if tem_extras:
+        conn.executemany(
+            "INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois, origem, regra, nivel) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            linhas,
+        )
+    else:
+        conn.executemany(
+            "INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois, origem) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            linhas,
+        )
 
 
 def sugestoes(conn: sqlite3.Connection, project_id: int) -> Dict[Tuple[str, str], int]:
@@ -364,3 +464,794 @@ def corrigir_projeto(conn: sqlite3.Connection, project_id: int, gravar: bool = T
             if gravar:
                 MediaRepository.update_video_metadata(conn, r[0], d, s, g, title=t)
     return {"falas": falas, "textos": textos}
+
+
+# ── Vocabulário estruturado, suspeitos determinísticos e curadoria (4G) ─────
+
+def _limpar_nome_exibicao(nome: str) -> str:
+    n = " ".join(str(nome or "").split()).strip()
+    if n.isupper():
+        n = n.title()
+    return n.replace("âo", "ão")
+
+
+def _parece_funcao(texto: str) -> bool:
+    tokens = [t.lower() for t in _PALAVRA.findall(texto or "")]
+    if not tokens:
+        return False
+    return any(t in FUNCOES for t in tokens)
+
+
+def _limpar_candidato_credito(bruto: str) -> str:
+    s = re.sub(r"\([^)]*\)", "", bruto or "").strip(" \t-–—•·|.;:,")
+    return " ".join(s.split())
+
+
+def _eh_nome_proprio_valido(nome: str) -> bool:
+    n = (nome or "").strip()
+    if len(n) < 3 or not is_identifying_name(n):
+        return False
+    if n.lower() in _CABECALHOS_CREDITOS:
+        return False
+    partes = _PALAVRA.findall(n)
+    if not partes or len(partes) > 6:
+        return False
+    if not partes[0][0].isupper():
+        return False
+    # Rejeita expressões compostas só de palavras de função/ligação
+    significativas = [p for p in partes if p.lower() not in FUNCOES and p.lower() not in _LIGACAO]
+    return bool(significativas)
+
+
+def _extrair_nomes_creditos(texto: str) -> List[Tuple[str, str]]:
+    """Extrai pares (nome, papel) de um documento de créditos de forma determinística (sem LLM)."""
+    resultados: List[Tuple[str, str]] = []
+    vistos = set()
+
+    def _add(nome_bruto: str, papel: str) -> None:
+        nome = _limpar_nome_exibicao(_limpar_candidato_credito(nome_bruto))
+        if not _eh_nome_proprio_valido(nome):
+            return
+        chave = sem_acento(nome)
+        if chave in vistos:
+            return
+        vistos.add(chave)
+        resultados.append((nome, (papel or "").strip()))
+
+    for linha in (texto or "").splitlines():
+        linha = linha.strip()
+        if not linha or linha.lower() in _CABECALHOS_CREDITOS:
+            continue
+        sep = re.split(r"\s*(?::|\s+[–—-]\s+|\t+)\s*", linha, maxsplit=1)
+        if len(sep) == 2:
+            esq, dir_ = sep[0].strip(), sep[1].strip()
+            if _parece_funcao(esq) or esq.isupper():
+                for parte in re.split(r"\s*(?:,|;|/|\be\b)\s*", dir_):
+                    _add(parte, esq)
+            else:
+                _add(esq, dir_)
+        else:
+            if not linha.isupper():
+                for parte in re.split(r"\s*(?:,|;|/)\s*", linha):
+                    _add(parte, "")
+    return resultados
+
+
+def vocabulario_do_projeto(conn: sqlite3.Connection, project_id: int) -> Dict[str, Any]:
+    """Monta o vocabulário consolidado do projeto com pesos por fonte e lista `nunca_trocar`.
+
+    Pesos:
+      - créditos (`production_doc` com `doc_type='credits'`): 1.0
+      - cadastro confirmado (`entity` `realm='production'`, `person`): 0.9
+      - personagens/roteiro (`entity` `realm='story'`): 0.85
+      - regras explícitas de dicionário sem dono cadastrado: 0.95
+    Entidades com `realm='referencia'` ficam fora do vocabulário ativo.
+    """
+    por_chave: Dict[str, Dict[str, Any]] = {}
+    fontes = {"creditos": 0, "cadastro": 0, "roteiro": 0, "dicionario": 0}
+
+    def _registrar(nome: str, origem: str, papel: str, peso: float, variacoes: Iterable[str] = ()) -> None:
+        nome_limpo = _limpar_nome_exibicao(nome)
+        if not is_identifying_name(nome_limpo) or not nome_limpo[:1].isupper():
+            return
+        chave = sem_acento(nome_limpo)
+        existente = por_chave.get(chave)
+        novas_vars = [str(v).strip() for v in variacoes if isinstance(v, str) and str(v).strip()]
+        if existente is None:
+            dedup_vars: List[str] = []
+            for v in novas_vars:
+                if v not in dedup_vars and v.lower() != nome_limpo.lower():
+                    dedup_vars.append(v)
+            por_chave[chave] = {
+                "nome": nome_limpo,
+                "origem": origem,
+                "papel": (papel or "").strip(),
+                "peso": float(peso),
+                "variacoes": dedup_vars,
+            }
+        else:
+            if float(peso) > existente["peso"]:
+                existente["peso"] = float(peso)
+                existente["origem"] = origem
+                existente["nome"] = nome_limpo
+            if papel and not existente["papel"]:
+                existente["papel"] = papel.strip()
+            for v in novas_vars:
+                if v not in existente["variacoes"] and v.lower() != existente["nome"].lower():
+                    existente["variacoes"].append(v)
+
+    # 1. Créditos (peso 1.0)
+    try:
+        doc_rows = conn.execute(
+            "SELECT content FROM production_doc WHERE project_id = ? AND doc_type = 'credits' ORDER BY id",
+            (project_id,),
+        ).fetchall()
+        for (content,) in doc_rows:
+            for nome, papel in _extrair_nomes_creditos(content or ""):
+                fontes["creditos"] += 1
+                _registrar(nome, "creditos", papel, 1.0)
+    except sqlite3.Error:
+        pass
+
+    # 2. Cadastro confirmado (entity production + person, peso 0.9) e regras de dicionário
+    regras_dicionario: List[Tuple[str, str]] = []
+    try:
+        ent_rows = conn.execute(
+            "SELECT name, aliases, role FROM entity "
+            "WHERE project_id = ? AND entity_type = 'person' AND IFNULL(status, 'confirmed') = 'confirmed' "
+            "AND IFNULL(realm, 'production') = 'production' ORDER BY id",
+            (project_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        ent_rows = []
+    for name, aliases_raw, role in ent_rows:
+        itens = _itens(aliases_raw)
+        apelidos = [a.strip() for a in itens if isinstance(a, str) and a.strip()]
+        erros = []
+        for a in itens:
+            if isinstance(a, dict):
+                err = str(a.get("errado") or a.get("wrong") or a.get("de") or "").strip()
+                cer = str(a.get("certo") or a.get("right") or a.get("para") or name or "").strip()
+                if err and cer:
+                    regras_dicionario.append((err, cer))
+                    erros.append(err)
+        fontes["cadastro"] += 1
+        _registrar(name or "", "cadastro", role or "", 0.9, [*apelidos, *erros])
+
+    try:
+        person_rows = conn.execute(
+            "SELECT name, aliases FROM person WHERE project_id = ? ORDER BY id",
+            (project_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        person_rows = []
+    for name, aliases_raw in person_rows:
+        itens = _itens(aliases_raw)
+        apelidos = [a.strip() for a in itens if isinstance(a, str) and a.strip()]
+        erros = []
+        for a in itens:
+            if isinstance(a, dict):
+                err = str(a.get("errado") or a.get("wrong") or a.get("de") or "").strip()
+                cer = str(a.get("certo") or a.get("right") or a.get("para") or name or "").strip()
+                if err and cer:
+                    regras_dicionario.append((err, cer))
+                    erros.append(err)
+        if name and sem_acento(name) not in por_chave and is_identifying_name(name) and str(name).strip()[:1].isupper():
+            fontes["cadastro"] += 1
+        _registrar(name or "", "cadastro", "", 0.9, [*apelidos, *erros])
+
+    # 3. Personagens / Roteiro (entity realm='story', peso 0.85)
+    try:
+        story_rows = conn.execute(
+            "SELECT name, aliases, role FROM entity "
+            "WHERE project_id = ? AND entity_type = 'person' AND realm = 'story' "
+            "AND IFNULL(status, '') != 'rejected' ORDER BY id",
+            (project_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        story_rows = []
+    for name, aliases_raw, role in story_rows:
+        apelidos = [a.strip() for a in _itens(aliases_raw) if isinstance(a, str) and a.strip()]
+        fontes["roteiro"] += 1
+        _registrar(name or "", "roteiro", role or "Personagem", 0.85, apelidos)
+
+    # 4. Dicionário (regras explícitas errado -> certo)
+    fontes["dicionario"] = len(regras_dicionario)
+    for err, cer in regras_dicionario:
+        _registrar(cer, "dicionario", "", 0.95, [err])
+
+    termos = sorted(por_chave.values(), key=lambda t: (-t["peso"], t["nome"].lower()))
+    nunca_config = _ler_nunca_trocar_config(conn, project_id)
+    comuns = _palavras_comuns_projeto(conn, project_id)
+    nunca_trocar = sorted(comuns | set(nunca_config))
+
+    return {
+        "project_id": project_id,
+        "termos": termos,
+        "fontes": fontes,
+        "nunca_trocar": nunca_trocar,
+        "nunca_trocar_config": nunca_config,
+    }
+
+
+def detectar_nomes_suspeitos_video(
+    conn: sqlite3.Connection,
+    project_id: int,
+    video_id: int,
+) -> Dict[str, Any]:
+    """Lista correções aplicadas, desfeitas e nomes suspeitos (sugeridas) de um vídeo.
+
+    `sugeridas` combina linhas `status='sugerida'` persistidas em `transcript_correcao`
+    com detecção determinística nível `'provavel'` (SequenceMatcher >= 0.85 sobre palavras
+    capitalizadas >= 4 letras fora de FUNCOES, comuns, nunca_trocar e nomes exatos).
+    """
+    tem_extras = _tc_tem_regra_nivel(conn)
+    if tem_extras:
+        tc_rows = conn.execute(
+            "SELECT id, video_id, start_time, end_time, antes, depois, origem, status, regra, nivel, criado_em "
+            "FROM transcript_correcao WHERE video_id = ? ORDER BY start_time, id",
+            (video_id,),
+        ).fetchall()
+    else:
+        tc_rows = conn.execute(
+            "SELECT id, video_id, start_time, end_time, antes, depois, origem, status, NULL, 'certeza', criado_em "
+            "FROM transcript_correcao WHERE video_id = ? ORDER BY start_time, id",
+            (video_id,),
+        ).fetchall()
+
+    aplicadas: List[Dict[str, Any]] = []
+    desfeitas: List[Dict[str, Any]] = []
+    sugeridas: List[Dict[str, Any]] = []
+    rejeitadas_keys = set()
+    sugeridas_keys = set()
+
+    for r in tc_rows:
+        item = {
+            "id": int(r[0]),
+            "video_id": int(r[1]),
+            "start_time": float(r[2]),
+            "end_time": float(r[3]),
+            "antes": str(r[4]),
+            "depois": str(r[5]),
+            "origem": str(r[6]),
+            "status": str(r[7]),
+            "regra": r[8],
+            "nivel": r[9] or "certeza",
+            "criado_em": r[10],
+        }
+        st = item["status"]
+        chave_oc = (round(item["start_time"], 2), item["antes"].strip().lower())
+        if st == "aplicada":
+            aplicadas.append(item)
+        elif st == "desfeita":
+            desfeitas.append(item)
+        elif st == "rejeitada":
+            rejeitadas_keys.add(chave_oc)
+        elif st == "sugerida":
+            sugeridas_keys.add(chave_oc)
+            sugeridas.append(item)
+
+    vocab = vocabulario_do_projeto(conn, project_id)
+    nunca_trocar = set(vocab["nunca_trocar"])
+
+    # Candidatos canônicos do vocabulário: (token_canonico, token_sem_acento, peso)
+    candidatos_map: Dict[str, Tuple[str, float]] = {}
+    exatos_vocab: set[str] = set()
+    for termo in vocab["termos"]:
+        peso = float(termo.get("peso") or 0.9)
+        nome = str(termo.get("nome") or "")
+        exatos_vocab.add(sem_acento(nome))
+        for parte in nome_falado(nome):
+            if len(parte) >= MIN_LETRAS and parte[:1].isupper() and parte.lower() not in FUNCOES:
+                sa = sem_acento(parte)
+                exatos_vocab.add(sa)
+                atual = candidatos_map.get(sa)
+                if atual is None or peso > atual[1]:
+                    candidatos_map[sa] = (parte, peso)
+        for var in termo.get("variacoes") or []:
+            for parte in _PALAVRA.findall(str(var)):
+                if len(parte) >= MIN_LETRAS:
+                    exatos_vocab.add(sem_acento(parte))
+
+    candidatos = [(sa, canon, peso) for sa, (canon, peso) in candidatos_map.items()]
+
+    if candidatos:
+        t_rows = conn.execute(
+            "SELECT id, word, start_time, end_time, speaker_id "
+            "FROM transcript WHERE video_id = ? ORDER BY start_time, id",
+            (video_id,),
+        ).fetchall()
+        palavras_texto = [str(r[1] or "") for r in t_rows]
+        for idx, r in enumerate(t_rows):
+            word = str(r[1] or "")
+            st_time = float(r[2])
+            en_time = float(r[3])
+            spk = str(r[4] or "")
+            for tok in _PALAVRA.findall(word):
+                if len(tok) < MIN_LETRAS or not tok[0].isupper():
+                    continue
+                low = tok.lower()
+                if low in FUNCOES or low in _LIGACAO or low in nunca_trocar:
+                    continue
+                sa_tok = sem_acento(tok)
+                if sa_tok in exatos_vocab:
+                    continue
+                chave_oc = (round(st_time, 2), low)
+                if chave_oc in rejeitadas_keys or chave_oc in sugeridas_keys:
+                    continue
+
+                melhor_ratio = 0.0
+                melhor_peso = -1.0
+                melhor_canon = None
+                for sa_cand, canon, peso in candidatos:
+                    if sa_cand == sa_tok:
+                        continue
+                    ratio = difflib.SequenceMatcher(None, sa_tok, sa_cand).ratio()
+                    if ratio >= 0.85 and (ratio > melhor_ratio or (ratio == melhor_ratio and peso > melhor_peso)):
+                        melhor_ratio = ratio
+                        melhor_peso = peso
+                        melhor_canon = canon
+
+                if melhor_canon is not None:
+                    sugeridas_keys.add(chave_oc)
+                    ctx_ini = max(0, idx - 3)
+                    ctx_fim = min(len(palavras_texto), idx + 4)
+                    sugeridas.append({
+                        "id": None,
+                        "video_id": int(video_id),
+                        "start_time": st_time,
+                        "end_time": en_time,
+                        "antes": tok,
+                        "depois": melhor_canon,
+                        "origem": "local",
+                        "status": "sugerida",
+                        "regra": "similaridade_provavel",
+                        "nivel": "provavel",
+                        "similaridade": round(melhor_ratio, 3),
+                        "contexto": " ".join(palavras_texto[ctx_ini:ctx_fim]),
+                        "speaker_id": spk,
+                    })
+
+    sugeridas.sort(key=lambda item: (float(item["start_time"]), str(item["antes"]).lower()))
+    return {
+        "video_id": int(video_id),
+        "project_id": int(project_id),
+        "aplicadas": aplicadas,
+        "desfeitas": desfeitas,
+        "sugeridas": sugeridas,
+    }
+
+
+def _substituir_palavra_inteira(texto: str, alvo: str, novo: str) -> Tuple[str, bool]:
+    padrao = re.compile(rf"(?<!\w){re.escape(alvo)}(?!\w)", flags=re.IGNORECASE)
+    trocado, n = padrao.subn(novo, texto)
+    return trocado, (n > 0 and trocado != texto)
+
+
+def _registrar_correcao_linha(
+    conn: sqlite3.Connection,
+    video_id: int,
+    start_time: float,
+    end_time: float,
+    antes: str,
+    depois: str,
+    origem: str,
+    status: str,
+    regra: Optional[str],
+    nivel: str,
+    correcao_id: Optional[int] = None,
+) -> int:
+    tem_extras = _tc_tem_regra_nivel(conn)
+    if correcao_id is not None:
+        existe = conn.execute("SELECT id FROM transcript_correcao WHERE id = ?", (int(correcao_id),)).fetchone()
+        if existe:
+            if tem_extras:
+                conn.execute(
+                    "UPDATE transcript_correcao SET start_time = ?, end_time = ?, antes = ?, depois = ?, "
+                    "origem = ?, status = ?, regra = ?, nivel = ? WHERE id = ?",
+                    (start_time, end_time, antes, depois, origem, status, regra, nivel, int(correcao_id)),
+                )
+            else:
+                conn.execute(
+                    "UPDATE transcript_correcao SET start_time = ?, end_time = ?, antes = ?, depois = ?, "
+                    "origem = ?, status = ? WHERE id = ?",
+                    (start_time, end_time, antes, depois, origem, status, int(correcao_id)),
+                )
+            return int(correcao_id)
+
+    if tem_extras:
+        cur = conn.execute(
+            "INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois, origem, status, regra, nivel) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (video_id, start_time, end_time, antes, depois, origem, status, regra, nivel),
+        )
+    else:
+        cur = conn.execute(
+            "INSERT INTO transcript_correcao (video_id, start_time, end_time, antes, depois, origem, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (video_id, start_time, end_time, antes, depois, origem, status),
+        )
+    return int(cur.lastrowid)
+
+
+def desfazer_correcao(conn: sqlite3.Connection, correcao_id: int) -> Dict[str, Any]:
+    """Desfaz uma correção aplicada em `transcript_correcao`, restaurando `transcript` e `dialogue_utterance`.
+
+    Suporta restauração 1->1 e N->1 (ex.: 'a Mabel' -> 'Mabel', dividindo o intervalo
+    [start_time, end_time] proporcionalmente e preservando speaker_id/confidence).
+    """
+    from src.db.repositories.narrative import NarrativeRepository
+
+    row = conn.execute(
+        "SELECT id, video_id, start_time, end_time, antes, depois, status "
+        "FROM transcript_correcao WHERE id = ?",
+        (int(correcao_id),),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Correção {correcao_id} não encontrada.")
+    video_id = int(row[1])
+    start_time = float(row[2])
+    end_time = float(row[3])
+    antes = str(row[4])
+    depois = str(row[5])
+    status = str(row[6])
+    if status != "aplicada":
+        raise ValueError(f"Correção {correcao_id} não está aplicada (status atual: '{status}').")
+
+    tol = 0.02
+    alvo_rows = conn.execute(
+        "SELECT id, word, start_time, end_time, speaker_id, confidence "
+        "FROM transcript WHERE video_id = ? AND start_time >= ? AND end_time <= ? "
+        "ORDER BY start_time, id",
+        (video_id, start_time - tol, end_time + tol),
+    ).fetchall()
+    if not alvo_rows:
+        alvo_rows = conn.execute(
+            "SELECT id, word, start_time, end_time, speaker_id, confidence "
+            "FROM transcript WHERE video_id = ? AND end_time >= ? AND start_time <= ? "
+            "ORDER BY start_time, id",
+            (video_id, start_time - tol, end_time + tol),
+        ).fetchall()
+
+    # Se mais de uma palavra caiu na margem de tolerância, prioriza a que casa com `depois`
+    if len(alvo_rows) > 1 and len(depois.split()) == 1:
+        exatas = [
+            r for r in alvo_rows
+            if str(r[1]) == depois or _substituir_palavra_inteira(str(r[1]), depois, antes)[1]
+        ]
+        if len(exatas) == 1:
+            alvo_rows = exatas
+
+    orig_tokens = antes.split()
+    if not orig_tokens:
+        orig_tokens = [antes]
+
+    if len(orig_tokens) == 1 and len(alvo_rows) == 1:
+        tid = int(alvo_rows[0][0])
+        word_atual = str(alvo_rows[0][1])
+        if word_atual == depois:
+            restaurada = antes
+        else:
+            trocada, mudou = _substituir_palavra_inteira(word_atual, depois, antes)
+            restaurada = trocada if mudou else antes
+        conn.execute(
+            "UPDATE transcript SET word = ?, search_text = ? WHERE id = ?",
+            (restaurada, restaurada.lower().strip(), tid),
+        )
+    else:
+        speaker_id = str(alvo_rows[0][4]) if alvo_rows else "Desconhecido"
+        confidence = float(alvo_rows[0][5]) if alvo_rows and alvo_rows[0][5] is not None else 1.0
+        t0 = start_time
+        t1 = end_time
+        if t1 <= t0:
+            t1 = max(t0 + 0.05 * len(orig_tokens), max((float(r[3]) for r in alvo_rows), default=t0 + 0.1))
+
+        pesos = [max(1, len(tok)) for tok in orig_tokens]
+        soma = float(sum(pesos))
+        cursor_t = t0
+        novas_linhas = []
+        for idx_tok, (tok, peso) in enumerate(zip(orig_tokens, pesos)):
+            fim_tok = t1 if idx_tok == len(orig_tokens) - 1 else round(cursor_t + (t1 - t0) * (peso / soma), 4)
+            novas_linhas.append((video_id, tok, round(cursor_t, 4), round(fim_tok, 4), speaker_id, confidence, tok.lower().strip()))
+            cursor_t = fim_tok
+
+        if alvo_rows:
+            conn.executemany("DELETE FROM transcript WHERE id = ?", [(int(r[0]),) for r in alvo_rows])
+        conn.executemany(
+            "INSERT INTO transcript (video_id, word, start_time, end_time, speaker_id, confidence, search_text) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            novas_linhas,
+        )
+
+    conn.execute("UPDATE transcript_correcao SET status = 'desfeita' WHERE id = ?", (int(correcao_id),))
+    NarrativeRepository.sync_dialogue_utterances(conn, video_id)
+    return {
+        "correcao_id": int(correcao_id),
+        "video_id": video_id,
+        "antes": antes,
+        "depois": depois,
+    }
+
+
+def _trocar_ocorrencia_em_video(
+    conn: sqlite3.Connection,
+    video_id: int,
+    antes: str,
+    depois: str,
+    *,
+    janela: Optional[Tuple[float, float]] = None,
+    correcao_id: Optional[int] = None,
+) -> int:
+    """Aplica troca de palavra inteira (1 ou N tokens) em `transcript` e grava `transcript_correcao`."""
+    rows = conn.execute(
+        "SELECT id, word, start_time, end_time, speaker_id, confidence "
+        "FROM transcript WHERE video_id = ? ORDER BY start_time, id",
+        (video_id,),
+    ).fetchall()
+    if not rows:
+        return 0
+
+    antes_tokens = antes.split()
+    trocados = 0
+    usou_correcao_id = False
+
+    if len(antes_tokens) == 1:
+        for r in rows:
+            tid, word, st_t, en_t = int(r[0]), str(r[1]), float(r[2]), float(r[3])
+            if janela is not None:
+                if en_t < janela[0] - 0.05 or st_t > janela[1] + 0.05:
+                    continue
+            nova, mudou = _substituir_palavra_inteira(word, antes, depois)
+            if not mudou:
+                continue
+            conn.execute(
+                "UPDATE transcript SET word = ?, search_text = ? WHERE id = ?",
+                (nova, nova.lower().strip(), tid),
+            )
+            cid_usar = correcao_id if (correcao_id is not None and not usou_correcao_id) else None
+            _registrar_correcao_linha(
+                conn, video_id, st_t, en_t, antes, depois,
+                origem="humano", status="aplicada", regra="decisao_humana", nivel="humano",
+                correcao_id=cid_usar,
+            )
+            usou_correcao_id = True
+            trocados += 1
+            if janela is not None:
+                break
+        return trocados
+
+    # Caso multi-palavra (ex.: "Emily Montenegro" -> "Millie")
+    n_tok = len(antes_tokens)
+    padroes = [re.compile(rf"(?<!\w){re.escape(t)}(?!\w)", flags=re.IGNORECASE) for t in antes_tokens]
+    i = 0
+    while i <= len(rows) - n_tok:
+        bloco = rows[i:i + n_tok]
+        st_bloco, en_bloco = float(bloco[0][2]), float(bloco[-1][3])
+        if janela is not None and (en_bloco < janela[0] - 0.05 or st_bloco > janela[1] + 0.05):
+            i += 1
+            continue
+        if len({str(b[4]) for b in bloco}) > 1:
+            i += 1
+            continue
+        if all(pad.search(str(b[1])) for pad, b in zip(padroes, bloco)):
+            # Preserva pontuação inicial da primeira palavra e final da última
+            w0 = str(bloco[0][1])
+            wz = str(bloco[-1][1])
+            m0 = padroes[0].search(w0)
+            mz = padroes[-1].search(wz)
+            prefixo = w0[:m0.start()] if m0 else ""
+            sufixo = wz[mz.end():] if mz else ""
+            novas = depois.split() or [depois]
+            if len(novas) > n_tok:
+                novas = novas[:n_tok - 1] + [" ".join(novas[n_tok - 1:])]
+            novas[0] = prefixo + novas[0]
+            novas[-1] = novas[-1] + sufixo
+            for b, nova in zip(bloco, novas):
+                conn.execute(
+                    "UPDATE transcript SET word = ?, search_text = ? WHERE id = ?",
+                    (nova, nova.lower().strip(), int(b[0])),
+                )
+            conn.execute("UPDATE transcript SET end_time = ? WHERE id = ?", (en_bloco, int(bloco[len(novas) - 1][0])))
+            for extra in bloco[len(novas):]:
+                conn.execute("DELETE FROM transcript WHERE id = ?", (int(extra[0]),))
+            cid_usar = correcao_id if (correcao_id is not None and not usou_correcao_id) else None
+            _registrar_correcao_linha(
+                conn, video_id, st_bloco, en_bloco, antes, depois,
+                origem="humano", status="aplicada", regra="decisao_humana", nivel="humano",
+                correcao_id=cid_usar,
+            )
+            usou_correcao_id = True
+            trocados += 1
+            i += n_tok
+            if janela is not None:
+                break
+        else:
+            i += 1
+    return trocados
+
+
+def decidir_nome_suspeito(
+    conn: sqlite3.Connection,
+    project_id: int,
+    video_id: int,
+    start_time: float,
+    end_time: float,
+    antes: str,
+    depois: str,
+    acao: str,
+    correcao_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Aplica decisão humana sobre um nome suspeito:
+    - 'trocar_aqui': troca apenas esta ocorrência
+    - 'trocar_todas': troca todas as ocorrências equivalentes no projeto
+    - 'manter': marca ocorrência como rejeitada (não volta a incomodar)
+    - 'nao_e_nome': adiciona `antes.lower()` em `vocabulario.nunca_trocar` do projeto e rejeita
+    """
+    from src.db.repositories.narrative import NarrativeRepository
+    from src.db.repositories.settings import SettingsRepository
+    from src.services.settings_service import SettingsService
+
+    if acao not in ("trocar_aqui", "trocar_todas", "manter", "nao_e_nome"):
+        raise ValueError(f"Ação inválida: '{acao}'.")
+
+    antes_limpo = (antes or "").strip()
+    depois_limpo = (depois or "").strip()
+    if not antes_limpo:
+        raise ValueError("Campo 'antes' não pode ser vazio.")
+    if acao in ("trocar_aqui", "trocar_todas") and not depois_limpo:
+        raise ValueError("Campo 'depois' não pode ser vazio para troca.")
+
+    afetados = 0
+    video_ids_afetados: List[int] = []
+
+    if acao == "trocar_aqui":
+        n = _trocar_ocorrencia_em_video(
+            conn, int(video_id), antes_limpo, depois_limpo,
+            janela=(float(start_time), float(end_time)),
+            correcao_id=correcao_id,
+        )
+        afetados = n
+        if n > 0:
+            NarrativeRepository.sync_dialogue_utterances(conn, int(video_id))
+            video_ids_afetados = [int(video_id)]
+    elif acao == "trocar_todas":
+        vids = [int(r[0]) for r in conn.execute("SELECT id FROM video WHERE project_id = ? ORDER BY id", (project_id,)).fetchall()]
+        if int(video_id) not in vids:
+            vids.insert(0, int(video_id))
+        for vid in vids:
+            cid_arg = correcao_id if vid == int(video_id) else None
+            n = _trocar_ocorrencia_em_video(conn, vid, antes_limpo, depois_limpo, janela=None, correcao_id=cid_arg)
+            if n > 0:
+                afetados += n
+                video_ids_afetados.append(vid)
+                NarrativeRepository.sync_dialogue_utterances(conn, vid)
+    elif acao == "manter":
+        _registrar_correcao_linha(
+            conn, int(video_id), float(start_time), float(end_time),
+            antes_limpo, depois_limpo or antes_limpo,
+            origem="humano", status="rejeitada", regra="decisao_humana", nivel="humano",
+            correcao_id=correcao_id,
+        )
+    elif acao == "nao_e_nome":
+        lista_atual = _ler_nunca_trocar_config(conn, project_id)
+        termo_low = antes_limpo.lower()
+        if termo_low not in lista_atual:
+            lista_atual.append(termo_low)
+        SettingsRepository.upsert_project(conn, int(project_id), "vocabulario.nunca_trocar", lista_atual)
+        SettingsService.invalidate(int(project_id))
+        _registrar_correcao_linha(
+            conn, int(video_id), float(start_time), float(end_time),
+            antes_limpo, depois_limpo or antes_limpo,
+            origem="humano", status="rejeitada", regra="nao_e_nome", nivel="humano",
+            correcao_id=correcao_id,
+        )
+
+    total_aceites_par = 0
+    propor_regra = False
+    if acao in ("trocar_aqui", "trocar_todas"):
+        row_cnt = conn.execute(
+            "SELECT COUNT(*) FROM transcript_correcao tc "
+            "JOIN video v ON v.id = tc.video_id "
+            "WHERE v.project_id = ? AND tc.origem = 'humano' AND tc.status = 'aplicada' "
+            "AND LOWER(tc.antes) = LOWER(?) AND tc.depois = ?",
+            (int(project_id), antes_limpo, depois_limpo),
+        ).fetchone()
+        total_aceites_par = int(row_cnt[0]) if row_cnt else 0
+        propor_regra = total_aceites_par >= 3
+
+    return {
+        "status": "ok",
+        "acao": acao,
+        "afetados": afetados,
+        "propor_regra": propor_regra,
+        "total_aceites_par": total_aceites_par,
+        "video_ids_afetados": video_ids_afetados,
+    }
+
+
+def confirmar_regra_vocabulario(
+    conn: sqlite3.Connection,
+    project_id: int,
+    antes: str,
+    depois: str,
+) -> Dict[str, Any]:
+    """Salva `{"errado": antes, "certo": depois, "fala": true}` em `entity.aliases` sem duplicar."""
+    from src.nlp.name_fixer import _melhor_dono
+
+    antes_limpo = (antes or "").strip()
+    depois_limpo = (depois or "").strip()
+    if not antes_limpo or not depois_limpo:
+        raise ValueError("Os campos 'antes' e 'depois' são obrigatórios.")
+
+    # 1. Procura entidade exata (preferindo person + production)
+    row = conn.execute(
+        "SELECT id, name, aliases FROM entity "
+        "WHERE project_id = ? AND name = ? COLLATE NOCASE "
+        "ORDER BY (entity_type = 'person') DESC, (IFNULL(realm, 'production') = 'production') DESC, id ASC LIMIT 1",
+        (int(project_id), depois_limpo),
+    ).fetchone()
+
+    # 2. Se não houver exata, busca melhor dono por tokens em comum (ex.: "Wambier" -> "Bruno Wambier Som")
+    if row is None:
+        catalogo = [
+            (int(r[0]), str(r[1]))
+            for r in conn.execute(
+                "SELECT id, name FROM entity WHERE project_id = ? AND entity_type = 'person' "
+                "AND IFNULL(status, 'confirmed') != 'rejected' ORDER BY id",
+                (int(project_id),),
+            ).fetchall()
+            if r[1]
+        ]
+        dono = _melhor_dono(depois_limpo, catalogo)
+        if dono is not None:
+            row = conn.execute("SELECT id, name, aliases FROM entity WHERE id = ?", (dono[0],)).fetchone()
+
+    # 3. Se ainda não existe, cria entidade segura
+    if row is None:
+        if not is_identifying_name(depois_limpo):
+            raise ValueError(f"Nome inválido para criar entidade: '{depois_limpo}'.")
+        regra = {"errado": antes_limpo, "certo": depois_limpo, "fala": True}
+        cur = conn.execute(
+            "INSERT INTO entity (project_id, entity_type, name, aliases, status, realm) "
+            "VALUES (?, 'person', ?, ?, 'confirmed', 'production')",
+            (int(project_id), depois_limpo, json.dumps([regra], ensure_ascii=False)),
+        )
+        return {
+            "status": "ok",
+            "entity_id": int(cur.lastrowid),
+            "entity_name": depois_limpo,
+            "regra": regra,
+            "adicionada": True,
+        }
+
+    eid, ename, aliases_raw = int(row[0]), str(row[1]), row[2]
+    atuais = _itens(aliases_raw)
+    regra = {"errado": antes_limpo, "certo": depois_limpo, "fala": True}
+
+    adicionada = False
+    encontrada = False
+    for item in atuais:
+        if isinstance(item, dict):
+            err = str(item.get("errado") or "").strip()
+            cer = str(item.get("certo") or "").strip()
+            if err.lower() == antes_limpo.lower() and cer == depois_limpo:
+                encontrada = True
+                if not item.get("fala"):
+                    item["fala"] = True
+                    adicionada = True
+                break
+    if not encontrada:
+        atuais.append(regra)
+        adicionada = True
+
+    conn.execute(
+        "UPDATE entity SET aliases = ? WHERE id = ?",
+        (json.dumps(atuais, ensure_ascii=False), eid),
+    )
+    return {
+        "status": "ok",
+        "entity_id": eid,
+        "entity_name": ename,
+        "regra": regra,
+        "adicionada": adicionada,
+    }

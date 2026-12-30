@@ -6,7 +6,7 @@ from pathlib import Path
 from src.config import CONFIG
 from src.db.backup import create_consistent_sqlite_backup
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def get_schema_version(conn: sqlite3.Connection) -> int:
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS production_doc (
     filename TEXT NOT NULL,
     filepath TEXT,
     content TEXT NOT NULL,
-    doc_type TEXT CHECK(doc_type IN ('script', 'outline', 'notes', 'other')) DEFAULT 'other',
+    doc_type TEXT CHECK(doc_type IN ('script', 'outline', 'notes', 'credits', 'other')) DEFAULT 'other',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -251,6 +251,10 @@ CREATE TABLE IF NOT EXISTS entity (
     name TEXT NOT NULL,
     aliases TEXT, -- JSON array de apelidos/sinonimos
     description TEXT,
+    status TEXT DEFAULT 'confirmed',
+    realm TEXT CHECK(realm IN ('production','story','referencia')) DEFAULT 'production',
+    role TEXT,
+    linked_entity_id INTEGER REFERENCES entity(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id, name)
 );
@@ -506,6 +510,8 @@ CREATE TABLE IF NOT EXISTS transcript_correcao (
     depois TEXT NOT NULL,
     origem TEXT NOT NULL DEFAULT 'local',      -- quem corrigiu: local, api, mcp, humano, motor
     status TEXT NOT NULL CHECK(status IN ('aplicada','sugerida','rejeitada','desfeita')) DEFAULT 'aplicada',
+    regra TEXT,
+    nivel TEXT DEFAULT 'certeza',
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_transcript_correcao_video ON transcript_correcao(video_id, start_time);
@@ -1090,6 +1096,193 @@ def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+_PRODUCTION_DOC_V4_CANONICAL = {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "project_id": "INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE",
+    "filename": "TEXT NOT NULL",
+    "filepath": "TEXT",
+    "content": "TEXT NOT NULL",
+    "doc_type": "TEXT CHECK(doc_type IN ('script', 'outline', 'notes', 'credits', 'other')) DEFAULT 'other'",
+    "created_at": "TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+    "byte_hash": "TEXT",
+    "content_hash": "TEXT",
+}
+
+_ENTITY_V4_CANONICAL = {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "project_id": "INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE",
+    "entity_type": "TEXT CHECK(entity_type IN ('person','object','location','other')) DEFAULT 'other'",
+    "name": "TEXT NOT NULL",
+    "aliases": "TEXT",
+    "description": "TEXT",
+    "status": "TEXT DEFAULT 'confirmed'",
+    "realm": "TEXT CHECK(realm IN ('production','story','referencia')) DEFAULT 'production'",
+    "role": "TEXT",
+    "linked_entity_id": "INTEGER REFERENCES entity(id) ON DELETE SET NULL",
+    "created_at": "TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+}
+
+
+def _build_col_def_from_pragma(info: tuple) -> str:
+    """Reconstrói definição SQLite de coluna extra a partir de uma linha de PRAGMA table_info."""
+    col_name = info[1]
+    col_type = info[2] or "TEXT"
+    notnull = bool(info[3])
+    default_val = info[4]
+    parts = [f'"{col_name}"', col_type]
+    if notnull:
+        parts.append("NOT NULL")
+    if default_val is not None:
+        parts.append(f"DEFAULT {default_val}")
+    return " ".join(parts)
+
+
+def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
+    """Migração versionada 3 -> 4 (Gate H3 / Bloco 4G):
+    - production_doc.doc_type passa a aceitar 'credits'
+    - entity.realm passa a aceitar 'referencia'
+    - transcript_correcao ganha colunas 'regra' e 'nivel'
+
+    Idempotente: pode rodar repetidas vezes sem perda de dados nem corrupção de FKs.
+    Usa PRAGMA legacy_alter_table = ON para impedir que o SQLite 3.26+ reescreva
+    REFERENCES nas tabelas filhas (scene, script_extraction, entity_mention, detected_object).
+    """
+    if conn.in_transaction:
+        conn.commit()
+
+    pre_existing_fk = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()}
+    prev_fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("PRAGMA legacy_alter_table = ON")
+
+    rebuilt_tables: list[str] = []
+    try:
+        # 1. production_doc -> aceitar doc_type = 'credits'
+        doc_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='production_doc'"
+        ).fetchone()
+        if doc_row and doc_row[0] and "'credits'" not in doc_row[0]:
+            existing_info = conn.execute("PRAGMA table_info(production_doc)").fetchall()
+            existing_cols = [r[1] for r in existing_info]
+            col_defs: list[str] = []
+            for info in existing_info:
+                cname = info[1]
+                if cname in _PRODUCTION_DOC_V4_CANONICAL:
+                    col_defs.append(f"{cname} {_PRODUCTION_DOC_V4_CANONICAL[cname]}")
+                else:
+                    col_defs.append(_build_col_def_from_pragma(info))
+            cols_csv = ", ".join(f'"{c}"' for c in existing_cols)
+            conn.execute("BEGIN")
+            try:
+                conn.execute("DROP TABLE IF EXISTS production_doc_v4")
+                conn.execute(
+                    "CREATE TABLE production_doc_v4 (\n    " + ",\n    ".join(col_defs) + "\n)"
+                )
+                if existing_cols:
+                    conn.execute(
+                        f"INSERT INTO production_doc_v4 ({cols_csv}) SELECT {cols_csv} FROM production_doc"
+                    )
+                conn.execute("DROP TABLE production_doc")
+                conn.execute("ALTER TABLE production_doc_v4 RENAME TO production_doc")
+                if "byte_hash" in existing_cols:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_production_doc_byte_hash "
+                        "ON production_doc(project_id, byte_hash)"
+                    )
+                if "content_hash" in existing_cols:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_production_doc_content_hash "
+                        "ON production_doc(project_id, content_hash)"
+                    )
+                conn.commit()
+                rebuilt_tables.append("production_doc")
+                print("[MIGRATION v4] Tabela 'production_doc' reconstruída para aceitar doc_type='credits'.")
+            except Exception:
+                conn.rollback()
+                raise
+
+        # 2. entity -> aceitar realm = 'referencia'
+        ent_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='entity'"
+        ).fetchone()
+        if ent_row and ent_row[0] and "'referencia'" not in ent_row[0]:
+            existing_info = conn.execute("PRAGMA table_info(entity)").fetchall()
+            existing_cols = [r[1] for r in existing_info]
+            col_defs = []
+            target_cols: list[str] = []
+            for cname, cdef in _ENTITY_V4_CANONICAL.items():
+                col_defs.append(f"{cname} {cdef}")
+                target_cols.append(cname)
+            for info in existing_info:
+                cname = info[1]
+                if cname not in _ENTITY_V4_CANONICAL:
+                    col_defs.append(_build_col_def_from_pragma(info))
+                    target_cols.append(cname)
+            copy_cols = [c for c in existing_cols if c in target_cols]
+            cols_csv = ", ".join(f'"{c}"' for c in copy_cols)
+            conn.execute("BEGIN")
+            try:
+                conn.execute("DROP TABLE IF EXISTS entity_v4")
+                conn.execute(
+                    "CREATE TABLE entity_v4 (\n    "
+                    + ",\n    ".join(col_defs + ["UNIQUE(project_id, name)"])
+                    + "\n)"
+                )
+                if copy_cols:
+                    conn.execute(
+                        f"INSERT INTO entity_v4 ({cols_csv}) SELECT {cols_csv} FROM entity"
+                    )
+                conn.execute("DROP TABLE entity")
+                conn.execute("ALTER TABLE entity_v4 RENAME TO entity")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_entity_project ON entity(project_id)")
+                conn.commit()
+                rebuilt_tables.append("entity")
+                print("[MIGRATION v4] Tabela 'entity' reconstruída para aceitar realm='referencia'.")
+            except Exception:
+                conn.rollback()
+                raise
+
+        # 3. transcript_correcao -> colunas 'regra' e 'nivel'
+        tc_cols = {r[1] for r in conn.execute("PRAGMA table_info(transcript_correcao)").fetchall()}
+        if tc_cols:
+            if "regra" not in tc_cols:
+                conn.execute("ALTER TABLE transcript_correcao ADD COLUMN regra TEXT")
+                print("[MIGRATION v4] Coluna 'regra' adicionada à tabela transcript_correcao.")
+            if "nivel" not in tc_cols:
+                conn.execute("ALTER TABLE transcript_correcao ADD COLUMN nivel TEXT DEFAULT 'certeza'")
+                print("[MIGRATION v4] Coluna 'nivel' adicionada à tabela transcript_correcao.")
+
+        # 4. Garante que nenhuma tabela filha foi reescrita para *_v4
+        bad_refs = []
+        for tbl_name, ddl in conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL"
+        ).fetchall():
+            if "production_doc_v4" in ddl or "entity_v4" in ddl:
+                bad_refs.append(tbl_name)
+        if bad_refs:
+            raise RuntimeError(
+                f"Falha na migração 3->4: tabelas com referência quebrada para *_v4: {bad_refs}"
+            )
+    finally:
+        conn.execute("PRAGMA legacy_alter_table = OFF")
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if prev_fk else 'OFF'}")
+
+    # 5. Verifica integridade de chaves estrangeiras (falha apenas se surgirem violações novas)
+    post_fk = [tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
+    new_fk_errors = [r for r in post_fk if r not in pre_existing_fk]
+    if new_fk_errors:
+        raise RuntimeError(
+            f"Falha na verificação de chaves estrangeiras após migração 3->4: {new_fk_errors}"
+        )
+    if pre_existing_fk and rebuilt_tables:
+        print(
+            f"[MIGRATION v4] Aviso: {len(pre_existing_fk)} violação(ões) legada(s) de FK já existiam antes da v4."
+        )
+
+    set_schema_version(conn, 4)
+    conn.commit()
+
+
 def init_db(db_path: Path = None):
     """Inicializa o banco de dados SQLite com as tabelas do schema e realiza migracoes dinamicas."""
     if db_path is None:
@@ -1410,7 +1603,7 @@ def init_db(db_path: Path = None):
         entity_cols = [row[1] for row in cursor.fetchall()]
         if "realm" not in entity_cols:
             cursor.execute(
-                "ALTER TABLE entity ADD COLUMN realm TEXT CHECK(realm IN ('production','story')) DEFAULT 'production'"
+                "ALTER TABLE entity ADD COLUMN realm TEXT CHECK(realm IN ('production','story','referencia')) DEFAULT 'production'"
             )
             print("[MIGRATION] Coluna 'realm' adicionada a tabela entity.")
             # Backfill: toda entidade 'suggested' ate aqui veio do extrator de roteiro
@@ -1430,7 +1623,7 @@ def init_db(db_path: Path = None):
 
         conn.commit()
 
-        # Migrações versionadas de schema (0 -> 1 -> 2 -> 3)
+        # Migrações versionadas de schema (0 -> 1 -> 2 -> 3 -> 4)
         current_version = get_schema_version(conn)
         if current_version < 1:
             _migrate_v0_to_v1(conn)
@@ -1440,6 +1633,9 @@ def init_db(db_path: Path = None):
             current_version = 2
         if current_version < 3:
             _migrate_v2_to_v3(conn)
+            current_version = 3
+        if current_version < 4:
+            _migrate_v3_to_v4(conn)
         
         # Limpeza automática de menções órfãs/stale de rostos que foram renomeados/mesclados no passado
         try:

@@ -3,7 +3,7 @@
 // Códigos emitidos:
 //   CPL, LINHAS, CPS_ALTO, DUR_CURTA, DUR_LONGA, INTERVALO,
 //   SOBREPOE_PROXIMA, SAI_ANTES_FALA, PISCA_CORTE,
-//   INICIO_ADIANTADO, FIM_SUSPEITO, CC_NAO_CABE.
+//   INICIO_ADIANTADO, FIM_SUSPEITO, CC_NAO_CABE, NOME_SUSPEITO.
 
 import { REGRAS_CLASSICAS_PADRAO, quebrarLinhas } from "./legendaAgrupamento.js";
 
@@ -164,6 +164,24 @@ export function avaliarCue(cue, proxCue = null, regrasIn = {}, contexto = {}) {
                 mensagem: `Com identificação ${tag}, o texto não cabe em ${regras.linhas}×${regras.cpl}.`,
             });
         }
+    }
+
+    // Nomes próprios suspeitos vindos do vocabulário do projeto (bloco 4G)
+    const nomesSuspeitos = Array.isArray(cue?.nomes_suspeitos) ? cue.nomes_suspeitos : [];
+    if (nomesSuspeitos.length > 0) {
+        const pares = nomesSuspeitos
+            .map(n => {
+                const antes = String(n?.antes ?? "").trim();
+                const depois = String(n?.depois ?? "").trim();
+                return depois ? `"${antes}" → "${depois}"` : `"${antes}"`;
+            })
+            .filter(Boolean)
+            .join(", ");
+        avisos.push({
+            codigo: "NOME_SUSPEITO",
+            nivel: "warn",
+            mensagem: `Possível nome próprio incorreto: ${pares || `${nomesSuspeitos.length} ocorrência(s)`}.`,
+        });
     }
 
     return avisos;

@@ -8987,16 +8987,19 @@ export class LibraryManager {
             card.style.justifyContent = "space-between";
             card.style.padding = "8px 10px";
             card.style.gap = "8px";
-            card.style.cursor = "default";
+            card.style.cursor = "pointer";
             card.style.marginBottom = "6px";
+            card.setAttribute("data-tooltip", "Abrir no Leitor");
             
             let docIcon = "fa-file-lines";
             if (doc.doc_type === "script") docIcon = "fa-scroll";
             else if (doc.doc_type === "outline") docIcon = "fa-list-ol";
             else if (doc.doc_type === "notes") docIcon = "fa-clipboard";
 
+            const safeFilename = escapeHtml(doc.filename || "");
+            const jsFilename = String(doc.filename || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
             const extractBtn = doc.doc_type === "script"
-                ? `<button class="btn-card-action doc-extract-btn" data-doc-id="${doc.id}" style="color:var(--color-violet); background:transparent; border:none; cursor:pointer;" onclick="window.startScriptExtraction(${doc.id}, '${doc.filename.replace(/'/g, "\\'")}')" title="Extrair estrutura (cenas e personagens)"><i class="fa-solid fa-diagram-project"></i></button>`
+                ? `<button class="btn-card-action doc-extract-btn" data-doc-id="${doc.id}" style="color:var(--color-violet); background:transparent; border:none; cursor:pointer;" onclick="event.stopPropagation(); window.startScriptExtraction(${doc.id}, '${jsFilename}')" data-tooltip="Extrair estrutura (cenas e personagens)"><i class="fa-solid fa-diagram-project"></i></button>`
                 : "";
             const extractBadge = doc.doc_type === "script"
                 ? `<span class="doc-extract-badge" data-doc-id="${doc.id}" style="font-size:var(--fs-9); color:var(--color-violet);"></span>`
@@ -9006,16 +9009,26 @@ export class LibraryManager {
                 <div style="display:flex; align-items:center; gap:var(--sp-8); min-width:0; flex:1;">
                     <i class="fa-solid ${docIcon}" style="color: var(--accent); font-size: var(--fs-14);"></i>
                     <div style="display:flex; flex-direction:column; min-width:0; flex:1;">
-                        <span style="font-size:var(--fs-12); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-primary);" title="${doc.filename}">${doc.filename}</span>
-                        <span style="font-size:var(--fs-9); color:var(--text-muted); text-transform:capitalize;">${doc.doc_type === 'script' ? 'Roteiro' : doc.doc_type}</span>
+                        <span style="font-size:var(--fs-12); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-primary);" data-tooltip="${safeFilename}">${safeFilename}</span>
+                        <span style="font-size:var(--fs-9); color:var(--text-muted); text-transform:capitalize;">${doc.doc_type === 'script' ? 'Roteiro' : escapeHtml(doc.doc_type)}</span>
                         ${extractBadge}
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:var(--sp-2); flex-shrink:0;">
+                    <button class="btn-card-action doc-open-reader-btn" data-doc-id="${doc.id}" style="color:var(--accent); background:transparent; border:none; cursor:pointer;" data-tooltip="Abrir no Leitor"><i class="fa-solid fa-book-open"></i></button>
                     ${extractBtn}
-                    <button class="btn-card-action" style="color:var(--color-rose); background:transparent; border:none; cursor:pointer;" onclick="window.deleteDocument(${doc.id})" title="Deletar Documento"><i class="fa-solid fa-trash-can"></i></button>
+                    <button class="btn-card-action" style="color:var(--color-rose); background:transparent; border:none; cursor:pointer;" onclick="event.stopPropagation(); window.deleteDocument(${doc.id})" data-tooltip="Deletar Documento"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
             `;
+
+            card.addEventListener("click", (e) => {
+                if (e.target.closest(".btn-card-action")) return;
+                window.openDocumentInReader?.(doc.id);
+            });
+            card.querySelector(".doc-open-reader-btn")?.addEventListener("click", (e) => {
+                e.stopPropagation();
+                window.openDocumentInReader?.(doc.id);
+            });
 
             this.docsListEl.appendChild(card);
 

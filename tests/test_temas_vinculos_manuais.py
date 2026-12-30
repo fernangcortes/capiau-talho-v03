@@ -106,12 +106,12 @@ def item(video, ini, fim, texto):
             "start_time": ini, "end_time": fim, "speaker_id": "S0"}
 
 
-# ── Banco: schema v3 ─────────────────────────────────────────────────────────
+# ── Banco: schema v4 ─────────────────────────────────────────────────────────
 
 def test_banco_novo_tem_origem_e_tabela_de_exclusao(tmp_path):
     init_db(tmp_path / "novo.db")
     c = sqlite3.connect(tmp_path / "novo.db")
-    assert SCHEMA_VERSION == 3 and get_schema_version(c) == 3
+    assert SCHEMA_VERSION == 4 and get_schema_version(c) == 4
     cols = {r[1]: r for r in c.execute("PRAGMA table_info(theme_segment)")}
     assert cols["origem"][2] == "TEXT" and cols["origem"][3] == 1 and cols["origem"][4] == "'auto'"
     assert {r[1] for r in c.execute("PRAGMA table_info(theme_segment_exclusao)")} >= \
@@ -147,17 +147,17 @@ def test_migracao_2_para_3_marca_antigos_como_auto_e_e_idempotente(tmp_path):
 
     init_db(caminho)
     c = sqlite3.connect(caminho)
-    assert get_schema_version(c) == 3
+    assert get_schema_version(c) == 4
     assert [r[0] for r in c.execute("SELECT origem FROM theme_segment")] == ["auto"] * 3
     assert c.execute("SELECT COUNT(*) FROM theme_segment_exclusao").fetchone()[0] == 0
-    assert len(list(tmp_path.glob("v2.db.pre_v3_*.bak"))) == 1
+    assert len(list(tmp_path.glob("v2.db.pre_v4_*.bak"))) == 1
     antes = [tuple(r) for r in c.execute("SELECT * FROM theme_segment ORDER BY id")]
     c.close()
 
     init_db(caminho)  # segunda vez: nada muda e não faz novo backup
     c = sqlite3.connect(caminho)
     assert [tuple(r) for r in c.execute("SELECT * FROM theme_segment ORDER BY id")] == antes
-    assert len(list(tmp_path.glob("v2.db.pre_v3_*.bak"))) == 1
+    assert len(list(tmp_path.glob("v2.db.pre_v4_*.bak"))) == 1
     c.close()
 
 

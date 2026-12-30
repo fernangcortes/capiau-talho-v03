@@ -1,5 +1,6 @@
 """Banco de dados vetorial local Qdrant embutido (100% CPU, sem Docker)."""
 import os
+import re
 import time
 from pathlib import Path
 from qdrant_client import QdrantClient
@@ -768,13 +769,59 @@ class SemanticSearch:
             )]
         )
 
-    def index_production_doc(self, project_id: int, doc_id: int, filename: str, content: str):
+    @staticmethod
+    def _extrair_paragrafos_com_offsets(content: str) -> list:
+        """Divide `content` por '\\n\\n' preservando (para_idx, texto_stripped, char_start, char_end).
+
+        A numeração `para_idx` (0, 1, 2...) é idêntica à enumeração de
+        `[p.strip() for p in content.split('\\n\\n') if p.strip()]`, e para todo
+        parágrafo garante `content[char_start:char_end] == texto_stripped`.
+        """
+        blocos = []
+        pos = 0
+        n_content = len(content)
+        para_idx = 0
+        while pos <= n_content:
+            sep_idx = content.find("\n\n", pos)
+            raw_end = n_content if sep_idx == -1 else sep_idx
+            raw_block = content[pos:raw_end]
+            stripped = raw_block.strip()
+            if stripped:
+                lead_ws = len(raw_block) - len(raw_block.lstrip())
+                para_char_start = pos + lead_ws
+                para_char_end = para_char_start + len(stripped)
+                blocos.append((para_idx, stripped, para_char_start, para_char_end))
+                para_idx += 1
+            if sep_idx == -1:
+                break
+            pos = sep_idx + 2
+        return blocos
+
+    @staticmethod
+    def _localizar_parte_no_paragrafo(paragrafo: str, parte: str, cursor: int) -> tuple:
+        """Localiza `(rel_start, rel_end)` de `parte` dentro de `paragrafo` a partir de `cursor`."""
+        rel_start = paragrafo.find(parte, cursor)
+        if rel_start != -1:
+            return rel_start, rel_start + len(parte)
+        tokens = parte.split()
+        if tokens:
+            pattern = r"\s+".join(re.escape(tok) for tok in tokens)
+            m = re.search(pattern, paragrafo[cursor:])
+            if m:
+                return cursor + m.start(), cursor + m.end()
+        rel_start = min(cursor, len(paragrafo))
+        rel_end = min(rel_start + len(parte), len(paragrafo))
+        return rel_start, rel_end
+
+    def index_production_doc(self, project_id: int, doc_id: int, filename: str, content: str) -> int:
         """Indexa um documento de contexto em parágrafos no Qdrant local.
 
         O parágrafo que passa do limite de tokens do modelo vira várias partes, cada
-        uma com seu vetor; as partes de indexações anteriores que sobraram são apagadas.
+        uma com seu vetor e offsets exatos (`para_idx`, `part_idx`, `char_start`, `char_end`);
+        as partes de indexações anteriores que sobraram são apagadas.
         """
-        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
+        content = content or ""
+        blocos = self._extrair_paragrafos_com_offsets(content)
         prefixo = f"Documento '{filename}' | Parágrafo: "
         contar = contador_de_tokens(self.encoder)
 
@@ -782,15 +829,23 @@ class SemanticSearch:
             return contar(prefixo + texto) <= self.encoder.max_seq_length
 
         # A primeira parte mantém o ID que o parágrafo inteiro tinha.
-        partes = [
-            (f"proj_{project_id}_doc_{doc_id}_para_{idx}" + (f"_{n}" if n else ""), parte)
-            for idx, paragrafo in enumerate(paragraphs) if len(paragrafo) >= 10
-            for n, parte in enumerate(fatiar_texto(paragrafo, cabe))
-        ]
-        vetores = self.encoder.encode([prefixo + t for _, t in partes], show_progress_bar=False) if partes else []
+        partes = []
+        for idx, paragrafo, para_char_start, _para_char_end in blocos:
+            if len(paragrafo) < 10:
+                continue
+            cursor = 0
+            for n, parte in enumerate(fatiar_texto(paragrafo, cabe)):
+                rel_start, rel_end = self._localizar_parte_no_paragrafo(paragrafo, parte, cursor)
+                char_start = para_char_start + rel_start
+                char_end = para_char_start + rel_end
+                cursor = rel_end
+                chave = f"proj_{project_id}_doc_{doc_id}_para_{idx}" + (f"_{n}" if n else "")
+                partes.append((chave, parte, idx, n, char_start, char_end))
+
+        vetores = self.encoder.encode([prefixo + p[1] for p in partes], show_progress_bar=False) if partes else []
 
         points = []
-        for (chave, text), vetor in zip(partes, vetores):
+        for (chave, text, para_idx, part_idx, char_start, char_end), vetor in zip(partes, vetores):
             points.append(PointStruct(
                 id=str(uuid.uuid5(uuid.NAMESPACE_DNS, chave)),
                 vector=vetor.tolist(),
@@ -799,7 +854,11 @@ class SemanticSearch:
                     "doc_id": doc_id,
                     "media_type": "doc",
                     "filename": filename,
-                    "text": text
+                    "text": text,
+                    "para_idx": para_idx,
+                    "part_idx": part_idx,
+                    "char_start": char_start,
+                    "char_end": char_end,
                 }
             ))
             
@@ -821,6 +880,7 @@ class SemanticSearch:
                 ),
             )
             print(f"[QDRANT] {len(points)} trechos indexados para o documento ID {doc_id} no projeto {project_id}")
+        return len(points)
 
     def delete_production_doc_vectors(self, project_id: int, doc_id: int):
         """Remove todos os vetores indexados de um documento de produção."""

@@ -34,7 +34,8 @@ export const RIGHT_TABS = {
     search: { title: "Busca", icon: "fa-magnifying-glass", container: "search-container" },
     tasks: { title: "Tarefas", icon: "fa-list-check", container: "tasks-container" },
     logs: { title: "Logs", icon: "fa-terminal", container: "logs-container" },
-    index: { title: "Índice", icon: "fa-table-list", container: "sequence-index-container" }
+    index: { title: "Índice", icon: "fa-table-list", container: "sequence-index-container" },
+    docreader: { title: "Leitor", icon: "fa-file-lines", container: "doc-reader-container" }
 };
 
 // search: a aba destacada ganha campo de busca próprio (a busca da Biblioteca fica com a Mídias).
@@ -52,6 +53,7 @@ const MENU_TITLES = {
     chat: { short: "Chat" },
     logs: { full: "Logs do Sistema" },
     index: { full: "Índice de Sequência" },
+    docreader: { full: "Leitor de Documentos", short: "Leitor" },
     titles: { full: "Títulos & Textos" },
     docs: { full: "Documentos" }
 };
@@ -511,7 +513,7 @@ export class TabPanels {
         wrapper.classList.add("dock-guest-active");
         const body = stripBody(side);
         if (body) body.scrollTop = 0;
-        if (TABS[tab].side === "left" || tab === "index") this.render(tab);
+        if (TABS[tab].side === "left" || tab === "index" || tab === "docreader") this.render(tab);
         this.syncPanelTitles();
         window.dispatchEvent(new Event("resize"));
     }
@@ -586,6 +588,8 @@ export class TabPanels {
                 if (lib?.allDocuments) lib.renderDocuments(lib.allDocuments);
             } else if (tab === "index") {
                 window.SEQUENCE_INDEX?.render?.({ force: true });
+            } else if (tab === "docreader") {
+                window.DOC_READER?.render?.();
             }
         } catch (err) {
             console.warn(`[TabPanels] Falha ao renderizar ${tab}:`, err);
@@ -600,6 +604,7 @@ export class TabPanels {
             else if (tab === "titles") window.TITLES_TAB?.onPopoutReady?.(win);
             else if (tab === "themes") window.panelsManager?.onLibraryPopoutReady?.(win);
             else if (tab === "index") window.SEQUENCE_INDEX?.onPopoutReady?.(win);
+            else if (tab === "docreader") window.DOC_READER?.onPopoutReady?.(win);
         } catch (err) {
             console.warn(`[TabPanels] Gancho de janela de ${tab} falhou:`, err);
         }

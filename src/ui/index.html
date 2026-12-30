@@ -111,6 +111,7 @@
                     <option value="broll">Bastidores (B-roll)</option>
                     <option value="photo">Fotos de Set</option>
                     <option value="person">Pessoas (rosto e fala)</option>
+                    <option value="doc">Documentos</option>
                 </select>
                 <!-- A busca roda no Enter; o botão fica para quem chama .click() -->
                 <button id="btn-search" class="btn-primary" hidden aria-hidden="true" tabindex="-1">
@@ -1516,6 +1517,7 @@
                         <button class="tab-btn" id="btn-tab-tasks" data-right-tab="tasks" style="flex: 1;" title="Tarefas"><i class="fa-solid fa-list-check"></i> <span class="tab-text">Tarefas</span></button>
                         <button class="tab-btn" id="btn-tab-logs" data-right-tab="logs" style="flex: 1;" title="Logs do Sistema"><i class="fa-solid fa-terminal"></i> <span class="tab-text">Logs</span></button>
                         <button class="tab-btn" id="btn-tab-index" data-right-tab="index" style="flex: 1;" title="Índice de Sequência"><i class="fa-solid fa-table-list"></i> <span class="tab-text">Índice</span></button>
+                        <button id="btn-tab-docreader" class="tab-btn" data-right-tab="docreader" style="flex: 1;" draggable="true" data-tooltip="Leitor de documentos"><i class="fa-solid fa-file-lines"></i> <span class="tab-text">Leitor</span></button>
                     </div>
                 </div>
 
@@ -1833,6 +1835,9 @@
 
                         <div id="seq-index-batch-bar" class="seq-index-batch-bar" hidden></div>
                     </div>
+
+                    <!-- Tab: Leitor de Documentos (Bloco 5J) -->
+                    <div id="doc-reader-container" class="right-tab-panel doc-reader-container" style="display: none; flex-direction: column; height: 100%; overflow: hidden; padding: 0;"></div>
                 </div>
             </aside>
             
@@ -2271,6 +2276,16 @@
             <div style="display:flex; flex-direction:column; gap:4px; max-height:86px; overflow-y:auto; padding:var(--sp-6) var(--sp-8); border:1px solid var(--border-glass); border-radius:4px; background:rgba(0,0,0,0.16);">
                 <span style="font-size:var(--fs-9); text-transform:uppercase; color:var(--text-muted); font-weight:700;">Suspeitas de Alucinação & Sincronia</span>
                 <div id="leg-gen-suspeitas" style="display:flex; flex-direction:column; gap:3px;"></div>
+            </div>
+
+            <div id="leg-gen-vocabulario-box" class="vocab-modal-box">
+                <span class="vocab-group-label">Nomes suspeitos &amp; Correções de vocabulário</span>
+                <div id="leg-gen-vocabulario-lista" class="vocab-empty">Gere a prévia para revisar nomes e correções.</div>
+            </div>
+
+            <div id="leg-gen-estilo-box" class="vocab-estilo-box">
+                <span class="vocab-group-label">Regras de estilo PT-BR</span>
+                <div id="leg-gen-estilo-lista" class="vocab-estilo-list"></div>
             </div>
 
             <div class="modal-footer" style="padding-top: var(--sp-8); border-top: 1px solid var(--border-glass); gap: var(--sp-8); justify-content: flex-end;">

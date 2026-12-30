@@ -8,7 +8,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 const apelidos = (e) => (e.aliases || []).filter(a => typeof a === "string");
 
 const TYPE_LABELS = { person: "Pessoa", object: "Objeto", location: "Locação", other: "Outro" };
-const REALM_LABELS = { production: "Produção", story: "Obra" };
+const REALM_LABELS = { production: "Produção", story: "Obra", referencia: "Referência" };
 const STATUS_LABELS = { suggested: "Sugerido", confirmed: "Confirmado", rejected: "Rejeitado" };
 const TYPE_ICONS = { person: "fa-user", object: "fa-cube", location: "fa-location-dot", other: "fa-tag" };
 
@@ -414,6 +414,7 @@ export class EntityManager {
                         <select class="edit-realm">
                             <option value="production" ${entity.realm === "production" ? "selected" : ""}>Produção</option>
                             <option value="story" ${entity.realm === "story" ? "selected" : ""}>Obra</option>
+                            <option value="referencia" ${entity.realm === "referencia" ? "selected" : ""}>Referência (fora do projeto)</option>
                         </select>
                     </div>
                     <div style="display:flex; gap:var(--sp-6);">

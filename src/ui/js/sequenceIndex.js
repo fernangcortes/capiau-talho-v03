@@ -179,6 +179,7 @@ export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24, cont
         fim: ini + dur,
         texto: cut.text || "",
         falante_tag: leg.falante_tag || "",
+        nomes_suspeitos: Array.isArray(leg.nomes_suspeitos) ? leg.nomes_suspeitos : [],
     };
     let proxCue = null;
     if (nextSubtitleCut && nextSubtitleCut.track === cut.track) {
@@ -206,6 +207,9 @@ export function detectSubtitleStatus(cut, nextSubtitleCut = null, fps = 24, cont
     }
     if (avisos.some(a => a.codigo === "PISCA_CORTE")) {
         badges.push({ kind: "subtitle", text: "PISCA CORTE", tone: "amber" });
+    }
+    if (avisos.some(a => a.codigo === "NOME_SUSPEITO")) {
+        badges.push({ kind: "subtitle", text: "NOME SUSPEITO", tone: "amber", tooltip: avisos.find(a => a.codigo === "NOME_SUSPEITO")?.mensagem || "Possível erro de nome próprio na legenda" });
     }
     if (leg.posicao === "topo") badges.push({ kind: "subtitle", text: "TOPO/GC", tone: "info" });
     if (leg.tipo === "som") badges.push({ kind: "subtitle", text: "CC/SOM", tone: "info" });

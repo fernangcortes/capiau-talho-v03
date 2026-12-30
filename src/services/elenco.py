@@ -286,12 +286,13 @@ def nomes_para_transcrever(conn: sqlite3.Connection, project_id: int, settings: 
     {"ligado", "motor", "recebe", "no_projeto", "ensinados"}; `ensinados` já desconta o limite do motor.
     """
     from src.services.settings_registry import SETTINGS_REGISTRY
-    from src.transcription.motores import resolver_motores, vocabulario_do_motor
+    from src.transcription.motores import MOTOR_PARAKEET, resolver_motores, vocabulario_do_motor
     plano = resolver_motores(settings.get("transcription.engine"), settings.get("diarization.engine"), settings.get("asr.language"),
                              settings.get("asr.whisper_model"))
     termos = para_transcritor(conn, project_id)
     ligado = bool(settings.get("asr.vocabulary"))
-    aceitos = vocabulario_do_motor(plano.transcricao, termos)
+    parakeet_hw = bool(settings.get("asr.parakeet_hotwords")) if plano.transcricao == MOTOR_PARAKEET else True
+    aceitos = vocabulario_do_motor(plano.transcricao, termos) if parakeet_hw else None
     rotulos = next(s["enum_labels"] for s in SETTINGS_REGISTRY if s["key"] == "transcription.engine")
     return {"ligado": ligado, "motor": rotulos.get(plano.transcricao, plano.transcricao).split(" (")[0], "recebe": aceitos is not None,
             "no_projeto": len(termos), "ensinados": len(aceitos or []) if ligado else 0}

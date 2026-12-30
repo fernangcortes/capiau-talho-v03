@@ -33,6 +33,7 @@ import { carregarFontesDoProjeto } from "./fontManager.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { showPromptDialog, showConfirmModal } from "./dialogs.js";
 import { initSequenceIndex } from "./sequenceIndex.js";
+import { DOC_READER, initDocReader } from "./docReader.js";
 import { initWebMCP } from "./webmcp.js";
 
 // Função para destacar os termos da busca com <mark>
@@ -684,17 +685,82 @@ function applyFiltersAndRenderCards() {
         const highlightedText = destacarResultado(r.payload);
 
         if (mediaType === "doc") {
-            // Trecho de documento: não toca, então fica fora da playlist e não tem prévia
+            // Trecho de documento: não toca, mas abre no Leitor de Documentos com destaque
             const [rotulo, icone] = TIPOS_DE_DOCUMENTO[r.payload.doc_type] || TIPOS_DE_DOCUMENTO.other;
             const arquivo = escapeHtml(r.payload.filename || "");
+            const openPayload = (src) => ({
+                char_start: src.char_start,
+                char_end: src.char_end,
+                para_idx: src.para_idx,
+                text: src.text
+            });
+            card.style.cursor = "pointer";
             card.innerHTML = `
                 <div class="bubble-meta" style="margin-bottom: var(--sp-4); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6);">
                     <span class="speaker-name" style="color:var(--text-secondary); font-weight:600; font-size:var(--fs-10);"><i class="fa-solid ${icone}"></i> ${rotulo}</span>
-                    ${scoreBadge}
+                    <div style="display:flex; align-items:center; gap:var(--sp-4);">
+                        ${scoreBadge}
+                        <button type="button" class="btn-open-doc-reader flat-sub-btn" data-tooltip="Abrir trecho no Leitor">Abrir no Leitor</button>
+                    </div>
                 </div>
                 <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
                 <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Documento: ${arquivo}">Documento: ${arquivo}</div>
             `;
+
+            const openMain = () => {
+                DOC_READER.openDocument(r.payload.doc_id, openPayload(r.payload));
+            };
+            card.addEventListener("click", openMain);
+            card.querySelector(".btn-open-doc-reader")?.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openMain();
+            });
+
+            if (Array.isArray(r.other_occurrences) && r.other_occurrences.length > 0) {
+                const occWrapper = document.createElement("div");
+                occWrapper.className = "occurrences-toggle-wrapper";
+                occWrapper.style.marginTop = "8px";
+                occWrapper.style.borderTop = "1px dashed var(--t-line-weak, rgba(255,255,255,0.08))";
+                occWrapper.style.paddingTop = "6px";
+                occWrapper.innerHTML = `
+                    <button type="button" class="btn-toggle-occurrences" style="background: none; border: none; color: var(--accent); font-size: var(--fs-10); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; outline: none; font-weight: 600;">
+                        <i class="fa-solid fa-chevron-down"></i> Ver mais ocorrências (${r.other_occurrences.length})
+                    </button>
+                    <div class="occurrences-list" style="display: none; flex-direction: column; gap: var(--sp-6); margin-top: var(--sp-6); padding-left: var(--sp-8); border-left: 2px solid var(--t-line-strong, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 25%, transparent));"></div>
+                `;
+                const toggleBtn = occWrapper.querySelector(".btn-toggle-occurrences");
+                const listDiv = occWrapper.querySelector(".occurrences-list");
+                toggleBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    const isHidden = listDiv.style.display === "none";
+                    listDiv.style.display = isHidden ? "flex" : "none";
+                    toggleBtn.innerHTML = isHidden
+                        ? `<i class="fa-solid fa-chevron-up"></i> Ocultar ocorrências (${r.other_occurrences.length})`
+                        : `<i class="fa-solid fa-chevron-down"></i> Ver mais ocorrências (${r.other_occurrences.length})`;
+                });
+                r.other_occurrences.forEach(occ => {
+                    const subCard = document.createElement("div");
+                    subCard.className = "occurrence-subcard doc-occurrence-subcard";
+                    const subScoreClass = occ.score >= 0.8 ? "high" : (occ.score >= 0.5 ? "medium" : "low");
+                    const occLabel = Number.isInteger(occ.para_idx) ? `Parágrafo ${occ.para_idx + 1}` : "Trecho";
+                    subCard.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--sp-4);">
+                            <span style="color: var(--accent); font-weight: 600; font-size: var(--fs-10); display: flex; align-items: center; gap: var(--sp-4);">
+                                <i class="fa-solid fa-file-lines"></i> ${occLabel}
+                            </span>
+                            ${SEARCH_STATE.exata ? "" : `<span class="match-badge ${subScoreClass}" style="font-size: var(--fs-8); padding: var(--sp-1) var(--sp-4); line-height: 1;"><i class="fa-solid fa-fire"></i> ${((occ.score || 0) * 100).toFixed(0)}%</span>`}
+                        </div>
+                        <div style="color: var(--text-secondary); line-height: 1.3;">${destacarResultado(occ)}</div>
+                    `;
+                    subCard.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        DOC_READER.openDocument(occ.doc_id ?? r.payload.doc_id, openPayload(occ));
+                    });
+                    listDiv.appendChild(subCard);
+                });
+                card.appendChild(occWrapper);
+            }
+
             resultsList.appendChild(card);
             return;
         }
@@ -1081,6 +1147,7 @@ function renderSearchResults(query) {
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'broll' ? 'active' : ''}" data-type="broll" data-tooltip="Bastidores (B-roll)" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-video"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'photo' ? 'active' : ''}" data-type="photo" data-tooltip="Fotos de Set" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-camera"></i></div>
                 <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'person' ? 'active' : ''}" data-type="person" data-tooltip="Pessoas: onde ela aparece, fala ou é citada" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-user"></i></div>
+                <div class="search-type-tab ${SEARCH_STATE.activeMediaFilter === 'doc' ? 'active' : ''}" data-type="doc" data-tooltip="Documentos" style="width: 24px; height: 24px; font-size: var(--fs-11);"><i class="fa-solid fa-file-lines"></i></div>
             </div>
         </div>
 
@@ -1997,6 +2064,8 @@ window.addEventListener("DOMContentLoaded", () => {
     window.LEGENDAS_UI = LEGENDAS_UI;
     LEGENDAS_UI.init();
     initSequenceIndex();
+    initDocReader();
+    window.openDocumentInReader = (docId, opts) => DOC_READER.openDocument(docId, opts);
     initWebMCP();
 
     const btnToolAddText = document.getElementById("btn-tool-add-text");
@@ -3174,6 +3243,7 @@ window.addEventListener("DOMContentLoaded", () => {
         logs: document.getElementById("logs-container"),
         search: document.getElementById("search-container"),
         index: document.getElementById("sequence-index-container"),
+        docreader: document.getElementById("doc-reader-container"),
     };
 
     rightTabs.forEach(btn => {
@@ -3222,10 +3292,12 @@ window.addEventListener("DOMContentLoaded", () => {
         // pelo overflow:hidden), fazendo parecer que ele "não abre" após trocar de aba.
         const activeContainer = rightContainers[tab];
         if (activeContainer) {
-            activeContainer.style.display = (tab === "chat" || tab === "transcript" || tab === "logs" || tab === "vision" || tab === "tasks" || tab === "search" || tab === "index") ? "flex" : "block";
+            activeContainer.style.display = (tab === "chat" || tab === "transcript" || tab === "logs" || tab === "vision" || tab === "tasks" || tab === "search" || tab === "index" || tab === "docreader") ? "flex" : "block";
         }
         if (tab === "index") {
             window.SEQUENCE_INDEX?.render?.({ force: true });
+        } else if (tab === "docreader") {
+            window.DOC_READER?.render?.();
         }
         
         // Manter destaque no botão ativo

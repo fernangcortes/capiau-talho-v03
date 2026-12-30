@@ -128,6 +128,10 @@ export class CapIAuAPI {
         return this.request(`/api/project/${projectId}/docs`);
     }
 
+    static fetchDocument(docId) {
+        return this.request(`/api/docs/${docId}`);
+    }
+
     static deleteDocument(docId, projectId = 1) {
         return this.request(`/api/docs/${docId}?project_id=${projectId}`, { method: "DELETE" });
     }
@@ -579,6 +583,48 @@ export class CapIAuAPI {
     static fetchLegendasFonte(payload) {
         return this.request("/api/legendas/fonte", {
             method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
+    // -- Vocabulário do projeto, nomes suspeitos e regras de estilo (Bloco 4G)
+    static fetchVocabularioCorrecoesVideo(videoId) {
+        return this.request(`/api/vocabulario/video/${videoId}/correcoes`);
+    }
+
+    static desfazerCorrecaoVocabulario(correcaoId) {
+        return this.request(`/api/vocabulario/correcoes/${correcaoId}/desfazer`, {
+            method: "POST"
+        });
+    }
+
+    static decidirNomeSuspeito(payload) {
+        return this.request("/api/vocabulario/decidir", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
+    static confirmarRegraVocabulario(payload) {
+        return this.request("/api/vocabulario/regras/confirmar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload || {})
+        });
+    }
+
+    static fetchRegrasEstiloLegenda(projectId = null) {
+        const qs = (projectId !== null && projectId !== undefined && projectId !== "")
+            ? `?project_id=${encodeURIComponent(projectId)}`
+            : "";
+        return this.request(`/api/vocabulario/regras-estilo${qs}`);
+    }
+
+    static saveRegrasEstiloLegenda(payload) {
+        return this.request("/api/vocabulario/regras-estilo", {
+            method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload || {})
         });

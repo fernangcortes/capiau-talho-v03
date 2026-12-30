@@ -9,11 +9,12 @@ import { CapIAuAPI } from "./api.js";
 import { STATE } from "./state.js";
 import { TIMELINE_STATE } from "./timelineState.js";
 import { projetarPalavras } from "./legendaProjecao.js";
-import { agruparClassico, agruparDinamico } from "./legendaAgrupamento.js";
+import { agruparClassico, agruparDinamico, compilarRegrasEstilo } from "./legendaAgrupamento.js";
 import { avaliarCue, metricasCue } from "./legendaAvisos.js";
 import { cuesParaClipes, mesclarRegeneracao } from "./legendaClipes.js";
 import { regrasDasConfiguracoes, cpsParaIdioma } from "./legendaConfig.js";
 import { TEXT_PRESETS } from "./textPresets.js";
+import { vincularSuspeitasAoCue, _markupPropostaRegra } from "./vocabularioUI.js";
 
 function _esc(s) {
     return String(s ?? "")
@@ -39,6 +40,9 @@ export class LegendasUIManager {
         this._ultimoPreview = null;
         this._suspeitasIgnoradas = new Set(); // chaves `${vid}:${indice}` mantidas pelo usuário
         this._cfg = regrasDasConfiguracoes({}); // configurações legendas.* (recarregadas a cada abertura)
+        this._regrasEstiloRaw = null;
+        this._regrasEstiloLista = null;
+        this._vocabPropRegra = null;
         this._initialized = false;
     }
 
@@ -62,13 +66,99 @@ export class LegendasUIManager {
     /** Lê as configurações `legendas.*` (projeto > global > padrão) e põe os valores
      *  iniciais no diálogo. Falha de rede = padrões antigos, sem travar o diálogo. */
     async _carregarConfiguracoes() {
+        const pid = STATE.currentProjectId ?? null;
         try {
-            const resp = await CapIAuAPI.fetchSettings(STATE.currentProjectId ?? null);
+            const resp = await CapIAuAPI.fetchSettings(pid);
             this._cfg = regrasDasConfiguracoes(resp?.values || {});
         } catch (_) {
             this._cfg = regrasDasConfiguracoes({});
         }
+        try {
+            const estilo = await CapIAuAPI.fetchRegrasEstiloLegenda(pid);
+            this._regrasEstiloRaw = estilo || null;
+        } catch (_) {
+            this._regrasEstiloRaw = null;
+        }
+        this._compilarRegrasEstiloAtuais();
         this._aplicarConfiguracoesNoDialogo();
+        this._renderizarRegrasEstilo();
+    }
+
+    _regraEstiloAtiva(regra) {
+        if (!regra) return false;
+        const id = String(regra.id || "");
+        const desativadas = new Set(Array.isArray(this._regrasEstiloRaw?.desativadas) ? this._regrasEstiloRaw.desativadas : []);
+        const ativadas = new Set(Array.isArray(this._regrasEstiloRaw?.ativadas) ? this._regrasEstiloRaw.ativadas : []);
+        if (desativadas.has(id)) return false;
+        if (ativadas.has(id)) return true;
+        if (typeof regra.ativo === "boolean") return regra.ativo;
+        return !regra.opcional;
+    }
+
+    _compilarRegrasEstiloAtuais() {
+        if (!this._regrasEstiloRaw || typeof compilarRegrasEstilo !== "function") {
+            this._regrasEstiloLista = null;
+            return;
+        }
+        const base = Array.isArray(this._regrasEstiloRaw.regras) ? this._regrasEstiloRaw.regras : [];
+        const customizadas = Array.isArray(this._regrasEstiloRaw.customizadas) ? this._regrasEstiloRaw.customizadas : [];
+        const ativas = base.filter(r => this._regraEstiloAtiva(r));
+        const idsAtivos = new Set(ativas.map(r => r?.id).filter(Boolean));
+        const extras = customizadas.filter(r => r && (!r.id || !idsAtivos.has(r.id)));
+        this._regrasEstiloLista = compilarRegrasEstilo([...ativas, ...extras]);
+    }
+
+    _renderizarRegrasEstilo() {
+        const box = this._el("leg-gen-estilo-lista");
+        if (!box) return;
+        const regras = Array.isArray(this._regrasEstiloRaw?.regras) ? this._regrasEstiloRaw.regras : [];
+        if (!regras.length) {
+            box.innerHTML = `<span class="vocab-empty">Usando regras de estilo padrão PT-BR.</span>`;
+            return;
+        }
+        box.innerHTML = regras.map(r => {
+            const id = _esc(r.id || "");
+            const rotulo = _esc(r.rotulo || r.descricao || r.id || "Regra");
+            const dica = _esc(r.descricao || r.rotulo || (r.opcional ? "Regra opcional de estilo PT-BR" : "Regra padrão de estilo PT-BR"));
+            const checked = this._regraEstiloAtiva(r) ? "checked" : "";
+            const badge = r.opcional ? ` <span style="color:var(--text-muted);font-size:var(--fs-9);">(opcional)</span>` : "";
+            return `
+                <label class="vocab-estilo-item" data-tooltip="${dica}">
+                    <input type="checkbox" class="leg-gen-estilo-chk" data-regra-id="${id}" data-opcional="${r.opcional ? "1" : "0"}" ${checked}>
+                    <span>${rotulo}${badge}</span>
+                </label>
+            `;
+        }).join("");
+
+        box.querySelectorAll(".leg-gen-estilo-chk").forEach(chk => {
+            chk.onchange = async () => {
+                const regraId = chk.dataset.regraId;
+                const opcional = chk.dataset.opcional === "1";
+                if (!regraId || !this._regrasEstiloRaw) return;
+                const desativadas = new Set(Array.isArray(this._regrasEstiloRaw.desativadas) ? this._regrasEstiloRaw.desativadas : []);
+                const ativadas = new Set(Array.isArray(this._regrasEstiloRaw.ativadas) ? this._regrasEstiloRaw.ativadas : []);
+                if (chk.checked) {
+                    desativadas.delete(regraId);
+                    if (opcional) ativadas.add(regraId);
+                } else {
+                    ativadas.delete(regraId);
+                    if (!opcional) desativadas.add(regraId);
+                }
+                this._regrasEstiloRaw.desativadas = [...desativadas];
+                this._regrasEstiloRaw.ativadas = [...ativadas];
+                this._compilarRegrasEstiloAtuais();
+                this._recalcularPreview();
+                try {
+                    await CapIAuAPI.saveRegrasEstiloLegenda({
+                        project_id: STATE.currentProjectId ?? null,
+                        desativadas: this._regrasEstiloRaw.desativadas,
+                        ativadas: this._regrasEstiloRaw.ativadas,
+                    });
+                } catch (err) {
+                    this._atualizarStatus(`Falha ao salvar regra de estilo: ${err?.message || err}`, "warn");
+                }
+            };
+        });
     }
 
     _aplicarConfiguracoesNoDialogo() {
@@ -320,12 +410,16 @@ export class LegendasUIManager {
         const palavrasPorVideo = {};
         const overlapsPorVideo = {};
         const suspeitasPorVideo = {};
+        const nomesSuspeitosPorVideo = {};
+        const correcoesPorVideo = {};
         const suspeitasLista = [];
         const falhas = [];
 
         for (const [vid, info] of Object.entries(this._fontesCache)) {
             palavrasPorVideo[vid] = info.palavras || [];
             overlapsPorVideo[vid] = info.overlaps || [];
+            nomesSuspeitosPorVideo[vid] = Array.isArray(info.nomes_suspeitos) ? info.nomes_suspeitos : [];
+            correcoesPorVideo[vid] = Array.isArray(info.correcoes_aplicadas) ? info.correcoes_aplicadas : [];
             if (info.falhou) falhas.push(`Vídeo ${vid}: ${info.motivo_falha || "transcrição degradada"}`);
             const rawSusp = Array.isArray(info.suspeitas) ? info.suspeitas : [];
             suspeitasPorVideo[vid] = rawSusp.map(s => {
@@ -373,11 +467,17 @@ export class LegendasUIManager {
             libras_padrao: op.librasPadrao,
             descartar_migalhas_corte: op.descartarMigalhas,
             deslocar_quadros: op.deslocarQuadros,
+            ...(Array.isArray(this._regrasEstiloLista) ? { regras_estilo: this._regrasEstiloLista } : {}),
         };
         const ctx = { cortesVideo: proj.cortesVideo, gcs: proj.gcs };
         const cues = op.modo === "dinamica"
             ? agruparDinamico(proj.palavras, regras, this._medirTextoCanvas(), ctx)
             : agruparClassico(proj.palavras, regras, ctx);
+
+        for (const cue of cues) {
+            const vinculados = vincularSuspeitasAoCue(cue, nomesSuspeitosPorVideo);
+            if (vinculados.length > 0) cue.nomes_suspeitos = vinculados;
+        }
 
         const avisosPorCue = cues.map((cue, idx) => {
             const prox = cues.slice(idx + 1).find(c => (c.pistaIndice || 0) === (cue.pistaIndice || 0)) || null;
@@ -386,6 +486,7 @@ export class LegendasUIManager {
 
         this._ultimoPreview = { cues, avisosPorCue, op, regras, falhas, proj, escopo: this._escopoRegeneracao(op, inOutRange) };
         this._renderizarPreview(cues, avisosPorCue, suspeitasLista, op.maxCps);
+        this._renderizarVocabulario(nomesSuspeitosPorVideo, correcoesPorVideo);
 
         const nWarn = avisosPorCue.filter(a => a.length > 0).length;
         const migalhas = Array.isArray(cues.sobrasDescartadas) ? cues.sobrasDescartadas : [];
@@ -457,6 +558,144 @@ export class LegendasUIManager {
 
         const btnApply = this._el("leg-gen-btn-apply");
         if (btnApply) btnApply.disabled = cues.length === 0;
+    }
+
+    _renderizarVocabulario(nomesSuspeitosPorVideo = {}, correcoesPorVideo = {}) {
+        const box = this._el("leg-gen-vocabulario-lista");
+        if (!box) return;
+
+        const suspeitas = [];
+        for (const [vid, lista] of Object.entries(nomesSuspeitosPorVideo || {})) {
+            for (const s of (Array.isArray(lista) ? lista : [])) {
+                suspeitas.push({ ...s, video_id: Number(vid) });
+            }
+        }
+        const aplicadas = [];
+        for (const [vid, lista] of Object.entries(correcoesPorVideo || {})) {
+            for (const c of (Array.isArray(lista) ? lista : [])) {
+                if (c?.status && c.status !== "aplicada") continue;
+                aplicadas.push({ ...c, video_id: Number(vid) });
+            }
+        }
+
+        if (!suspeitas.length && !aplicadas.length && !this._vocabPropRegra) {
+            box.innerHTML = `<span class="vocab-empty">Nenhum nome suspeito ou correção automática nas fontes da sequência.</span>`;
+            return;
+        }
+
+        const htmlSuspeitas = suspeitas.map((s, idx) => `
+            <div class="vocab-item vocab-item-suspeita">
+                <div class="vocab-item-info">
+                    <span class="vocab-tc">V${_esc(s.video_id)} · ${_fmtTc(s.start_time)}</span>
+                    <span class="vocab-antes">${_esc(s.antes)}</span>
+                    <span class="vocab-seta">→</span>
+                    <span class="vocab-depois">${_esc(s.depois)}</span>
+                    ${s.motivo ? `<span class="vocab-motivo">${_esc(s.motivo)}</span>` : ""}
+                </div>
+                <div class="vocab-actions">
+                    <button type="button" class="vocab-btn vocab-btn-primary leg-vocab-decidir" data-acao="trocar_aqui" data-idx="${idx}" data-tooltip="Trocar apenas esta ocorrência no vídeo">Trocar aqui</button>
+                    <button type="button" class="vocab-btn leg-vocab-decidir" data-acao="trocar_todas" data-idx="${idx}" data-tooltip="Trocar todas as ocorrências iguais no projeto">Trocar em todas</button>
+                    <button type="button" class="vocab-btn leg-vocab-decidir" data-acao="manter" data-idx="${idx}" data-tooltip="Manter a grafia original neste trecho">Manter</button>
+                    <button type="button" class="vocab-btn vocab-btn-muted leg-vocab-decidir" data-acao="nao_e_nome" data-idx="${idx}" data-tooltip="Ignorar esta palavra nas sugestões futuras (não é nome próprio)">Não é nome</button>
+                </div>
+            </div>
+        `).join("");
+
+        const htmlAplicadas = aplicadas.map(c => `
+            <div class="vocab-item vocab-item-aplicada">
+                <div class="vocab-item-info">
+                    <span class="vocab-tc">V${_esc(c.video_id)} · ${_fmtTc(c.start_time)}</span>
+                    <span class="vocab-antes">${_esc(c.antes)}</span>
+                    <span class="vocab-seta">→</span>
+                    <span class="vocab-depois">${_esc(c.depois)}</span>
+                    ${c.origem || c.regra ? `<span class="vocab-motivo">${_esc(c.origem || c.regra)}</span>` : ""}
+                </div>
+                <div class="vocab-actions">
+                    <button type="button" class="vocab-btn vocab-btn-undo leg-vocab-undo" data-correcao-id="${_esc(c.id)}" data-tooltip="Desfazer esta correção automática na transcrição">Desfazer</button>
+                </div>
+            </div>
+        `).join("");
+
+        box.innerHTML = `
+            ${_markupPropostaRegra(this._vocabPropRegra)}
+            ${suspeitas.length ? `<div class="vocab-group">${htmlSuspeitas}</div>` : ""}
+            ${aplicadas.length ? `<div class="vocab-group"><div class="vocab-group-label">Correções já aplicadas</div>${htmlAplicadas}</div>` : ""}
+        `;
+
+        box.querySelectorAll(".leg-vocab-decidir").forEach(btn => {
+            btn.onclick = async () => {
+                const idx = Number(btn.dataset.idx);
+                const acao = btn.dataset.acao;
+                const item = suspeitas[idx];
+                if (!item || !acao) return;
+                btn.disabled = true;
+                try {
+                    const resp = await CapIAuAPI.decidirNomeSuspeito({
+                        project_id: STATE.currentProjectId ?? null,
+                        video_id: Number(item.video_id),
+                        start_time: item.start_time,
+                        end_time: item.end_time,
+                        antes: item.antes,
+                        depois: item.depois,
+                        acao,
+                        ...(item.correcao_id !== undefined && item.correcao_id !== null ? { correcao_id: item.correcao_id } : {}),
+                    });
+                    if (resp?.propor_regra === true) {
+                        this._vocabPropRegra = {
+                            project_id: STATE.currentProjectId ?? null,
+                            antes: item.antes,
+                            depois: item.depois,
+                            total_aceites_par: resp.total_aceites_par,
+                        };
+                    }
+                    await this.gerarPrevia();
+                } catch (err) {
+                    btn.disabled = false;
+                    this._atualizarStatus(`Falha ao aplicar decisão de vocabulário: ${err?.message || err}`, "error");
+                }
+            };
+        });
+
+        box.querySelectorAll(".leg-vocab-undo").forEach(btn => {
+            btn.onclick = async () => {
+                const correcaoId = Number(btn.dataset.correcaoId);
+                if (!Number.isFinite(correcaoId)) return;
+                btn.disabled = true;
+                try {
+                    await CapIAuAPI.desfazerCorrecaoVocabulario(correcaoId);
+                    await this.gerarPrevia();
+                } catch (err) {
+                    btn.disabled = false;
+                    this._atualizarStatus(`Falha ao desfazer correção: ${err?.message || err}`, "error");
+                }
+            };
+        });
+
+        const btnConfirm = box.querySelector(".vocab-btn-confirm-rule");
+        if (btnConfirm && this._vocabPropRegra) {
+            btnConfirm.onclick = async () => {
+                btnConfirm.disabled = true;
+                try {
+                    await CapIAuAPI.confirmarRegraVocabulario({
+                        project_id: this._vocabPropRegra.project_id,
+                        antes: this._vocabPropRegra.antes,
+                        depois: this._vocabPropRegra.depois,
+                    });
+                    this._vocabPropRegra = null;
+                    await this.gerarPrevia();
+                } catch (err) {
+                    btnConfirm.disabled = false;
+                    this._atualizarStatus(`Falha ao confirmar regra: ${err?.message || err}`, "error");
+                }
+            };
+        }
+        const btnDismiss = box.querySelector(".vocab-btn-dismiss-rule");
+        if (btnDismiss) {
+            btnDismiss.onclick = () => {
+                this._vocabPropRegra = null;
+                this._renderizarVocabulario(nomesSuspeitosPorVideo, correcoesPorVideo);
+            };
+        }
     }
 
     aplicarNaTimeline() {

@@ -50,7 +50,47 @@ def _rss_mb() -> Optional[float]:
         return None
 
 
-def criar_reconhecedor_parakeet(pasta_modelo: Path, threads: int = 8) -> Any:
+def garantir_bpe_vocab(pasta_modelo: Path, destino_dir: Path) -> Path:
+    """Retorna ``bpe.vocab`` do modelo ou gera um equivalente a partir de ``tokens.txt``."""
+    existente = pasta_modelo / "bpe.vocab"
+    if existente.is_file():
+        return existente
+
+    tokens_path = pasta_modelo / "tokens.txt"
+    if not tokens_path.is_file():
+        raise FileNotFoundError(f"tokens.txt ausente em {pasta_modelo}")
+
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    vocab_path = destino_dir / "bpe.vocab"
+    linhas_saida = []
+    for num_linha, linha in enumerate(tokens_path.read_text(encoding="utf-8").splitlines()):
+        partes = linha.strip().split()
+        if not partes:
+            continue
+        tok = partes[0]
+        if tok.startswith("<") and tok.endswith(">"):
+            continue
+        idx = partes[1] if len(partes) >= 2 and partes[1].lstrip("-").isdigit() else num_linha
+        linhas_saida.append(f"{tok}\t{-int(idx) / 1000.0:.4f}\n")
+    vocab_path.write_text("".join(linhas_saida), encoding="utf-8")
+    return vocab_path
+
+
+def _tem_conteudo_hotwords(hotwords_file: Optional[Path]) -> bool:
+    if hotwords_file is None:
+        return False
+    p = Path(hotwords_file)
+    if not p.is_file():
+        return False
+    return bool(p.read_text(encoding="utf-8").strip())
+
+
+def criar_reconhecedor_parakeet(
+    pasta_modelo: Path,
+    threads: int = 8,
+    hotwords_file: Optional[Path] = None,
+    hotwords_score: float = 2.0,
+) -> Any:
     """Instancia o OfflineRecognizer para Parakeet TDT v3 (feature_dim=128, normalize_samples=False).
 
     No sherpa-onnx 1.13.8, ``OfflineRecognizer.from_transducer`` fixa
@@ -95,11 +135,25 @@ def criar_reconhecedor_parakeet(pasta_modelo: Path, threads: int = 8) -> Any:
         feature_dim=128,
         normalize_samples=False,
     )
-    recognizer_config = sherpa_onnx.OfflineRecognizerConfig(
-        feat_config=feat_config,
-        model_config=model_config,
-        decoding_method="greedy_search",
-    )
+    if _tem_conteudo_hotwords(hotwords_file):
+        hw_path = Path(hotwords_file)
+        bpe_vocab = garantir_bpe_vocab(pasta_modelo, hw_path.parent)
+        recognizer_config = sherpa_onnx.OfflineRecognizerConfig(
+            feat_config=feat_config,
+            model_config=model_config,
+            decoding_method="modified_beam_search",
+            max_active_paths=4,
+            hotwords_file=str(hw_path),
+            hotwords_score=float(hotwords_score),
+            modeling_unit="bpe",
+            bpe_vocab=str(bpe_vocab),
+        )
+    else:
+        recognizer_config = sherpa_onnx.OfflineRecognizerConfig(
+            feat_config=feat_config,
+            model_config=model_config,
+            decoding_method="greedy_search",
+        )
     rec = sherpa_onnx.OfflineRecognizer.__new__(sherpa_onnx.OfflineRecognizer)
     rec.recognizer = modulo_rec._Recognizer(recognizer_config)
     rec.config = recognizer_config
@@ -113,12 +167,19 @@ def executar_transcricao(
     alvo_s: float = 25.0,
     busca_s: float = 4.0,
     remendar_lacunas: bool = True,
+    hotwords_file: Optional[Path] = None,
+    hotwords_score: float = 2.0,
 ) -> Dict[str, Any]:
     import sherpa_onnx
 
     amostras = _ler_wav_16k(wav_path)
     t0 = time.perf_counter()
-    rec = criar_reconhecedor_parakeet(pasta_modelo, threads=threads)
+    rec = criar_reconhecedor_parakeet(
+        pasta_modelo,
+        threads=threads,
+        hotwords_file=hotwords_file,
+        hotwords_score=hotwords_score,
+    )
     carga_s = time.perf_counter() - t0
 
     t1 = time.perf_counter()
@@ -152,7 +213,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) < 4 or args[0] != "transcrever":
         sys.stderr.write(
-            "Uso: python -m src.transcription.sherpa_worker transcrever <wav> <saida.json> <pasta_modelo> [threads] [alvo_s]\n"
+            "Uso: python -m src.transcription.sherpa_worker transcrever <wav> <saida.json> <pasta_modelo> [threads] [alvo_s] [hotwords_file]\n"
         )
         return 2
 
@@ -161,8 +222,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     pasta_modelo = Path(args[3])
     threads = int(args[4]) if len(args) >= 5 and args[4] else min(8, max(1, (os.cpu_count() or 4) // 2))
     alvo_s = float(args[5]) if len(args) >= 6 and args[5] else 25.0
+    hotwords_file = Path(args[6]) if len(args) >= 7 and args[6] else None
 
-    resultado = executar_transcricao(wav_path, pasta_modelo, threads=threads, alvo_s=alvo_s)
+    resultado = executar_transcricao(
+        wav_path,
+        pasta_modelo,
+        threads=threads,
+        alvo_s=alvo_s,
+        hotwords_file=hotwords_file,
+    )
     saida_path.parent.mkdir(parents=True, exist_ok=True)
     saida_path.write_text(json.dumps(resultado, ensure_ascii=False), encoding="utf-8")
     return 0

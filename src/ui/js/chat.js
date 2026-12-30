@@ -620,6 +620,10 @@ export class ChatManager {
                 alert(`Foto com ID ${item.id} não encontrada.`);
             }
         } else if (item.type === "doc") {
+            if (window.openDocumentInReader) {
+                window.openDocumentInReader(item.id, { text: item.text || "" });
+                return;
+            }
             const btnTabDocs = getActiveQuerySelector('[data-tab="tab-docs"]');
             if (btnTabDocs) btnTabDocs.click();
             
@@ -720,6 +724,10 @@ export class ChatManager {
                 }
             }, 150);
         } else if (item.type === "doc") {
+            if (window.openDocumentInReader) {
+                window.openDocumentInReader(item.id, { text: item.text || "" });
+                return;
+            }
             const btnTabDocs = getActiveQuerySelector('.tab-btn[data-tab="tab-docs"]');
             if (btnTabDocs) btnTabDocs.click();
             
@@ -794,15 +802,16 @@ export class ChatManager {
     }
 
     handleChatLinkClick(e) {
-        if (!e.target.classList.contains("chat-media-link")) return;
+        const link = e.target.closest?.(".chat-media-link");
+        if (!link) return;
         e.preventDefault();
         
-        const type = e.target.dataset.type;
-        const id = Number(e.target.dataset.id);
-        const start = e.target.dataset.start ? parseFloat(e.target.dataset.start) : 0;
-        const end = e.target.dataset.end ? parseFloat(e.target.dataset.end) : 0;
+        const type = link.dataset.type;
+        const id = Number(link.dataset.id);
+        const start = link.dataset.start ? parseFloat(link.dataset.start) : 0;
+        const end = link.dataset.end ? parseFloat(link.dataset.end) : 0;
         
-        this.playMediaItem({ type, id, start, end, text: e.target.textContent });
+        this.playMediaItem({ type, id, start, end, text: link.textContent });
     }
 
     scrollToBottom() {

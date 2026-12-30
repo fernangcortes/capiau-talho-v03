@@ -163,21 +163,52 @@ def resolver_motores(escolha_transcricao: Optional[str], escolha_diarizacao: Opt
 
 ASSEMBLYAI_MAX_TERMOS = 1000
 DEEPGRAM_MAX_LETRAS = 1000  # o teto é 500 tokens por pedido; nome próprio gasta cerca de 1 a cada 2 letras
+WHISPER_MAX_LETRAS = 650    # ~160-180 tokens, folga dentro dos 224 tokens do initial_prompt
+PARAKEET_MAX_TERMOS = 100
+
+
+def _limitar_por_letras(termos: Sequence[str], max_letras: int) -> List[str]:
+    cabem: List[str] = []
+    letras = 0
+    for t in termos:
+        limpo = str(t or "").strip()
+        if not limpo:
+            continue
+        letras += len(limpo) + 1
+        if letras > max_letras:
+            break
+        cabem.append(limpo)
+    return cabem
 
 
 def vocabulario_do_motor(motor: str, termos: Sequence[str]) -> Optional[List[str]]:
     """Os nomes que cabem no pedido deste motor; None quando ele não recebe nomes."""
     if motor == MOTOR_ASSEMBLYAI:
         return list(termos)[:ASSEMBLYAI_MAX_TERMOS]
-    if motor != MOTOR_DEEPGRAM:
+    if motor == MOTOR_DEEPGRAM:
+        return _limitar_por_letras(termos, DEEPGRAM_MAX_LETRAS)
+    if motor == MOTOR_WHISPER:
+        return _limitar_por_letras(termos, WHISPER_MAX_LETRAS)
+    if motor == MOTOR_PARAKEET:
+        return [str(t).strip() for t in termos if str(t or "").strip()][:PARAKEET_MAX_TERMOS]
+    return None
+
+
+def montar_prompt_whisper(termos: Sequence[str]) -> Optional[str]:
+    """Monta ``initial_prompt`` curto com nomes do projeto para o Whisper."""
+    cabem = vocabulario_do_motor(MOTOR_WHISPER, termos) or []
+    if not cabem:
         return None
-    cabem, letras = [], 0
-    for t in termos:
-        letras += len(t) + 1
-        if letras > DEEPGRAM_MAX_LETRAS:
-            break
-        cabem.append(t)
-    return cabem
+    return f"Nomes: {', '.join(cabem)}."
+
+
+def _parakeet_hotwords_ativo() -> bool:
+    """Opt-in caro em CPU: só ativa modified_beam_search + bpe.vocab quando ligado."""
+    try:
+        from src.services.settings_service import SettingsService
+        return bool(SettingsService.get_settings().get("asr.parakeet_hotwords"))
+    except Exception:
+        return False
 
 
 # -- AssemblyAI ---------------------------------------------------------------------
@@ -385,9 +416,18 @@ def transcrever_whisper(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave: 
     nome = opcoes.whisper_modelo or WHISPER_PADRAO
     modelo = modelo or _carregar_whisper(nome)
     amostras = audio_16k(audio)
+    kwargs: Dict[str, Any] = {
+        "language": opcoes.idioma,
+        "word_timestamps": True,
+        "vad_filter": True,
+        "beam_size": 5,
+    }
+    if opcoes.vocabulario:
+        prompt = montar_prompt_whisper(opcoes.vocabulario)
+        if prompt:
+            kwargs["initial_prompt"] = prompt
     try:
-        segmentos, info = modelo.transcribe(amostras, language=opcoes.idioma, word_timestamps=True,
-                                            vad_filter=True, beam_size=5)
+        segmentos, info = modelo.transcribe(amostras, **kwargs)
         palavras = palavras_whisper(segmentos)  # o gerador só roda aqui
     except Exception as e:
         raise ErroASR(f"Falha no Whisper local: {e}") from e
@@ -485,6 +525,7 @@ def _rodar_worker_sherpa(
     audio: Path,
     pasta_modelo: Path,
     threads: Optional[int] = None,
+    hotwords: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     import json
     import subprocess
@@ -492,27 +533,43 @@ def _rodar_worker_sherpa(
     import tempfile
 
     threads_ef = int(threads) if threads else min(8, max(1, (os.cpu_count() or 4) // 2))
+    hotwords_limpos = [str(t).strip() for t in (hotwords or ()) if str(t or "").strip()]
     with tempfile.TemporaryDirectory(prefix="capiau_sherpa_") as tmp:
         wav, saida = Path(tmp) / "audio.wav", Path(tmp) / "saida.json"
+        hotwords_path: Optional[Path] = None
         duracao_s = _converter_wav_16k(audio, wav, f"sherpa ({tarefa})")
         timeout_s = calcular_timeout_decode(duracao_s)
+        cmd = [
+            sys.executable, "-m", "src.transcription.sherpa_worker",
+            tarefa, str(wav), str(saida), str(pasta_modelo), str(threads_ef),
+        ]
+        if hotwords_limpos:
+            hotwords_path = Path(tmp) / "hotwords.txt"
+            hotwords_path.write_text("\n".join(hotwords_limpos) + "\n", encoding="utf-8")
+            cmd.extend(["25.0", str(hotwords_path)])
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         ambiente = {**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"}
         try:
-            r = subprocess.run(
-                [sys.executable, "-m", "src.transcription.sherpa_worker",
-                 tarefa, str(wav), str(saida), str(pasta_modelo), str(threads_ef)],
-                capture_output=True, timeout=timeout_s, env=ambiente, cwd=str(RAIZ), **kw
-            )
-        except subprocess.TimeoutExpired as e:
-            raise ErroASR(f"Parakeet (sherpa_worker) passou de {timeout_s} s") from e
-        if r.returncode != 0 or not saida.exists():
-            cauda = r.stderr.decode(errors="replace").strip().splitlines()[-3:]
-            detalhe = " | ".join(cauda)[:300]
-            if detalhe:
-                raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode}): {detalhe}")
-            raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode})")
-        return json.loads(saida.read_text(encoding="utf-8"))
+            try:
+                r = subprocess.run(
+                    cmd,
+                    capture_output=True, timeout=timeout_s, env=ambiente, cwd=str(RAIZ), **kw
+                )
+            except subprocess.TimeoutExpired as e:
+                raise ErroASR(f"Parakeet (sherpa_worker) passou de {timeout_s} s") from e
+            if r.returncode != 0 or not saida.exists():
+                cauda = r.stderr.decode(errors="replace").strip().splitlines()[-3:]
+                detalhe = " | ".join(cauda)[:300]
+                if detalhe:
+                    raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode}): {detalhe}")
+                raise ErroASR(f"Parakeet (sherpa_worker) falhou (código {r.returncode})")
+            return json.loads(saida.read_text(encoding="utf-8"))
+        finally:
+            if hotwords_path is not None:
+                try:
+                    hotwords_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def diarizar_nemotron(audio: Path):
@@ -543,7 +600,11 @@ def transcrever_parakeet(audio: Path, plano: PlanoASR, opcoes: OpcoesASR, chave:
     pasta = pasta_do_modelo("parakeet_tdt_v3_int8")
     if pasta is None:
         raise ErroASR("NVIDIA Parakeet TDT 0.6B v3 não encontrado no cache local; baixe em Configurações > Modelos locais")
-    r = _rodar_worker_sherpa("transcrever", audio, pasta)
+    hotwords = vocabulario_do_motor(MOTOR_PARAKEET, opcoes.vocabulario) if (opcoes.vocabulario and _parakeet_hotwords_ativo()) else None
+    if hotwords:
+        r = _rodar_worker_sherpa("transcrever", audio, pasta, hotwords=hotwords)
+    else:
+        r = _rodar_worker_sherpa("transcrever", audio, pasta)
     palavras = [{
         "word": w["word"],
         "start_time": float(w["start"]),

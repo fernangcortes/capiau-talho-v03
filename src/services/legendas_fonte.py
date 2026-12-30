@@ -274,7 +274,7 @@ def carregar_fontes_legendas(
     videos_out: Dict[str, Dict[str, Any]] = {}
     cur = conn.cursor()
     for vid in unicos:
-        cur.execute("SELECT id, filename, filepath, duration FROM video WHERE id = ?", (vid,))
+        cur.execute("SELECT id, project_id, filename, filepath, duration FROM video WHERE id = ?", (vid,))
         vrow = cur.fetchone()
         palavras_todas = NarrativeRepository.get_transcript_words(conn, vid)
         overlaps = _buscar_overlaps_video(conn, vid)
@@ -394,6 +394,18 @@ def carregar_fontes_legendas(
         if suspeitas_voz_ranges:
             aval["suspeitas"].extend(suspeitas_voz_ranges)
 
+        nomes_suspeitos: List[Dict[str, Any]] = []
+        correcoes_aplicadas: List[Dict[str, Any]] = []
+        if vrow and vrow["project_id"] is not None:
+            try:
+                from src.nlp import vocabulario as _vocab
+
+                info_nomes = _vocab.detectar_nomes_suspeitos_video(conn, int(vrow["project_id"]), vid)
+                nomes_suspeitos = list(info_nomes.get("sugeridas") or [])
+                correcoes_aplicadas = list(info_nomes.get("aplicadas") or [])
+            except Exception as exc:
+                avisos_fonte.append(f"detecção de nomes indisponível: {exc}")
+
         videos_out[str(vid)] = {
             "video_id": vid,
             "filename": vrow["filename"] if vrow else None,
@@ -406,6 +418,8 @@ def carregar_fontes_legendas(
             "qualidade": aval["qualidade"],
             "avisos": avisos_fonte,
             "ajustes_tempo": sorted(ajustes_tempo, key=lambda a: a["indice"]),
+            "nomes_suspeitos": nomes_suspeitos,
+            "correcoes_aplicadas": correcoes_aplicadas,
         }
 
     return {"videos": videos_out}

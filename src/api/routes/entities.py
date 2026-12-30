@@ -23,6 +23,7 @@ class EntityCreate(BaseModel):
     name: str
     entity_type: str = "other"  # person | object | location | other
     description: str = ""
+    realm: str = "production"  # production | story | referencia
 
 
 class EntityUpdate(BaseModel):
@@ -50,10 +51,12 @@ def create_entity(payload: EntityCreate):
     """Cria manualmente uma entidade (ex: cadastrar equipamento antes da análise)."""
     if payload.entity_type not in ("person", "object", "location", "other"):
         raise HTTPException(status_code=400, detail="entity_type inválido.")
+    if payload.realm not in ("production", "story", "referencia"):
+        raise HTTPException(status_code=400, detail="realm inválido (use 'production', 'story' ou 'referencia').")
     with get_db() as conn:
         try:
             entity_id = EntityRepository.upsert_entity(
-                conn, payload.project_id, payload.name, payload.entity_type, payload.description
+                conn, payload.project_id, payload.name, payload.entity_type, payload.description, realm=payload.realm
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -81,8 +84,8 @@ def update_entity(entity_id: int, payload: EntityUpdate):
 
     if "entity_type" in updates and updates["entity_type"] not in ("person", "object", "location", "other"):
         raise HTTPException(status_code=400, detail="entity_type inválido.")
-    if "realm" in updates and updates["realm"] not in ("production", "story"):
-        raise HTTPException(status_code=400, detail="realm inválido (use 'production' ou 'story').")
+    if "realm" in updates and updates["realm"] not in ("production", "story", "referencia"):
+        raise HTTPException(status_code=400, detail="realm inválido (use 'production', 'story' ou 'referencia').")
     if updates.get("name") is not None and not updates["name"].strip():
         raise HTTPException(status_code=400, detail="Nome não pode ser vazio.")
 

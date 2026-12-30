@@ -5,7 +5,14 @@ import { formatTimecode, showAnnotationModal } from "./player.js";
 import { parseQuery, evaluateAST } from "./searchParser.js";
 import { CapiauTimelineRenderer } from "./timelineRenderer.js";
 import { CapiauTimelineInteraction } from "./timelineInteraction.js";
-import { TIMELINE_STATE, TIMELINE_HISTORY, secondsToFrames } from "./timelineState.js";
+import {
+    TIMELINE_STATE,
+    TIMELINE_HISTORY,
+    secondsToFrames,
+    SPEECH_INSERT_MODES,
+    getSavedSpeechInsertMode,
+    setSavedSpeechInsertMode
+} from "./timelineState.js";
 import { showConfirmPopover, showConfirmModal, showPromptDialog, confirmNLE, promptNLE } from "./dialogs.js";
 import { cortesParaSalvar } from "./timelinePersistencia.js";
 import { getActiveElement, getActiveQuerySelector } from "./workspaceManager.js";
@@ -13,6 +20,7 @@ import { WaveformManager } from "./waveformManager.js";
 import { abrirPainelTimelines } from "./abrirTimeline.js";
 import { abrirImportacao } from "./importarTimeline.js";
 import { mostrarSemFala } from "./situacaoFala.js";
+import { renderVocabularioBar } from "./vocabularioUI.js";
 import { KEYMAP_SERVICE, COMMANDS_CATALOG, COMMAND_CATEGORIES, PRESET_NAMES } from "./keymapService.js";
 
 // O botão do painel vazio usa o mesmo caminho de "Transcrever Vídeo Atual" (confere os nomes antes)
@@ -906,34 +914,23 @@ export class PanelsManager {
         const insertBtn = document.createElement("button");
         insertBtn.className = "btn-card-action insert-timeline-btn";
         insertBtn.innerHTML = '<i class="fa-solid fa-arrow-down-to-bracket"></i>';
-        insertBtn.title = "Inserir fala na Timeline (Text-Based Edit)";
-        insertBtn.style.marginLeft = "10px";
-        insertBtn.style.color = "var(--text-muted)";
-        insertBtn.style.cursor = "pointer";
-        insertBtn.style.background = "transparent";
-        insertBtn.style.border = "none";
+        const savedInsertMode = getSavedSpeechInsertMode();
+        insertBtn.setAttribute("data-mode", savedInsertMode);
+        insertBtn.setAttribute("data-tooltip", this._getSpeechInsertTooltip(savedInsertMode));
         insertBtn.addEventListener("click", (e) => {
             e.stopPropagation();
             if (STATE.activeVideo) {
                 const isSecondary = bubble.getAttribute("data-speaker-order") === "2" || bubble.getAttribute("data-audio-track") === "A2";
                 const targetTrack = isSecondary ? "A2" : "A1";
-                if (typeof TIMELINE_STATE.insertSpeechCut === "function") {
-                    TIMELINE_STATE.insertSpeechCut(STATE.activeVideo.id, d.start_time, d.end_time, {
-                        speakerId: d.speaker_id,
-                        isSecondary,
-                        isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
-                        audioTrackId: targetTrack
-                    });
-                } else {
-                    TIMELINE_STATE.addCut(STATE.activeVideo.id, d.start_time, d.end_time, null, null, {
-                        audioTrackId: targetTrack
-                    });
-                }
-                const msg = `Trecho de ${d.speaker_id} inserido na Timeline [Pista ${targetTrack}] (${formatTimecode(d.start_time)} - ${formatTimecode(d.end_time)})`;
-                STATE.emit("statusChanged", { text: msg, active: true });
-                if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                    window.showToast(msg, "success");
-                }
+                this._executarInsercaoFala({
+                    videoId: STATE.activeVideo.id,
+                    inSec: d.start_time,
+                    outSec: d.end_time,
+                    speakerId: d.speaker_id,
+                    isSecondary,
+                    isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
+                    audioTrackId: targetTrack
+                });
             }
         });
 
@@ -1044,23 +1041,20 @@ export class PanelsManager {
         });
 
         bubble.addEventListener("dblclick", (e) => {
+            if (e.target && e.target.closest && e.target.closest("button")) return;
             e.stopPropagation();
             if (STATE.activeVideo) {
                 const isSecondary = bubble.getAttribute("data-speaker-order") === "2" || bubble.getAttribute("data-audio-track") === "A2";
                 const targetTrack = isSecondary ? "A2" : "A1";
-                if (typeof TIMELINE_STATE.insertSpeechCut === "function") {
-                    TIMELINE_STATE.insertSpeechCut(STATE.activeVideo.id, d.start_time, d.end_time, {
-                        speakerId: d.speaker_id,
-                        isSecondary,
-                        isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
-                        audioTrackId: targetTrack
-                    });
-                } else {
-                    TIMELINE_STATE.addCut(STATE.activeVideo.id, d.start_time, d.end_time, null, null, {
-                        audioTrackId: targetTrack
-                    });
-                }
-                STATE.emit("statusChanged", { text: `Trecho de ${d.speaker_id} adicionado à timeline [Pista ${targetTrack}] (${formatTimecode(d.start_time)} - ${formatTimecode(d.end_time)}).`, active: true });
+                this._executarInsercaoFala({
+                    videoId: STATE.activeVideo.id,
+                    inSec: d.start_time,
+                    outSec: d.end_time,
+                    speakerId: d.speaker_id,
+                    isSecondary,
+                    isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
+                    audioTrackId: targetTrack
+                });
             }
         });
         
@@ -1072,6 +1066,20 @@ export class PanelsManager {
         const scrollFeed = document.getElementById("transcript-feed-scroll");
         if (!scrollFeed) return;
         scrollFeed.innerHTML = "";
+        if (STATE.activeVideo?.id && typeof renderVocabularioBar === "function") {
+            const vocabSlot = document.createElement("div");
+            vocabSlot.id = "transcript-vocabulario-bar";
+            scrollFeed.appendChild(vocabSlot);
+            renderVocabularioBar(vocabSlot, STATE.activeVideo.id, {
+                projectId: STATE.currentProjectId,
+                onMutated: async () => {
+                    try {
+                        const fresh = await CapIAuAPI.fetchTranscript(STATE.activeVideo.id);
+                        if (Array.isArray(fresh)) STATE.emit("transcriptUpdated", fresh);
+                    } catch (_) {}
+                }
+            });
+        }
         
         if (dialogues.length === 0) {
             mostrarSemFala(scrollFeed, STATE.activeVideo, pedirTranscricao);
@@ -1146,6 +1154,89 @@ export class PanelsManager {
         }
     }
 
+    _getSpeechInsertTooltip(mode = getSavedSpeechInsertMode()) {
+        const labels = {
+            ripple: "Na agulha (empurrar)",
+            overwrite: "Na agulha (sobrescrever)",
+            end: "No fim"
+        };
+        const label = labels[mode] || labels.ripple;
+        return `Inserir fala: ${label}. Botão direito para escolher modo`;
+    }
+
+    _syncSpeechInsertModeUI(activeMode = getSavedSpeechInsertMode()) {
+        if (typeof document === "undefined") return;
+        const docs = new Set([document]);
+        if (this.transcriptContainer?.ownerDocument) docs.add(this.transcriptContainer.ownerDocument);
+        const tooltip = this._getSpeechInsertTooltip(activeMode);
+
+        for (const doc of docs) {
+            if (!doc || typeof doc.querySelectorAll !== "function") continue;
+            doc.querySelectorAll("#transcript-selection-hud button[data-mode]").forEach((btn) => {
+                btn.classList.toggle("active-default", btn.getAttribute("data-mode") === activeMode);
+            });
+            doc.querySelectorAll(".insert-timeline-btn").forEach((btn) => {
+                btn.setAttribute("data-mode", activeMode);
+                btn.setAttribute("data-tooltip", tooltip);
+                btn.removeAttribute("title");
+            });
+        }
+    }
+
+    _executarInsercaoFala({
+        videoId,
+        inSec,
+        outSec,
+        speakerId = "Locutor",
+        isSecondary = false,
+        isConcurrent = false,
+        audioTrackId = null,
+        mode = null,
+        triggerLabel = null
+    } = {}) {
+        const vid = (videoId !== undefined && videoId !== null) ? videoId : STATE.activeVideo?.id;
+        if (vid === undefined || vid === null) return null;
+
+        const hasExplicitMode = typeof mode === "string" && SPEECH_INSERT_MODES.includes(mode);
+        const modeUsado = hasExplicitMode ? setSavedSpeechInsertMode(mode) : getSavedSpeechInsertMode();
+        const targetTrack = audioTrackId || (isSecondary ? "A2" : "A1");
+
+        let createdCut = null;
+        if (typeof TIMELINE_STATE.insertSpeechCut === "function") {
+            createdCut = TIMELINE_STATE.insertSpeechCut(vid, inSec, outSec, {
+                speakerId,
+                isSecondary: !!isSecondary,
+                isConcurrent: !!isConcurrent || !!isSecondary,
+                audioTrackId: targetTrack,
+                mode: modeUsado
+            });
+        } else {
+            createdCut = TIMELINE_STATE.addCut(vid, inSec, outSec, null, null, {
+                audioTrackId: targetTrack
+            });
+        }
+
+        this._syncSpeechInsertModeUI(modeUsado);
+        if (!createdCut) return null;
+
+        const modeMessages = {
+            ripple: "Fala inserida na agulha (empurrando)",
+            overwrite: "Fala sobrescrita na agulha",
+            end: "Fala anexada no fim da pista"
+        };
+        const baseMsg = modeMessages[modeUsado] || modeMessages.ripple;
+        const detalhe = triggerLabel
+            ? `${triggerLabel} [Pista ${targetTrack}] (${formatTimecode(inSec)} - ${formatTimecode(outSec)})`
+            : `${speakerId || "Locutor"} [Pista ${targetTrack}] (${formatTimecode(inSec)} - ${formatTimecode(outSec)})`;
+        const msg = `${baseMsg} — ${detalhe}`;
+
+        STATE.emit("statusChanged", { text: msg, active: true });
+        if (typeof window !== "undefined" && typeof window.showToast === "function") {
+            window.showToast(msg, "success");
+        }
+        return createdCut;
+    }
+
     /**
      * Inicializa a seleção contínua de palavras (.word-span) na transcrição (Text-Based Editing),
      * exibindo a barra de ação rápida flutuante (HUD) para inserção cirúrgica na timeline.
@@ -1162,31 +1253,29 @@ export class PanelsManager {
             hud = document.createElement("div");
             hud.id = "transcript-selection-hud";
             hud.className = "transcript-selection-hud";
-            hud.style.cssText = `
-                position: fixed;
-                display: none;
-                z-index: 99999;
-                background: var(--t-surface-2, rgba(18, 18, 24, 0.95));
-                border: 1px solid var(--t-line-strong, rgba(6, 182, 212, 0.4));
-                border-radius: 6px;
-                padding: 4px 8px;
-                box-shadow: 0 4px 20px rgba(0,0,0,0.7);
-                backdrop-filter: blur(12px);
-                font-family: 'Outfit', sans-serif;
-                font-size: var(--fs-11);
-                color: #fff;
-                align-items: center;
-                gap: 8px;
-            `;
             hud.innerHTML = `
-                <span class="hud-info" style="color: var(--accent); font-weight: 500;">0.0s</span>
-                <span class="hud-track-badge" style="background: var(--t-tint-3, rgba(139, 92, 246, 0.2)); color: #c4b5fd; padding: var(--sp-2) var(--sp-4); border-radius: 3px; font-size: var(--fs-10);">A1</span>
-                <button type="button" class="btn-insert-selection" style="background: transparent; border: none; color: #fff; cursor: pointer; padding: var(--sp-2) var(--sp-6); border-radius: 4px; display: inline-flex; align-items: center; gap: var(--sp-4);">
-                    <i class="fa-solid fa-arrow-down-to-bracket" style="color: var(--accent);"></i> Inserir na Timeline
-                </button>
+                <span class="hud-info">0.0s</span>
+                <span class="hud-track-badge">A1</span>
+                <div class="hud-insert-actions">
+                    <button type="button" class="hud-insert-btn btn-insert-selection" data-mode="ripple" data-tooltip="Inserir na agulha (empurrar / Ripple com Sync Lock)">
+                        <i class="fa-solid fa-arrow-down-to-bracket"></i>
+                        <span>Na agulha</span>
+                    </button>
+                    <button type="button" class="hud-insert-btn btn-insert-selection-overwrite" data-mode="overwrite" data-tooltip="Inserir na agulha (sobrescrever / Overwrite)">
+                        <i class="fa-solid fa-file-arrow-down"></i>
+                        <span>Sobrescrever</span>
+                    </button>
+                    <button type="button" class="hud-insert-btn btn-insert-selection-end" data-mode="end" data-tooltip="Anexar no fim da pista">
+                        <i class="fa-solid fa-forward-step"></i>
+                        <span>No fim</span>
+                    </button>
+                </div>
             `;
+            hud.addEventListener("mousedown", (e) => e.preventDefault());
             document.body.appendChild(hud);
         }
+
+        this._syncSpeechInsertModeUI(getSavedSpeechInsertMode());
 
         const hideHud = () => {
             if (hud) hud.style.display = "none";
@@ -1250,54 +1339,51 @@ export class PanelsManager {
 
             const infoEl = hud.querySelector(".hud-info");
             const trackEl = hud.querySelector(".hud-track-badge");
-            const btnInsert = hud.querySelector(".btn-insert-selection");
 
             if (infoEl) infoEl.textContent = `${dur.toFixed(1)}s (${selectedSpans.length} palavras)`;
             if (trackEl) {
                 trackEl.textContent = targetAudioTrack;
-                trackEl.style.background = isSecondary ? "rgba(244, 63, 94, 0.2)" : "rgba(6, 182, 212, 0.2)";
-                trackEl.style.color = isSecondary ? "#fda4af" : "#67e8f9";
+                trackEl.classList.toggle("is-secondary", isSecondary);
             }
+
+            this._syncSpeechInsertModeUI(getSavedSpeechInsertMode());
 
             const rect = range.getBoundingClientRect ? range.getBoundingClientRect() : { top: 100, left: 100, width: 50 };
             hud.style.display = "inline-flex";
-            const hudHeight = 32;
-            const topPos = Math.max(10, (rect.top || 100) - hudHeight - 8);
-            const leftPos = Math.max(10, Math.min((window.innerWidth || 1200) - 220, (rect.left || 100) + ((rect.width || 50) / 2) - 100));
+            const hudHeight = hud.offsetHeight || 32;
+            const hudW = hud.offsetWidth || 360;
+            const topPos = Math.max(8, (rect.top || 100) - hudHeight - 8);
+            const left = (rect.left || 100) + ((rect.width || 50) / 2) - (hudW / 2);
+            const leftPos = Math.max(8, Math.min((window.innerWidth || 1200) - hudW - 8, left));
             hud.style.top = `${topPos}px`;
             hud.style.left = `${leftPos}px`;
 
-            if (btnInsert) {
-                btnInsert.onclick = (e) => {
+            hud.querySelectorAll("button[data-mode]").forEach((btn) => {
+                btn.onclick = (e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    const chosenMode = btn.getAttribute("data-mode");
                     if (STATE.activeVideo) {
                         const dIdx = parseInt(bubble.getAttribute("data-dialogue-index") || "0", 10);
                         const d = this.activeDialogues ? this.activeDialogues[dIdx] : null;
                         const speakerId = d ? d.speaker_id : "Locutor";
 
-                        if (typeof TIMELINE_STATE.insertSpeechCut === "function") {
-                            TIMELINE_STATE.insertSpeechCut(STATE.activeVideo.id, inSec, outSec, {
-                                speakerId,
-                                isSecondary,
-                                isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
-                                audioTrackId: targetAudioTrack
-                            });
-                        } else {
-                            TIMELINE_STATE.addCut(STATE.activeVideo.id, inSec, outSec, null, null, {
-                                audioTrackId: targetAudioTrack
-                            });
-                        }
-                        const msg = `Seleção de texto inserida na Timeline [Pista ${targetAudioTrack}] (${formatTimecode(inSec)} - ${formatTimecode(outSec)})`;
-                        STATE.emit("statusChanged", { text: msg, active: true });
-                        if (typeof window !== "undefined" && typeof window.showToast === "function") {
-                            window.showToast(msg, "success");
-                        }
+                        this._executarInsercaoFala({
+                            videoId: STATE.activeVideo.id,
+                            inSec,
+                            outSec,
+                            speakerId,
+                            isSecondary,
+                            isConcurrent: bubble.classList.contains("overlap-bubble") || isSecondary,
+                            audioTrackId: targetAudioTrack,
+                            mode: chosenMode,
+                            triggerLabel: `Seleção (${selectedSpans.length} ${selectedSpans.length === 1 ? "palavra" : "palavras"})`
+                        });
                     }
                     hideHud();
                     sel.removeAllRanges();
                 };
-            }
+            });
         };
 
         scrollFeed.addEventListener("mouseup", () => setTimeout(handleSelection, 20));
@@ -2086,6 +2172,7 @@ export class PanelsManager {
         const oldMenu = doc.getElementById("custom-speech-context-menu");
         if (oldMenu) oldMenu.remove();
         
+        const savedMode = getSavedSpeechInsertMode();
         const menu = doc.createElement("div");
         menu.id = "custom-speech-context-menu";
         menu.className = "custom-context-menu";
@@ -2096,9 +2183,19 @@ export class PanelsManager {
             <div class="menu-item" id="ctx-play"><i class="fa-solid fa-play"></i> Reproduzir daqui</div>
             <div class="menu-item" id="ctx-split" style="color:var(--color-rose);"><i class="fa-solid fa-scissors"></i> Dividir fala aqui</div>
             <div class="menu-item" id="ctx-inspect"><i class="fa-solid fa-magnifying-glass"></i> Inspecionar diálogo</div>
+            <div class="menu-separator"></div>
+            <div class="menu-item${savedMode === "ripple" ? " active-default" : ""}" id="ctx-insert-ripple" data-mode="ripple"><i class="fa-solid fa-arrow-down-to-bracket"></i><span class="menu-item-text">Inserir na agulha (empurrar)</span></div>
+            <div class="menu-item${savedMode === "overwrite" ? " active-default" : ""}" id="ctx-insert-overwrite" data-mode="overwrite"><i class="fa-solid fa-file-arrow-down"></i><span class="menu-item-text">Inserir na agulha (sobrescrever)</span></div>
+            <div class="menu-item${savedMode === "end" ? " active-default" : ""}" id="ctx-insert-end" data-mode="end"><i class="fa-solid fa-forward-step"></i><span class="menu-item-text">Inserir no fim</span></div>
         `;
         
         doc.body.appendChild(menu);
+
+        const win = doc.defaultView || window;
+        const menuW = menu.offsetWidth || 240;
+        const menuH = menu.offsetHeight || 220;
+        menu.style.left = `${Math.max(8, Math.min((win?.innerWidth || 1200) - menuW - 8, clientX))}px`;
+        menu.style.top = `${Math.max(8, Math.min((win?.innerHeight || 800) - menuH - 8, clientY))}px`;
         
         const closeMenu = () => {
             menu.remove();
@@ -2136,6 +2233,26 @@ export class PanelsManager {
         menu.querySelector("#ctx-inspect").addEventListener("click", () => {
             this.openBubbleInspector(dialogue, bubble);
         });
+
+        const inserirFalaComModo = (mode) => {
+            if (!STATE.activeVideo || !dialogue) return;
+            const isSecondary = bubble?.getAttribute?.("data-speaker-order") === "2" || bubble?.getAttribute?.("data-audio-track") === "A2";
+            const targetTrack = isSecondary ? "A2" : "A1";
+            this._executarInsercaoFala({
+                videoId: STATE.activeVideo.id,
+                inSec: dialogue.start_time,
+                outSec: dialogue.end_time,
+                speakerId: dialogue.speaker_id,
+                isSecondary,
+                isConcurrent: bubble?.classList?.contains?.("overlap-bubble") || isSecondary,
+                audioTrackId: targetTrack,
+                mode
+            });
+        };
+
+        menu.querySelector("#ctx-insert-ripple")?.addEventListener("click", () => inserirFalaComModo("ripple"));
+        menu.querySelector("#ctx-insert-overwrite")?.addEventListener("click", () => inserirFalaComModo("overwrite"));
+        menu.querySelector("#ctx-insert-end")?.addEventListener("click", () => inserirFalaComModo("end"));
     }
 
 

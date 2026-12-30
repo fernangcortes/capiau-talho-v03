@@ -273,6 +273,20 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "transcription", "level": "simple", "scope": "both", "requires_reprocess": True,
     },
     {
+        "key": "asr.parakeet_hotwords", "type": "bool", "default": False,
+        "label": "Parakeet: usar hotwords de vocabulário (CPU pesada)",
+        "help": "Desligado por padrão (greedy_search rápido). Ligado, ativa modified_beam_search com bpe.vocab para priorizar os nomes do projeto no Parakeet TDT — melhora grafia de nomes, mas tem alto custo em CPU.",
+        "help_tech": "Ativa decoding_method='modified_beam_search', max_active_paths=4 e bpe.vocab gerado de tokens.txt em sherpa_worker.py.",
+        "category": "transcription", "level": "pro", "scope": "both", "requires_reprocess": True,
+    },
+    {
+        "key": "vocabulario.nunca_trocar", "type": "list", "default": [],
+        "label": "Vocabulário: palavras que nunca devem ser trocadas",
+        "help": "Lista de palavras ignoradas pela revisão automática de grafia e pelas sugestões de nomes suspeitos.",
+        "help_tech": "Array JSON de strings consultado pelo motor de vocabulário (bloco 4G).",
+        "category": "transcription", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
         "key": "vad.energy_floor", "type": "float", "default": 250.0, "min": 50.0, "max": 1000.0, "step": 10.0,
         "label": "VAD: piso de energia",
         "help": "Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições).",
@@ -847,6 +861,27 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "label": "Legendas: salvar SRT ao lado do OTIO/XML",
         "help": "Quando ativo, gera <nome>_legendas.srt junto da exportação OTIO/XML se houver legendas.",
         "category": "timeline", "level": "pro", "scope": "global", "requires_reprocess": False,
+    },
+    {
+        "key": "legendas.regras_estilo_desativadas", "type": "list", "default": [],
+        "label": "Legendas: regras de estilo desativadas",
+        "help": "IDs de regras de estilo padrão desligadas pelo usuário ou projeto.",
+        "help_tech": "Array JSON de IDs aplicado antes de compilarRegrasEstilo() (bloco 4G).",
+        "category": "timeline", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "legendas.regras_estilo_ativadas", "type": "list", "default": [],
+        "label": "Legendas: regras de estilo opcionais ativadas",
+        "help": "IDs de regras de estilo opcionais (como palavra_repetida_asr ou ne_duplicado) ligadas manualmente.",
+        "help_tech": "Array JSON de IDs aplicado antes de compilarRegrasEstilo() (bloco 4G).",
+        "category": "timeline", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
+        "key": "legendas.regras_estilo_extras", "type": "list", "default": [],
+        "label": "Legendas: regras de estilo customizadas",
+        "help": "Lista de regras de substituição extras adicionadas pelo usuário ou projeto.",
+        "help_tech": "Array JSON de objetos {id, de, para, ...} consumido por compilarRegrasEstilo() (bloco 4G).",
+        "category": "timeline", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
 
     # -- Agente & Chat --------------------------------------------------------
@@ -1719,6 +1754,17 @@ def validate_value(key: str, value: Any) -> Tuple[bool, Any]:
             coerced = str(value)
             if coerced not in (entry.get("enum") or []):
                 return False, f"'{key}': valor '{coerced}' fora das opções permitidas"
+        elif stype == "list":
+            if isinstance(value, list):
+                coerced = list(value)
+            elif isinstance(value, str):
+                import json
+                parsed = json.loads(value)
+                if not isinstance(parsed, list):
+                    return False, f"'{key}' deve ser uma lista JSON"
+                coerced = parsed
+            else:
+                return False, f"'{key}' deve ser uma lista"
         else:
             return False, f"'{key}': tipo de configuração inválido no catálogo"
     except (TypeError, ValueError):

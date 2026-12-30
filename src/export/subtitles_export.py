@@ -18,7 +18,34 @@ import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
+from src.legendas.estilo import aplicar_estilo_legenda
+
 IDIOMAS_INTEROP = {"pt": "Portuguese", "en": "English", "es": "Spanish"}
+
+
+def _aplicar_estilo_texto(
+    texto: str,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]],
+    *,
+    escopo: str,
+) -> str:
+    if regras_estilo is None:
+        res, _ = aplicar_estilo_legenda(texto, None, escopo=escopo, somente_automaticas=True)
+        return res
+    res, _ = aplicar_estilo_legenda(texto, regras_estilo, escopo=escopo, somente_automaticas=False)
+    return res
+
+
+def _estilizar_linha(
+    linha: str,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
+) -> str:
+    partes = re.split(r"(\s+)", str(linha or ""))
+    estilizadas = [
+        p if (not p or p.isspace()) else _aplicar_estilo_texto(p, regras_estilo, escopo="palavra")
+        for p in partes
+    ]
+    return _aplicar_estilo_texto("".join(estilizadas), regras_estilo, escopo="cue")
 
 
 def _format_srt_time(seconds: float) -> str:
@@ -104,10 +131,16 @@ def _agrupar_palavras_em_linhas(
     *,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Tuple[str, List[List[Dict[str, Any]]]]:
     """Preserva quebras de linha (`\\n`) e `falante_tag` (com `incluir_cc=True`) no modo dinâmico."""
     main_text = str(clip.get("text") or "").strip()
-    linhas_base = [ln.strip() for ln in main_text.splitlines() if ln.strip()]
+    linhas_base = [_estilizar_linha(ln.strip(), regras_estilo) for ln in main_text.splitlines() if ln.strip()]
+    linhas_base = [ln for ln in linhas_base if ln]
+    palavras_estilizadas = [
+        {**p, "t": _aplicar_estilo_texto(str(p.get("t", "")), regras_estilo, escopo="palavra")}
+        for p in palavras
+    ]
     leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
     tag = str(leg.get("falante_tag") or "").strip()
     usar_tag = bool(
@@ -135,13 +168,13 @@ def _agrupar_palavras_em_linhas(
     else:
         contagens = [len(ln.split()) for ln in linhas_base]
 
-    if not contagens or sum(contagens) != len(palavras):
-        return tag_prefixo, [list(palavras)]
+    if not contagens or sum(contagens) != len(palavras_estilizadas):
+        return tag_prefixo, [list(palavras_estilizadas)]
 
     linhas_pal: List[List[Dict[str, Any]]] = []
     pos = 0
     for qtd in contagens:
-        linhas_pal.append(list(palavras[pos:pos + qtd]))
+        linhas_pal.append(list(palavras_estilizadas[pos:pos + qtd]))
         pos += qtd
     return tag_prefixo, linhas_pal
 
@@ -238,13 +271,22 @@ def _janela_clipe(clip: Dict[str, Any]) -> Tuple[float, float]:
     return start_s, start_s + dur_s
 
 
-def _linhas_clipe(clip: Dict[str, Any], *, incluir_cc: bool = False, max_cpl: int = 42) -> List[str]:
+def _linhas_clipe(
+    clip: Dict[str, Any],
+    *,
+    incluir_cc: bool = False,
+    max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
+) -> List[str]:
     main_text = str(clip.get("text", "")).strip()
     sub_text = str(clip.get("subtext", "")).strip()
     full_text = f"{main_text}\n{sub_text}" if (main_text and sub_text) else (main_text or sub_text)
     if not full_text:
         return []
-    linhas = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+    linhas = [_estilizar_linha(ln.strip(), regras_estilo) for ln in full_text.splitlines() if ln.strip()]
+    linhas = [ln for ln in linhas if ln]
+    if not linhas:
+        return []
     leg = clip.get("legenda") if isinstance(clip.get("legenda"), dict) else {}
     tag = str(leg.get("falante_tag") or "").strip()
     if incluir_cc and tag and leg.get("tipo") != "som" and not linhas[0].startswith("["):
@@ -275,6 +317,7 @@ def generate_srt(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera conteúdo SRT (limpo ou acessível CC/LSE)."""
     clipes = selecionar_clipes_legenda(
@@ -283,7 +326,7 @@ def generate_srt(
     entries = []
     idx = 1
     for clip in clipes:
-        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo)
         if not linhas:
             continue
         start_s, end_s = _janela_clipe(clip)
@@ -424,6 +467,7 @@ def generate_vtt(
     incluir_cc: bool = False,
     por_palavra: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera conteúdo WebVTT com escapes seguros e opção `por_palavra` para karaokê."""
     clipes = selecionar_clipes_legenda(
@@ -432,7 +476,7 @@ def generate_vtt(
     vtt_lines = ["WEBVTT\n"]
     idx = 1
     for clip in clipes:
-        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo)
         if not linhas:
             continue
         start_s, end_s = _janela_clipe(clip)
@@ -441,7 +485,7 @@ def generate_vtt(
 
         if isinstance(palavras, list) and palavras:
             tag_prefixo, linhas_pal = _agrupar_palavras_em_linhas(
-                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl
+                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo
             )
             linhas_vtt: List[str] = []
             p_idx = 0
@@ -461,7 +505,11 @@ def generate_vtt(
                     linhas_vtt.append(" ".join(partes))
             sub_text = str(clip.get("subtext") or "").strip()
             if sub_text:
-                linhas_vtt.extend(_escape_vtt_text(ln.strip()) for ln in sub_text.splitlines() if ln.strip())
+                linhas_vtt.extend(
+                    _escape_vtt_text(_estilizar_linha(ln.strip(), regras_estilo))
+                    for ln in sub_text.splitlines()
+                    if ln.strip()
+                )
             texto = "\n".join(linhas_vtt)
         else:
             texto = "\n".join(_escape_vtt_text(ln) for ln in linhas)
@@ -480,6 +528,7 @@ def generate_ass(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera arquivo ASS sem fade automático, com estilos por preset, Alignment 2/8 e tags `{\\k<cs>}`."""
     _, _, w, h, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps, video_w, video_h)
@@ -537,7 +586,7 @@ def generate_ass(
 
     events: List[str] = []
     for clip in clipes:
-        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo)
         if not linhas:
             continue
         start_s, end_s = _janela_clipe(clip)
@@ -590,7 +639,7 @@ def generate_ass(
             if ks:
                 ks[-1] = max(1, ks[-1] + diff_cs)
             tag_prefixo, linhas_pal = _agrupar_palavras_em_linhas(
-                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl
+                clip, palavras, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo
             )
             linhas_ass: List[str] = []
             k_idx = 0
@@ -605,7 +654,11 @@ def generate_ass(
                     linhas_ass.append(" ".join(partes))
             sub_text = str(clip.get("subtext") or "").strip()
             if sub_text:
-                linhas_ass.extend(_escape_ass_text(ln.strip()) for ln in sub_text.splitlines() if ln.strip())
+                linhas_ass.extend(
+                    _escape_ass_text(_estilizar_linha(ln.strip(), regras_estilo))
+                    for ln in sub_text.splitlines()
+                    if ln.strip()
+                )
             line_content = "\\N".join(linhas_ass)
         else:
             line_content = "\\N".join(_escape_ass_text(ln) for ln in linhas)
@@ -647,6 +700,7 @@ def generate_srv3(
     cor: str = "#FFFFFF",
     opacidade_tarja: int = 150,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera timedtext format 3 (.srv3) para YouTube com desvio de Libras e GCs."""
     clipes = selecionar_clipes_legenda(
@@ -667,7 +721,7 @@ def generate_srv3(
 
     body = []
     for clip in clipes:
-        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo)
         if not linhas:
             continue
         start_s, end_s = _janela_clipe(clip)
@@ -697,13 +751,14 @@ def _blocos_dcp_em_quadros(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> List[Tuple[int, int, List[str]]]:
     clipes = selecionar_clipes_legenda(
         sequence_or_cuts, somente_legendas=somente_legendas, incluir_cc=incluir_cc, fps=fps_origem
     )
     blocos: List[Tuple[int, int, List[str]]] = []
     for clip in clipes:
-        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl)
+        linhas = _linhas_clipe(clip, incluir_cc=incluir_cc, max_cpl=max_cpl, regras_estilo=regras_estilo)
         if not linhas:
             continue
         start_s, end_s = _janela_clipe(clip)
@@ -743,12 +798,18 @@ def generate_dcp_srt(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """SRT retemporizado quadro a quadro para cinema/DCP (ex.: 23,976 -> 24 fps)."""
     _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
     fps_d = max(1, int(fps_destino))
     blocos = _blocos_dcp_em_quadros(
-        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+        sequence_or_cuts,
+        fps_seq,
+        somente_legendas=somente_legendas,
+        incluir_cc=incluir_cc,
+        max_cpl=max_cpl,
+        regras_estilo=regras_estilo,
     )
     return "\n".join(
         f"{i}\n{_format_srt_time(a / fps_d)} --> {_format_srt_time(z / fps_d)}\n" + "\n".join(t) + "\n"
@@ -766,12 +827,18 @@ def generate_smpte_xml(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera XML SMPTE ST 428-7 para DCP-o-matic."""
     _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
     fps_d = max(1, int(fps_destino))
     blocos = _blocos_dcp_em_quadros(
-        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+        sequence_or_cuts,
+        fps_seq,
+        somente_legendas=somente_legendas,
+        incluir_cc=incluir_cc,
+        max_cpl=max_cpl,
+        regras_estilo=regras_estilo,
     )
     subs = "\n".join(
         f'      <Subtitle SpotNumber="{i}" TimeIn="{_dcp_tc(a, fps_d, fps_d)}" TimeOut="{_dcp_tc(z, fps_d, fps_d)}" '
@@ -809,12 +876,18 @@ def generate_interop_xml(
     somente_legendas: bool = True,
     incluir_cc: bool = False,
     max_cpl: int = 42,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     """Gera XML CineCanvas (DCP Interop, ticks de 4 ms / 250 por segundo)."""
     _, fps_seq, _, _, _ = _extrair_clipes_e_meta(sequence_or_cuts, fps_fallback=fps_origem)
     fps_d = max(1, int(fps_destino))
     blocos = _blocos_dcp_em_quadros(
-        sequence_or_cuts, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, max_cpl=max_cpl
+        sequence_or_cuts,
+        fps_seq,
+        somente_legendas=somente_legendas,
+        incluir_cc=incluir_cc,
+        max_cpl=max_cpl,
+        regras_estilo=regras_estilo,
     )
     subs = "\n".join(
         f'      <Subtitle SpotNumber="{i}" TimeIn="{_dcp_tc(a, fps_d, 250)}" TimeOut="{_dcp_tc(z, fps_d, 250)}" '
@@ -836,7 +909,12 @@ def generate_interop_xml(
 """
 
 
-def generate_revisao_md(sequence_or_cuts: Any, titulo: str = "Timeline") -> str:
+def generate_revisao_md(
+    sequence_or_cuts: Any,
+    titulo: str = "Timeline",
+    *,
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
+) -> str:
     """Gera REVISAO.md listando somente legendas ainda não marcadas como `revisado`."""
     clipes = selecionar_clipes_legenda(sequence_or_cuts, somente_legendas=True, incluir_cc=True)
     grupos: Dict[str, List[str]] = {"ESCUTAR": [], "CONFIRMAR": [], "AJUSTE": []}
@@ -850,7 +928,11 @@ def generate_revisao_md(sequence_or_cuts: Any, titulo: str = "Timeline") -> str:
         if not nota and not tag:
             continue
         start_s, _ = _janela_clipe(clip)
-        texto = _escape_md_cell(clip.get("text", ""))
+        texto_raw = str(clip.get("text", ""))
+        texto_estilizado = "\n".join(
+            _estilizar_linha(ln, regras_estilo) for ln in texto_raw.splitlines()
+        )
+        texto = _escape_md_cell(texto_estilizado)
         nota_cell = _escape_md_cell(nota or tag)
         linha = f"| {_format_mmss(start_s)} | {texto} | {nota_cell} |"
         if tag == "ESCUTAR" or "ESCUTAR" in nota.upper():
@@ -911,6 +993,7 @@ def exportar_formato_legenda(
     por_palavra: bool = False,
     fps_destino: Optional[int] = None,
     idioma: str = "pt-BR",
+    regras_estilo: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Tuple[str, str, str]:
     """Despachante único. Devolve `(conteudo, sufixo_arquivo, media_type)`.
 
@@ -926,34 +1009,64 @@ def exportar_formato_legenda(
 
     if fmt == "srt":
         return (
-            generate_srt(sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            generate_srt(
+                sequence,
+                fps_seq,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
+            ),
             f"_{idioma}{cc_sfx}.srt",
             "text/plain; charset=utf-8",
         )
     if fmt == "vtt":
         return (
             generate_vtt(
-                sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc, por_palavra=por_palavra
+                sequence,
+                fps_seq,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+                por_palavra=por_palavra,
+                regras_estilo=regras_estilo,
             ),
             f"_{idioma}{cc_sfx}.vtt",
             "text/vtt; charset=utf-8",
         )
     if fmt == "ass":
         return (
-            generate_ass(sequence, fps_seq, w, h, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            generate_ass(
+                sequence,
+                fps_seq,
+                w,
+                h,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
+            ),
             f"_{idioma}{cc_sfx}.ass",
             "text/plain; charset=utf-8",
         )
     if fmt == "srv3":
         return (
-            generate_srv3(sequence, fps_seq, somente_legendas=somente_legendas, incluir_cc=incluir_cc),
+            generate_srv3(
+                sequence,
+                fps_seq,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
+            ),
             f"_{idioma}{cc_sfx}.srv3",
             "application/xml; charset=utf-8",
         )
     if fmt == "dcp_srt":
         return (
             generate_dcp_srt(
-                sequence, fps_seq, fps_destino=fps_destino, somente_legendas=somente_legendas, incluir_cc=incluir_cc
+                sequence,
+                fps_seq,
+                fps_destino=fps_destino,
+                somente_legendas=somente_legendas,
+                incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
             ),
             f"_{idioma}{cc_sfx}_DCP{int(fps_destino)}.srt",
             "text/plain; charset=utf-8",
@@ -968,6 +1081,7 @@ def exportar_formato_legenda(
                 fps_destino=fps_destino,
                 somente_legendas=somente_legendas,
                 incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
             ),
             f"_{idioma}{cc_sfx}_SMPTE.xml",
             "application/xml; charset=utf-8",
@@ -982,13 +1096,14 @@ def exportar_formato_legenda(
                 fps_destino=fps_destino,
                 somente_legendas=somente_legendas,
                 incluir_cc=incluir_cc,
+                regras_estilo=regras_estilo,
             ),
             f"_{idioma}{cc_sfx}_Interop.xml",
             "application/xml; charset=utf-8",
         )
     if fmt == "revisao_md":
         return (
-            generate_revisao_md(sequence, titulo=titulo),
+            generate_revisao_md(sequence, titulo=titulo, regras_estilo=regras_estilo),
             "_REVISAO.md",
             "text/markdown; charset=utf-8",
         )

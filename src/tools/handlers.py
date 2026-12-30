@@ -1934,3 +1934,148 @@ def handle_export_sequence_subtitles(args: Dict[str, Any], ctx: ToolExecutionCon
         arquivos.append({"format": fmt, "path": str(out_path), "bytes": len(conteudo.encode("utf-8"))})
 
     return json.dumps({"ok": True, "timeline_id": tl_id, "files": arquivos}, ensure_ascii=False)
+
+
+# ── Vocabulário de nomes e revisão de transcrições (Bloco 4G) ──────────────
+
+
+def _reindexar_falas_qdrant_seguro(conn: Any, video_ids: List[int]) -> None:
+    from src.db.repositories.narrative import NarrativeRepository
+    from src.search.semantic import SemanticSearch
+
+    for vid in video_ids:
+        try:
+            row = conn.execute("SELECT project_id, video_type FROM video WHERE id = ?", (int(vid),)).fetchone()
+            if not row:
+                continue
+            pid = int(row["project_id"])
+            vtype = row["video_type"] or "interview"
+            dialogos = NarrativeRepository.get_transcript_dialogues(conn, int(vid))
+            SemanticSearch.get_instance().index_transcript_chunks(pid, int(vid), dialogos, vtype)
+        except Exception:
+            pass
+
+
+def handle_revisar_nomes(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    """Relatório read-only de nomes suspeitos e correções por projeto ou vídeo."""
+    from src.nlp import vocabulario
+
+    video_id = args.get("video_id")
+    incluir_aplicadas = bool(args.get("incluir_aplicadas", False))
+    project_id = int(args.get("project_id") or ctx.project_id or 1)
+
+    with get_db() as conn:
+        if video_id is not None:
+            row = conn.execute("SELECT id, project_id, filename FROM video WHERE id = ?", (int(video_id),)).fetchone()
+            if not row:
+                return json.dumps({"ok": False, "error": f"Vídeo {video_id} não encontrado."}, ensure_ascii=False)
+            pid = int(args["project_id"]) if args.get("project_id") is not None else int(row["project_id"])
+            alvos = [(int(row["id"]), row["filename"])]
+        else:
+            pid = project_id
+            vrows = conn.execute(
+                "SELECT DISTINCT v.id, v.filename FROM video v "
+                "WHERE v.project_id = ? AND ("
+                "  EXISTS (SELECT 1 FROM transcript t WHERE t.video_id = v.id) "
+                "  OR EXISTS (SELECT 1 FROM transcript_correcao tc WHERE tc.video_id = v.id)"
+                ") ORDER BY v.id",
+                (pid,),
+            ).fetchall()
+            alvos = [(int(r["id"]), r["filename"]) for r in vrows]
+
+        videos_relatorio: List[Dict[str, Any]] = []
+        total_sugeridas = 0
+        total_aplicadas = 0
+        total_desfeitas = 0
+        for vid, fname in alvos:
+            info = vocabulario.detectar_nomes_suspeitos_video(conn, pid, vid)
+            sugeridas = info["sugeridas"]
+            aplicadas = info["aplicadas"]
+            desfeitas = info["desfeitas"]
+            total_sugeridas += len(sugeridas)
+            total_aplicadas += len(aplicadas)
+            total_desfeitas += len(desfeitas)
+            if sugeridas or (incluir_aplicadas and aplicadas) or video_id is not None:
+                bloco: Dict[str, Any] = {
+                    "video_id": vid,
+                    "filename": fname,
+                    "sugeridas": sugeridas,
+                    "total_sugeridas": len(sugeridas),
+                    "total_aplicadas": len(aplicadas),
+                }
+                if incluir_aplicadas:
+                    bloco["aplicadas"] = aplicadas
+                videos_relatorio.append(bloco)
+
+        sugestoes_dic = [
+            {"antes": a, "depois": b, "ocorrencias": n}
+            for (a, b), n in vocabulario.sugestoes(conn, pid).items()
+        ]
+
+    return json.dumps(
+        {
+            "ok": True,
+            "project_id": pid,
+            "video_id": int(video_id) if video_id is not None else None,
+            "total_sugeridas": total_sugeridas,
+            "total_aplicadas": total_aplicadas,
+            "total_desfeitas": total_desfeitas,
+            "videos": videos_relatorio,
+            "sugestoes_dicionario": sugestoes_dic,
+        },
+        ensure_ascii=False,
+    )
+
+
+def handle_aplicar_correcao_nome(args: Dict[str, Any], ctx: ToolExecutionContext) -> str:
+    """Executa decisão editorial (`decidir_nome_suspeito`) ou reversão (`desfazer_correcao`)."""
+    from src.nlp import vocabulario
+
+    acao = str(args["acao"])
+    with get_db() as conn:
+        if acao == "desfazer":
+            cid = args.get("correcao_id")
+            if cid is None:
+                return json.dumps(
+                    {"ok": False, "error": "correcao_id é obrigatório para acao='desfazer'."},
+                    ensure_ascii=False,
+                )
+            try:
+                res = vocabulario.desfazer_correcao(conn, int(cid))
+            except ValueError as exc:
+                return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+            conn.commit()
+            _reindexar_falas_qdrant_seguro(conn, [res["video_id"]])
+            return json.dumps({"ok": True, "acao": "desfazer", **res}, ensure_ascii=False)
+
+        missing = [k for k in ("video_id", "start_time", "end_time", "antes", "depois") if args.get(k) is None]
+        if missing:
+            return json.dumps(
+                {"ok": False, "error": f"Campos obrigatórios ausentes para acao='{acao}': {', '.join(missing)}."},
+                ensure_ascii=False,
+            )
+
+        vid = int(args["video_id"])
+        row = conn.execute("SELECT project_id FROM video WHERE id = ?", (vid,)).fetchone()
+        if not row:
+            return json.dumps({"ok": False, "error": f"Vídeo {vid} não encontrado."}, ensure_ascii=False)
+        pid = int(args["project_id"]) if args.get("project_id") is not None else int(row["project_id"])
+
+        try:
+            res = vocabulario.decidir_nome_suspeito(
+                conn,
+                project_id=pid,
+                video_id=vid,
+                start_time=float(args["start_time"]),
+                end_time=float(args["end_time"]),
+                antes=str(args["antes"]),
+                depois=str(args["depois"]),
+                acao=acao,
+                correcao_id=int(args["correcao_id"]) if args.get("correcao_id") is not None else None,
+            )
+        except ValueError as exc:
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+        conn.commit()
+        if res.get("video_ids_afetados"):
+            _reindexar_falas_qdrant_seguro(conn, res["video_ids_afetados"])
+        return json.dumps({"ok": True, **res}, ensure_ascii=False)

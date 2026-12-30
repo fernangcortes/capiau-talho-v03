@@ -394,11 +394,21 @@ class RAGService:
             
             if group_key not in media_groups:
                 media_groups[group_key] = []
-                
-            # Evitar exatamente o mesmo timestamp (com 1 decimal de tolerância)
-            start_time = payload.get("start_time", 0.0)
-            if not any(round(existing["payload"].get("start_time", 0.0), 1) == round(start_time, 1) for existing in media_groups[group_key]):
-                media_groups[group_key].append(r)
+
+            if m_type == "doc":
+                def _doc_dedup_key(p):
+                    if p.get("para_idx") is not None:
+                        return (p.get("para_idx"), p.get("part_idx"))
+                    return (p.get("char_start"), (p.get("text") or "")[:80])
+
+                cand_key = _doc_dedup_key(payload)
+                if not any(_doc_dedup_key(existing.get("payload", {})) == cand_key for existing in media_groups[group_key]):
+                    media_groups[group_key].append(r)
+            else:
+                # Evitar exatamente o mesmo timestamp (com 1 decimal de tolerância)
+                start_time = payload.get("start_time", 0.0)
+                if not any(round(existing["payload"].get("start_time", 0.0), 1) == round(start_time, 1) for existing in media_groups[group_key]):
+                    media_groups[group_key].append(r)
                 
         # Selecionar o melhor resultado de cada mídia e agrupar os outros
         final_results = []
@@ -409,13 +419,33 @@ class RAGService:
             other_occurrences = []
             for item_idx, item in enumerate(items[1:]):
                 payload_sub = item.get("payload", {})
-                other_occurrences.append({
-                    "id": f"{group_key[0]}_{group_key[1]}_{payload_sub.get('start_time', 0.0)}_sub_{item_idx}",
-                    "score": item.get("score", 0.0),
-                    "start_time": payload_sub.get("start_time", 0.0),
-                    "end_time": payload_sub.get("end_time", 0.0),
-                    "text": payload_sub.get("text", "")
-                })
+                if group_key[0] == "doc":
+                    p_idx = payload_sub.get("para_idx")
+                    part_idx = payload_sub.get("part_idx")
+                    p_idx_id = p_idx if p_idx is not None else 0
+                    part_idx_id = part_idx if part_idx is not None else 0
+                    other_occurrences.append({
+                        "id": f"doc_{group_key[1]}_p{p_idx_id}_{part_idx_id}_sub_{item_idx}",
+                        "score": item.get("score", 0.0),
+                        "start_time": payload_sub.get("start_time", 0.0),
+                        "end_time": payload_sub.get("end_time", 0.0),
+                        "text": payload_sub.get("text", ""),
+                        "doc_id": payload_sub.get("doc_id", group_key[1]),
+                        "filename": payload_sub.get("filename"),
+                        "doc_type": payload_sub.get("doc_type"),
+                        "para_idx": p_idx,
+                        "part_idx": part_idx,
+                        "char_start": payload_sub.get("char_start"),
+                        "char_end": payload_sub.get("char_end"),
+                    })
+                else:
+                    other_occurrences.append({
+                        "id": f"{group_key[0]}_{group_key[1]}_{payload_sub.get('start_time', 0.0)}_sub_{item_idx}",
+                        "score": item.get("score", 0.0),
+                        "start_time": payload_sub.get("start_time", 0.0),
+                        "end_time": payload_sub.get("end_time", 0.0),
+                        "text": payload_sub.get("text", "")
+                    })
             
             main_item["other_occurrences"] = other_occurrences
             final_results.append(main_item)
@@ -450,7 +480,10 @@ class RAGService:
                                 payload["proxy_path"] = None
                 elif m_type == "doc":
                     doc_row = cursor.execute("SELECT doc_type FROM production_doc WHERE id = ?", (payload.get("doc_id"),)).fetchone()
-                    payload["doc_type"] = doc_row["doc_type"] if doc_row else None
+                    doc_type_val = doc_row["doc_type"] if doc_row else None
+                    payload["doc_type"] = doc_type_val
+                    for occ in r.get("other_occurrences", []):
+                        occ["doc_type"] = doc_type_val
                 elif m_type == "broll" or m_type == "video":
                     video_id = payload.get("video_id")
                     timestamp = payload.get("start_time")
@@ -491,8 +524,15 @@ class RAGService:
                 payload["media_type"] = "interview"
                 m_type = "interview"
             media_id = payload.get("photo_id") or payload.get("video_id") or payload.get("doc_id") or 0
-            start_time = payload.get("start_time", 0.0)
-            r["id"] = f"{m_type}_{media_id}_{start_time}_{idx}"
+            if m_type == "doc":
+                p_idx = payload.get("para_idx")
+                part_idx = payload.get("part_idx")
+                p_idx_id = p_idx if p_idx is not None else 0
+                part_idx_id = part_idx if part_idx is not None else 0
+                r["id"] = f"doc_{media_id}_p{p_idx_id}_{part_idx_id}_{idx}"
+            else:
+                start_time = payload.get("start_time", 0.0)
+                r["id"] = f"{m_type}_{media_id}_{start_time}_{idx}"
             
             # Adiciona explicação didática da relevância (match_source marca a origem
             # do resultado — mais confiável que comparar o score com valores-sentinela)

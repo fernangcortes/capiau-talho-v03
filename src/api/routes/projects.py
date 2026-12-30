@@ -220,8 +220,11 @@ async def upload_document(
         file.filename,
         allowed_exts={".txt", ".fountain", ".fdx", ".pdf"},
     )
-    if doc_type == "credits":
-        doc_type = "other"  # o CHECK do banco ainda não aceita 'credits' (plano 4G, Gate H3): sem isto o envio dava erro 500
+    if doc_type not in ("script", "outline", "notes", "credits", "other"):
+        raise HTTPException(
+            status_code=400,
+            detail="doc_type inválido (use 'script', 'outline', 'notes', 'credits' ou 'other').",
+        )
     max_doc_bytes = get_max_doc_upload_bytes()
     file_bytes = await read_upload_bounded(file, max_bytes=max_doc_bytes, label="documento")
     content = ""
@@ -335,6 +338,122 @@ async def upload_document(
 def list_documents(project_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Retorna a lista de documentos de contexto cadastrados do projeto."""
     return ProjectRepository.list_documents(conn, project_id)
+
+
+def _locate_scene_offsets(content: str, filename: str, scenes: list) -> list:
+    """Calcula char_start e char_end de cada cena no texto do documento."""
+    if not scenes:
+        return []
+    content = content or ""
+    anchors = []
+    if content:
+        try:
+            from src.services.script_format import detect_structure
+            report = detect_structure(content, filename=filename or "", allow_llm=False)
+            anchors = report.anchors or []
+        except Exception:
+            anchors = []
+
+    def _anchor_heading_span(anchor: dict, scene_heading: Optional[str]) -> tuple:
+        start = anchor.get("start")
+        if start is None or start < 0 or start >= len(content):
+            return None, None
+        line_end = content.find("\n", start)
+        if line_end == -1:
+            line_end = len(content)
+        line_text = content[start:line_end]
+        target = (scene_heading or anchor.get("heading") or "").strip()
+        if target:
+            m = re.search(re.escape(target), line_text, re.IGNORECASE)
+            if m:
+                return start + m.start(), start + m.end()
+        stripped = line_text.strip()
+        if stripped:
+            lead = len(line_text) - len(line_text.lstrip())
+            return start + lead, start + lead + len(stripped)
+        return start, line_end
+
+    anchors_by_num = {a["number"]: a for a in anchors if a.get("number") is not None}
+    used_anchor_starts = set()
+    content_lower = content.lower()
+    fallback_cursor = 0
+
+    enriched = []
+    for s in scenes:
+        heading = s.get("heading") or ""
+        heading_norm = heading.strip().lower()
+        char_start, char_end = None, None
+
+        matched_anchor = None
+        num = s.get("number")
+        if num in anchors_by_num:
+            cand = anchors_by_num[num]
+            cand_heading = (cand.get("heading") or "").strip().lower()
+            if (
+                not heading_norm
+                or not cand_heading
+                or heading_norm == cand_heading
+                or heading_norm in cand_heading
+                or cand_heading in heading_norm
+            ):
+                matched_anchor = cand
+
+        if matched_anchor is None and heading_norm:
+            for a in anchors:
+                if a.get("start") in used_anchor_starts:
+                    continue
+                a_heading = (a.get("heading") or "").strip().lower()
+                if a_heading == heading_norm or (
+                    a_heading and (heading_norm in a_heading or a_heading in heading_norm)
+                ):
+                    matched_anchor = a
+                    break
+
+        if matched_anchor is not None:
+            used_anchor_starts.add(matched_anchor.get("start"))
+            char_start, char_end = _anchor_heading_span(matched_anchor, heading)
+            if char_end is not None:
+                fallback_cursor = max(fallback_cursor, char_end)
+        elif heading_norm and content:
+            idx = content_lower.find(heading_norm, fallback_cursor)
+            if idx == -1:
+                idx = content_lower.find(heading_norm)
+            if idx != -1:
+                char_start = idx
+                char_end = idx + len(heading.strip())
+                fallback_cursor = char_end
+
+        enriched.append({
+            "id": s["id"],
+            "number": s["number"],
+            "heading": s.get("heading"),
+            "synopsis": s.get("synopsis"),
+            "location": s.get("location"),
+            "status": s.get("status"),
+            "char_start": char_start,
+            "char_end": char_end,
+        })
+    return enriched
+
+
+@router.get("/api/docs/{doc_id}")
+def get_document(doc_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Retorna o texto completo de um documento de produção e suas cenas ancoradas."""
+    doc = ProjectRepository.get_document(conn, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Documento {doc_id} não encontrado.")
+    from src.db.repositories.scenes import SceneRepository
+    scenes = SceneRepository.list_scenes(conn, doc["project_id"], doc_id=doc_id)
+    return {
+        "id": doc["id"],
+        "project_id": doc["project_id"],
+        "filename": doc["filename"],
+        "doc_type": doc["doc_type"],
+        "content": doc["content"],
+        "content_hash": doc["content_hash"],
+        "created_at": doc["created_at"],
+        "scenes": _locate_scene_offsets(doc.get("content") or "", doc.get("filename") or "", scenes),
+    }
 
 # ── Fontes enviadas pelo usuário (títulos) ──────────────────────────────────
 # Guardadas em data/fontes/<projeto>/: o editor as registra ao abrir o projeto e o

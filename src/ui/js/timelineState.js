@@ -6,6 +6,33 @@ import { registrarAcontecimentos } from "./avisosSequencia.js";
 
 export const AUDIO_TRACK_ROLES = ["voice", "music", "sfx"];
 
+export const SPEECH_INSERT_MODES = Object.freeze(["ripple", "overwrite", "end"]);
+export const SPEECH_INSERT_STORAGE_KEY = "capiau.speechInsertMode";
+
+export function getSavedSpeechInsertMode() {
+    try {
+        if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+            const saved = localStorage.getItem(SPEECH_INSERT_STORAGE_KEY);
+            if (saved && SPEECH_INSERT_MODES.includes(saved)) {
+                return saved;
+            }
+        }
+    } catch (_) {}
+    return "ripple";
+}
+
+export function setSavedSpeechInsertMode(mode) {
+    if (!SPEECH_INSERT_MODES.includes(mode)) {
+        return getSavedSpeechInsertMode();
+    }
+    try {
+        if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
+            localStorage.setItem(SPEECH_INSERT_STORAGE_KEY, mode);
+        }
+    } catch (_) {}
+    return mode;
+}
+
 export function normalizeAudioTrackRole(role) {
     const r = typeof role === "string" ? role.trim().toLowerCase() : "";
     if (r === "voice" || r === "voz" || r === "dialogo" || r === "diálogo" || r === "fala") return "voice";
@@ -6508,18 +6535,201 @@ export class CapiauTimelineState {
      * @param {Object} [options={}] - Configurações de roteamento e fala
      */
     insertSpeechCut(videoId, inSec, outSec, options = {}) {
-        const isSecondary = !!(options.isSecondary || (options.speakerIndex && options.speakerIndex > 0) || (options.speakerOrder === "2"));
-        const videoTrack = options.videoTrackId || (isSecondary && options.videoTrackId ? options.videoTrackId : "V1");
-        const audioTrack = options.audioTrackId || (isSecondary ? "A2" : "A1");
-        
-        return this.addCut(videoId, inSec, outSec, videoTrack, options.timelineStartFrame, {
-            ...options,
-            audioTrackId: audioTrack,
-            crossfadeFrames: options.crossfadeFrames !== undefined ? options.crossfadeFrames : 2,
-            is_speech_cut: true,
-            speaker_id: options.speakerId || null,
-            is_concurrent: !!options.isConcurrent || isSecondary
+        const opts = options && typeof options === "object" ? options : {};
+        const isSecondary = !!(opts.isSecondary || (opts.speakerIndex && opts.speakerIndex > 0) || (opts.speakerOrder === "2"));
+        const videoTrack = opts.videoTrackId || "V1";
+        const audioTrack = opts.audioTrackId || (isSecondary ? "A2" : "A1");
+        const mode = typeof opts.mode === "string" ? opts.mode : null;
+
+        // Retrocompatibilidade estrita: sem mode ou mode === "end", delega exatamente para addCut.
+        if (mode !== "ripple" && mode !== "overwrite") {
+            return this.addCut(videoId, inSec, outSec, videoTrack, opts.timelineStartFrame, {
+                ...opts,
+                audioTrackId: audioTrack,
+                crossfadeFrames: opts.crossfadeFrames !== undefined ? opts.crossfadeFrames : 2,
+                is_speech_cut: true,
+                speaker_id: opts.speakerId || null,
+                is_concurrent: !!opts.isConcurrent || isSecondary
+            });
+        }
+
+        let realVideoId = videoId;
+        let isSub = !!opts.is_subclip;
+        let subId = opts.subclip_id;
+        let subName = opts.name;
+        let hardBounds = !!opts.hard_boundaries;
+
+        if (String(videoId).startsWith("subclip_") || isSub) {
+            const subclips = (typeof window !== "undefined" && typeof window.getProjectSubclips === "function")
+                ? window.getProjectSubclips()
+                : [];
+            const foundSub = subclips.find(s => String(s.id) === String(videoId) || String(s.subclip_id) === String(videoId));
+            if (foundSub && foundSub.parent_video_id) {
+                realVideoId = foundSub.parent_video_id;
+                isSub = true;
+                subId = foundSub.id;
+                if (!subName) subName = foundSub.name || foundSub.title;
+                if (opts.hard_boundaries === undefined) hardBounds = !!foundSub.hard_boundaries;
+            }
+        }
+
+        const catalog = this._getMediaCatalog();
+        const videoObj = (catalog.allVideos || []).find(v => String(v.id) === String(realVideoId))
+            || (catalog.activeVideo && String(catalog.activeVideo.id) === String(realVideoId) ? catalog.activeVideo : null);
+
+        // Checa travas (Track Lock) ANTES de alterar estado ou gravar histórico
+        const isVidLocked = Array.isArray(this.tracks) ? this.tracks.some(t => t.id === videoTrack && t.locked) : false;
+        const isAudLocked = Array.isArray(this.tracks) ? this.tracks.some(t => t.id === audioTrack && t.locked) : false;
+        if (isVidLocked && isAudLocked) {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast("As pistas de vídeo e áudio de destino estão bloqueadas.", "warning");
+            }
+            return null;
+        }
+
+        const destTracks = [];
+        if (!isVidLocked && videoTrack) destTracks.push(videoTrack);
+        if (!isAudLocked && audioTrack) destTracks.push(audioTrack);
+        if (destTracks.length === 0) return null;
+
+        const wasEmptyTimeline = (this._getCuts() || []).length === 0;
+        this._autoConfigureFromFirstVideo(videoObj);
+
+        const fps = this.fps || 24;
+        const inFrame = Math.max(0, Math.round(Number(inSec) * fps));
+        const outFrame = Math.max(inFrame + 1, Math.round(Number(outSec) * fps));
+        const durFrames = outFrame - inFrame;
+        const actualInSec = inFrame / fps;
+        const actualOutSec = outFrame / fps;
+
+        const startFrame = Number.isFinite(opts.timelineStartFrame)
+            ? Math.max(0, Math.round(opts.timelineStartFrame))
+            : Math.max(0, Math.round(this.playheadFrame || 0));
+
+        let rotVal = 0;
+        if (videoObj && typeof videoObj.rotation === "number") {
+            rotVal = ((videoObj.rotation % 360) + 360) % 360;
+        }
+
+        const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const linkId = (!isVidLocked && !isAudLocked && videoTrack && audioTrack) ? `link_${stamp}` : null;
+        const crossfadeFrames = opts.crossfadeFrames !== undefined ? opts.crossfadeFrames : 2;
+        const speakerId = opts.speakerId || null;
+        const isConcurrent = !!opts.isConcurrent || isSecondary;
+
+        let videoCut = null;
+        let audioCut = null;
+
+        this.history.record(() => {
+            const currentCuts = this.conformCuts(this._getCuts() || []);
+            let workingCuts = [...currentCuts];
+            const splitLinkMap = new Map();
+
+            if (mode === "ripple") {
+                workingCuts = this.rippleInsertEmPistasSincronizadas(destTracks, startFrame, durFrames, [], workingCuts, splitLinkMap);
+            } else {
+                for (const trackId of destTracks) {
+                    workingCuts = this.overwriteTimeRange(trackId, startFrame, durFrames, [], workingCuts, splitLinkMap);
+                }
+            }
+
+            if (!isVidLocked && videoTrack) {
+                videoCut = {
+                    id: `cut_${stamp}`,
+                    type: "video",
+                    video_id: realVideoId,
+                    inFrame,
+                    outFrame,
+                    in: actualInSec,
+                    out: actualOutSec,
+                    track: videoTrack,
+                    timelineStartFrame: startFrame,
+                    timeline_start: startFrame / fps,
+                    link_id: linkId,
+                    rotation: rotVal,
+                    effects: rotVal ? [{ type: "transform", rotation: rotVal, scale: 1, x: 0, y: 0 }] : [],
+                    audioTrackId: (!isAudLocked && audioTrack) ? audioTrack : null,
+                    crossfadeFrames,
+                    is_speech_cut: true,
+                    speaker_id: speakerId,
+                    is_concurrent: isConcurrent
+                };
+                if (isSub) {
+                    videoCut.is_subclip = true;
+                    videoCut.subclip_id = subId;
+                    videoCut.parent_video_id = realVideoId;
+                    videoCut.name = subName;
+                    videoCut.hard_boundaries = !!hardBounds;
+                    videoCut.subclip_in_frame = inFrame;
+                    videoCut.subclip_out_frame = outFrame;
+                    videoCut.subclip_in = actualInSec;
+                    videoCut.subclip_out = actualOutSec;
+                }
+                workingCuts.push(videoCut);
+            }
+
+            if (!isAudLocked && audioTrack) {
+                audioCut = {
+                    id: `cut_${stamp}_a`,
+                    type: "video",
+                    video_id: realVideoId,
+                    inFrame,
+                    outFrame,
+                    in: actualInSec,
+                    out: actualOutSec,
+                    track: audioTrack,
+                    timelineStartFrame: startFrame,
+                    timeline_start: startFrame / fps,
+                    link_id: linkId,
+                    crossfadeFrames,
+                    is_speech_cut: true,
+                    speaker_id: speakerId,
+                    is_concurrent: isConcurrent
+                };
+                if (isSub) {
+                    audioCut.is_subclip = true;
+                    audioCut.subclip_id = subId;
+                    audioCut.parent_video_id = realVideoId;
+                    audioCut.name = subName;
+                    audioCut.hard_boundaries = !!hardBounds;
+                    audioCut.subclip_in_frame = inFrame;
+                    audioCut.subclip_out_frame = outFrame;
+                    audioCut.subclip_in = actualInSec;
+                    audioCut.subclip_out = actualOutSec;
+                }
+                workingCuts.push(audioCut);
+            }
+
+            this._setCuts(workingCuts);
+            if (typeof this.validateTransitions === "function") {
+                this.validateTransitions();
+            }
+
+            const createdCut = videoCut || audioCut;
+            const newPlayheadFrame = startFrame + durFrames;
+            if (typeof this.setPlayheadFrame === "function") {
+                this.setPlayheadFrame(newPlayheadFrame);
+            } else {
+                this.playheadFrame = newPlayheadFrame;
+            }
+
+            if (createdCut) {
+                this.selectedClipId = createdCut.id;
+                this.selectedClipIds = new Set([createdCut.id]);
+                this.selectedTrack = createdCut.track;
+                this._emit("timelineClipSelected", createdCut.id);
+            }
         });
+
+        if (typeof window !== "undefined" && window.TIMELINE_INTERACTION && typeof window.TIMELINE_INTERACTION.ensureFrameVisible === "function") {
+            window.TIMELINE_INTERACTION.ensureFrameVisible(startFrame + durFrames);
+        }
+        if (typeof window !== "undefined") {
+            window.activeFocusedPlayer = "program";
+        }
+        if (wasEmptyTimeline) this.zoomToFit();
+
+        return videoCut || audioCut;
     }
 
     /**

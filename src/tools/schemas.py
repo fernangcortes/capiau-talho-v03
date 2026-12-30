@@ -548,3 +548,31 @@ class ExportSequenceSubtitlesArgs(_StrictToolArgs):
     por_palavra: bool = Field(False, description="Se true, emite VTT com tempos por palavra no modo dinâmico.")
     fps_destino: Optional[int] = Field(None, ge=1, le=120, description="FPS destino para retemporização DCP (padrão: o mais próximo da sequência, ex. 29,97 -> 30).")
     idioma: str = Field("pt-BR", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$", description="Código de idioma BCP-47 para o nome/cabeçalho do arquivo (ex.: pt-BR, en).")
+
+
+# ── Vocabulário de nomes e revisão de transcrições (Bloco 4G) ──────────────
+
+
+class RevisarNomesArgs(_StrictToolArgs):
+    project_id: Optional[int] = Field(None, ge=1, description=_PROJECT_ID_DESC)
+    video_id: Optional[int] = Field(None, ge=1, description="Opcional: restringe o relatório de nomes suspeitos a um único vídeo.")
+    incluir_aplicadas: bool = Field(False, description="Se true, inclui também as correções já aplicadas em cada vídeo.")
+
+
+class AplicarCorrecaoNomeArgs(_StrictToolArgs):
+    acao: Literal["trocar_aqui", "trocar_todas", "manter", "nao_e_nome", "desfazer"] = Field(
+        ...,
+        description=(
+            "Ação sobre o nome suspeito: 'trocar_aqui' (só esta ocorrência), 'trocar_todas' (projeto inteiro), "
+            "'manter' (ignorar esta ocorrência), 'nao_e_nome' (adicionar a nunca_trocar) ou 'desfazer' (reverter correcao_id)."
+        ),
+    )
+    project_id: Optional[int] = Field(None, ge=1, description=_PROJECT_ID_DESC)
+    video_id: Optional[int] = Field(None, ge=1, description="ID do vídeo (obrigatório exceto em 'desfazer').")
+    start_time: Optional[float] = Field(None, ge=0.0, description="Início da ocorrência em segundos.")
+    end_time: Optional[float] = Field(None, ge=0.0, description="Fim da ocorrência em segundos.")
+    antes: Optional[str] = Field(None, min_length=1, description="Texto atual na transcrição.")
+    depois: Optional[str] = Field(None, min_length=1, description="Grafia corrigida proposta.")
+    correcao_id: Optional[int] = Field(
+        None, ge=1, description="ID em transcript_correcao (obrigatório em 'desfazer'; opcional nas demais ações)."
+    )

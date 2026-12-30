@@ -234,4 +234,4 @@ def test_documento_do_tipo_creditos_e_aceito(cad, monkeypatch):
     monkeypatch.setattr(P.SemanticSearch, "get_instance", classmethod(lambda cls: Indice()))
     _config(monkeypatch)
     asyncio.run(P.upload_document(1, "credits", None, UploadFile(io.BytesIO("Direção — ANA PRADO".encode()), filename="creditos.txt"), cad))
-    assert cad.execute("SELECT doc_type FROM production_doc").fetchone()[0] == "other"
+    assert cad.execute("SELECT doc_type FROM production_doc").fetchone()[0] == "credits"

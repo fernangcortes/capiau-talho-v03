@@ -441,5 +441,25 @@ TOOL_REGISTRY = ToolRegistry(
             profiles=_FULL_ONLY,
             read_only=True,
         ),
+        # ── Vocabulário de Nomes & Revisão de Transcrições (Bloco 4G) ───────
+        ToolSpec(
+            name="revisar_nomes",
+            description="Lista nomes suspeitos sugeridos, contagem e correções aplicadas em transcrições de um projeto ou vídeo (somente leitura).",
+            args_model=schemas.RevisarNomesArgs,
+            handler=handlers.handle_revisar_nomes,
+            scopes=_MCP_ONLY,
+            profiles=_LITE_AND_FULL,
+            read_only=True,
+        ),
+        ToolSpec(
+            name="aplicar_correcao_nome",
+            description="Aplica decisão sobre nome suspeito na transcrição (trocar_aqui, trocar_todas, manter, nao_e_nome) ou desfaz uma correção aplicada.",
+            args_model=schemas.AplicarCorrecaoNomeArgs,
+            handler=handlers.handle_aplicar_correcao_nome,
+            scopes=_MCP_ONLY,
+            profiles=_FULL_ONLY,
+            read_only=False,
+            requires_confirmation=True,
+        ),
     ]
 )

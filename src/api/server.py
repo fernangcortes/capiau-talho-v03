@@ -26,7 +26,7 @@ from src.core.tasks import TASK_MANAGER
 from src.db.schema import init_db
 from src.db.connection import get_db
 from src.db.repositories.media import MediaRepository
-from src.api.routes import projects, media, narrative, faces, entities, settings, scenes, modelos, mcp, audio_automacao, cor, lotes, timeline_importacao, busca_fala
+from src.api.routes import projects, media, narrative, faces, entities, settings, scenes, modelos, mcp, audio_automacao, cor, lotes, timeline_importacao, busca_fala, vocabulario
 
 # Silencia polling logs repetitivos do uvicorn no terminal
 class EndpointFilter(logging.Filter):
@@ -167,6 +167,7 @@ app.include_router(cor.router)
 app.include_router(lotes.router)
 app.include_router(timeline_importacao.router)
 app.include_router(busca_fala.router)
+app.include_router(vocabulario.router)
 
 @app.get("/api/auth/local-token")
 def get_auth_local_token(request: Request):
