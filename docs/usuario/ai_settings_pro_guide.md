@@ -635,7 +635,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 200 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 205 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -677,6 +677,8 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `asr.speaker_labels` | Identificar falantes (diarização) | ligado |  | pro | both | sim | Separa automaticamente quem está falando (Falante A, Falante B...). Afeta apenas transcrições novas. |
 | `asr.entity_detection` | Detectar nomes e lugares na fala | ligado |  | pro | both | sim | Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas. |
 | `asr.vocabulary` | Ensinar os nomes do projeto ao transcritor | ligado |  | simple | both | sim | Manda junto com o áudio os nomes de pessoas, apelidos e personagens do projeto, para saírem com a grafia certa. Vale na AssemblyAI (+US$ 0,05 por hora de áudio) e no Deepgram. Com qualquer motor, a grafia também é conferida depois, sem custo. |
+| `asr.parakeet_hotwords` | Parakeet: usar hotwords de vocabulário (CPU pesada) | desligado |  | pro | both | sim | Desligado por padrão (greedy_search rápido). Ligado, ativa modified_beam_search com bpe.vocab para priorizar os nomes do projeto no Parakeet TDT — melhora grafia de nomes, mas tem alto custo em CPU. |
+| `vocabulario.nunca_trocar` | Vocabulário: palavras que nunca devem ser trocadas | `[]` |  | pro | both |  | Lista de palavras ignoradas pela revisão automática de grafia e pelas sugestões de nomes suspeitos. |
 | `vad.energy_floor` | VAD: piso de energia | `250.0` | 50.0 a 1000.0 | pro | both | sim | Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições). |
 | `vad.speech_ratio_min` | VAD: proporção mínima de fala | `0.04` | 0.0 a 0.5 | pro | both | sim | Fração mínima do vídeo com fala para o B-roll ser transcrito. |
 | `vad.max_energy_min` | VAD: pico mínimo de energia | `350.0` | 50.0 a 2000.0 | pro | both | sim | Volume de pico mínimo para o B-roll ser considerado com fala. |
@@ -764,6 +766,9 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `legendas.preset_classico` | Legendas: preset clássico padrão | `subtitle_documentario` |  | pro | global |  | ID do preset visual aplicado às legendas geradas no modo clássico. |
 | `legendas.preset_dinamico` | Legendas: preset dinâmico padrão | `subtitle_dinamica_palavra` |  | pro | global |  | ID do preset visual aplicado às legendas geradas no modo karaokê. |
 | `legendas.srt_ao_lado` | Legendas: salvar SRT ao lado do OTIO/XML | ligado |  | pro | global |  | Quando ativo, gera <nome>_legendas.srt junto da exportação OTIO/XML se houver legendas. |
+| `legendas.regras_estilo_desativadas` | Legendas: regras de estilo desativadas | `[]` |  | pro | both |  | IDs de regras de estilo padrão desligadas pelo usuário ou projeto. |
+| `legendas.regras_estilo_ativadas` | Legendas: regras de estilo opcionais ativadas | `[]` |  | pro | both |  | IDs de regras de estilo opcionais (como palavra_repetida_asr ou ne_duplicado) ligadas manualmente. |
+| `legendas.regras_estilo_extras` | Legendas: regras de estilo customizadas | `[]` |  | pro | both |  | Lista de regras de substituição extras adicionadas pelo usuário ou projeto. |
 
 #### Áudio (`audio`)
 

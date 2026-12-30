@@ -122,7 +122,8 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | Edição por texto e assistente de diarização com waveform e desambiguação facial | Beta |
 | Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
-| Transcrição | **Nomes certos na fala**: os créditos colados viram o elenco do projeto, que é ensinado ao transcritor; a grafia é conferida depois, sem IA; apelidos cadastráveis | Beta |
+| Transcrição | **Inserir fala na agulha ou no fim** (`4F` mini-item, `06c2873`): modos `ripple` (empurrar), `overwrite` (sobrescrever) e `end` (no fim) no HUD, bolha e menu de contexto, com Sync Lock e `link_id` | Beta *(rev. `T4` pendente)* |
+| Transcrição | **Vocabulário do Projeto (`4G`, `06c2873`)**: créditos (`doc_type='credits'`), `Referência (fora do projeto)`, revisão/desfazer em `transcript_correcao`, Whisper `initial_prompt`, Parakeet hotwords opt-in (`asr.parakeet_hotwords`), `vocabularioUI.js` e 7 rotas `/api/vocabulario/*` | Beta *(rev. `T4` pendente)* |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Gemini direto no Google (chave do AI Studio, com volta à OpenRouter se falhar) e fotos em lote pela metade do preço | Beta |
 | Visão e rostos | **Refazer em lote**: corrige só os quadros que citam um termo errado, ou refaz os resumos, com custo estimado antes do envio | Beta |
@@ -133,6 +134,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Busca | Busca híbrida semântica + visual (CLIP local), "Encontrar similares" e busca em lote | Estável |
 | Busca | **Palavras exatas na fala**: `"som foi" "câmera foi"` lista todos os trechos em que aquilo foi dito, com o total e reprodução em sequência | Estável |
 | Busca | Busca por pessoa: onde ela aparece, fala ou é citada, pelo nome, apelido ou personagem | Beta |
+| Busca | **Leitor de Documentos (`5J`, `06c2873`)**: nova aba acoplável **Leitor** (`8` abas laterais / `12` totais) com índice de cenas, `Ctrl+F`, copiar trecho, filtro `Documentos`, **Ver mais ocorrências**, cards da aba Docs e links `doc_id:` no Chat | Beta *(rev. `T4` pendente)* |
 | Timeline e NLE | Timeline multipista: gaps, ripple/lift/extract, snapping, Sync Lock, J/L-cuts, marcadores, color labels | Estável |
 | Timeline e NLE | Ferramentas: lâmina, slip, slide, rolling, rate stretch, mão, zoom, seleção por caixa | Estável |
 | Timeline e NLE | Montagem de 3 pontos (Insert e Overwrite), Match Frame bidirecional, subclipes, replace edit, freeze frame | Estável |
@@ -143,6 +145,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Timeline e NLE | Múltiplas timelines em abas, copiar e colar entre abas e clone isolado (IA) para experimentar sem risco | Beta |
 | Legendas | Assistente **Gerar legendas (`Alt+Shift+C`)** com prévia ao vivo, modos clássico (`42×2` / `≤ 17 cps`, snap a cortes, desvio de GC e Libras) e karaokê palavra a palavra | Estável |
 | Legendas | Refino de tempos pela voz respeitando falante (`speaker_id`), filtro anti-alucinação em decodificação única PCM, `24` configurações `legendas.*` e revisão clicável no Índice (`4B-idx`) | Estável |
+| Legendas | **Regras de estilo e nomes suspeitos (`4G.3`/`4G.5`, `06c2873`)**: 6 regras em fonte única (`src/legendas/regras_estilo.json` JS+Python: 4 automáticas + 2 de sugestão), aviso `NOME_SUSPEITO` em legendas/Índice e revisão em `vocabularioUI.js` | Beta *(rev. `T4` pendente)* |
 | Legendas | Exportação no servidor em **8 formatos** (`.srt`, `.vtt` com `por_palavra`, `.ass`, `.srv3` YouTube, DCP SRT/SMPTE/Interop, CC/LSE e `_REVISAO.md`, mais `.srt` ao lado de `.otio`/`.xml`) e **3 tools MCP** (`get/update/export_sequence_subtitles`) | Estável |
 | Áudio | Diagnóstico (LUFS, pico, clipping, ruído) e presets de tratamento renderizados em WAV derivado | Beta |
 | Áudio | Medidor estéreo ao vivo, volume do clipe até +15 dB, keyframes de volume, papel de pista Voz/Música e **Auto-Ducking** | Beta |
@@ -154,7 +157,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Importação | Timeline do Kdenlive (`.kdenlive` direto), Premiere, Resolve e Final Cut (`.otio`, `.xml`, `.fcpxml`, `.edl`), com conferência antes de gravar, mídia offline religável, títulos, marcadores e legendas | Beta |
 | Exportação | Render de MP4 (rascunho e master) com preflight, fila, títulos, stems de áudio e **recibo JSON** de cada exportação; legendas em 8 formatos pelo servidor (`.srt`, `.vtt`, `.ass`, `.srv3`, DCP, CC/LSE, `_REVISAO.md`) | Beta |
 | Agente IA | Agente editor por chat com ghost clips para aprovação e seletor de alternativas (`Alt+A`) | Beta |
-| Agente IA | Servidor MCP (`/mcp`, Streamable HTTP + ponte `stdio` com configurações prontas para vários clientes), WebMCP e ponte ao vivo com a interface | Beta |
+| Agente IA | Servidor MCP (`/mcp`, Streamable HTTP + ponte `stdio` com `lite = 12` e `full = 34`, incluindo `revisar_nomes` e `aplicar_correcao_nome`), WebMCP e ponte ao vivo com a interface | Beta *(tools `4G` c/ rev. `T4` pendente)* |
 | Agente IA | "Mesa de Montagem": timeline-clone em que a IA propõe a montagem (Estágio 3B) | Planejado |
 
 <a id="arquitetura"></a>

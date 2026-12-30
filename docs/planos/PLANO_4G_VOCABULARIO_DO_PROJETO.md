@@ -1,8 +1,8 @@
 # Plano `4G` — Vocabulário do Projeto: nomes certos e regras de estilo na transcrição e nas legendas
 
-> **Status:** Fase 0 concluída em 20–21/12/2026. As decisões do Fernando estão na Seção 2.
-> **Já na `main` (22/12/2026):** nomes ensinados ao motor e grafia conferida (`6abad4a`); importar créditos, conferir contra o cadastro e avisar antes de transcrever (`e129a53`, parte do 4G.1). O documento ainda entra como `other`: o tipo `credits` continua no Gate `H3`.
-> **Quando:** depois do merge do `4B` (Trem 2 → Trem 3).
+> **Status:** Fase 0 concluída em 20–21/12/2026 (decisões na Seção 2). **Implementação finalizada na `main` em `06c2873` (30/12/2026)** — Gate `H3` (`SCHEMA_VERSION = 4`: `doc_type='credits'`, `realm='referencia'`, colunas `regra`/`nivel` em `transcript_correcao`, backup pré-v4 em `data/capiau.db.pre_v4_20261230_164025_508618.bak`), `src/nlp/vocabulario.py`, 7 rotas `/api/vocabulario/*`, regras de estilo em fonte única (`4G.5`: `src/legendas/regras_estilo.json`, 6 regras), Whisper `initial_prompt` e Parakeet hotwords opt-in (`4G.4`), aviso `NOME_SUSPEITO`, `vocabularioUI.js` e opção `Referência (fora do projeto)` (`4G.3`), e tools MCP `revisar_nomes`/`aplicar_correcao_nome` (`lite = 12`, `full = 34`).
+> **Validação:** validado funcionalmente com evidências (`evidencias/2026-12-30_4g-4f-5j/`: `207/207` pytest, `15/16` Node — única falha pré-existente em `player.js:837`, prints reais e timeline ID `73`), **mas ainda falta a revisão cruzada `T4` no Claude Code**.
+> **Entregas anteriores na `main` (22/12/2026):** nomes ensinados ao motor e grafia conferida (`6abad4a`); importar créditos, conferir contra o cadastro e avisar antes de transcrever (`e129a53`, parte do `4G.1`).
 > **Evidências da Fase 0:** `evidencias/2026-12-20_nomes-contexto/` (fora do Git), com `RESUMO.md`, os scripts de medição e os pares rotulados à mão.
 
 ## 1. O problema, medido

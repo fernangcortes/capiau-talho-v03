@@ -19,7 +19,7 @@ O Qdrant embutido do CapIAu-Talho mantém lock exclusivo de arquivo no diretóri
          ▼
   FastAPI (src/api/server.py + src/api/routes/mcp.py + src/mcp/server.py)
          │
-         ├──► TOOL_REGISTRY (src/tools/) ──► Chat interno (17) · MCP lite (11) · MCP full (32)
+         ├──► TOOL_REGISTRY (src/tools/) ──► Chat interno (17) · MCP lite (12) · MCP full (34)
          │          └── Mesmo processo Qdrant + SQLite + RenderCache de áudio (ZERO lock)
          │
          └──► UIBridgeBroker (src/mcp/ui_bridge.py)
@@ -38,8 +38,8 @@ Todas as definições tipadas residem em [`src/tools/schemas.py`](../../src/tool
 | Superfície / Perfil | Quantidade | Escopo de Ferramentas | Proteção |
 | :--- | :---: | :--- | :--- |
 | **Chat interno (`target="chat"`)** | `17` | Leituras, edições e sugestões na ghost track (`16` canônicas + áudio/timeline) | Loopback + token Bearer (`src/api/security.py`) |
-| **MCP `lite` (`?profile=lite`)** | `11` | `get_timeline_state`, `search_media`, `get_transcript`, `analyze_coverage`, `propose_bulk_edit`, `analisar_audio`, `get_project_overview`, `search_visual`, `get_video_segments`, `list_timelines`, `get_sequence_subtitles` | Somente leitura + proposta fantasma (`propose_bulk_edit` só propõe; não grava no SQLite) |
-| **MCP `full` (`?profile=full`)** | `32` | Todas as `11` do `lite` + `13` ações de corte/ácido/áudio/`export_timeline_otio` + **`6` tools `nle_live_*`** + **`2` tools de legenda** (`update_sequence_subtitles`, `export_sequence_subtitles`) | `src/mcp/safety.py` + caminhos restritos |
+| **MCP `lite` (`?profile=lite`)** | `12` | `get_timeline_state`, `search_media`, `get_transcript`, `analyze_coverage`, `propose_bulk_edit`, `analisar_audio`, `get_project_overview`, `search_visual`, `get_video_segments`, `list_timelines`, `get_sequence_subtitles`, `revisar_nomes` | Somente leitura + proposta fantasma (`propose_bulk_edit` só propõe; não grava no SQLite) |
+| **MCP `full` (`?profile=full`)** | `34` | Todas as `12` do `lite` + `13` ações de corte/ácido/áudio/`export_timeline_otio` + **`6` tools `nle_live_*`** + **`2` tools de legenda** (`update_sequence_subtitles`, `export_sequence_subtitles`) + **`1` tool de vocabulário** (`aplicar_correcao_nome`) | `src/mcp/safety.py` + caminhos restritos |
 
 O perfil vale na **execução**, não só na listagem: em uma conexão `lite`, `tools/call` de uma tool exclusiva do `full` responde erro JSON-RPC `-32602` ("indisponível no perfil 'lite'"), e `tools/list` com `params.profile` só pode reduzir o perfil (`full` → `lite`), nunca ampliar. Quando o handler relata falha (`{"ok": false, ...}` ou texto iniciado por `Erro` / `Recusado:`), o resultado sai com `isError: true`; `structuredContent` só é enviado quando o JSON cabe inteiro no limite.
 
@@ -129,3 +129,14 @@ Três ferramentas adicionais em `src/tools/registry.py` conectam agentes externo
 | `get_sequence_subtitles` | `lite` e `full` | Leitura | Lista legendas da timeline salva com tempos, texto, posição (`topo`/`base`), tag de falante e status de revisão. |
 | `update_sequence_subtitles` | `full` | Escrita | Atualiza em lote texto, revisão, posição ou falante de legendas salvas ou cria eventos de som CC/LSE. Ignora no-ops reais (só incrementa `atualizados` e grava `UPDATE ... updated_at` quando há mudança efetiva), recusa edições em pistas `locked: true` (`recusados_pista_travada`) e, ao realocar `tipo == "fala"` para `Legendas 2+`, escolhe o lado oposto com `posY: -42` / `42` (nunca sobrepõe GCs). |
 | `export_sequence_subtitles` | `full` | Leitura / gera texto | Exporta legendas da timeline salva nos 8 formatos suportados por `src/export/subtitles_export.py`: `srt`, `vtt`, `ass`, `srv3`, `dcp_srt`, `smpte_xml`, `interop_xml` e `revisao_md`. |
+
+---
+
+## 7. Ponte MCP de Vocabulário e Revisão de Nomes (Bloco 4G)
+
+Duas ferramentas adicionadas em `06c2873` (30/12/2026) conectam agentes externos ao vocabulário e ao histórico `transcript_correcao` do Bloco `4G` (**validado funcionalmente com evidências em `evidencias/2026-12-30_4g-4f-5j/`, mas ainda falta a revisão cruzada `T4` no Claude Code**):
+
+| Ferramenta | Perfil | Modo | Contrato e Salvaguardas |
+| :--- | :---: | :--- | :--- |
+| `revisar_nomes` | `lite` e `full` | Leitura | Lista nomes suspeitos sugeridos, contagem e correções aplicadas em transcrições de um projeto ou vídeo (somente leitura). |
+| `aplicar_correcao_nome` | `full` | Escrita (`requires_confirmation=True`) | Aplica decisão editorial sobre nome suspeito (`trocar_aqui`, `trocar_todas`, `manter`, `nao_e_nome`) ou desfaz uma correção aplicada (`transcript_correcao`). |
