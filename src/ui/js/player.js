@@ -833,28 +833,32 @@ export class SourcePlayer {
             }, true);
         }
 
-            const ownerDoc = sourceVideoWrapper.ownerDocument || document;
-            ownerDoc.addEventListener("keydown", (e) => {
-                if ((e.key === "Alt" || e.code === "AltLeft" || e.code === "AltRight") && !e.ctrlKey && !e.metaKey) {
-                    if (this._isSourceHovered && !this._isAltPeekActive) {
-                        e.preventDefault();
-                        this.setAltPeek(true);
+            const ownerDoc = sourceVideoWrapper?.ownerDocument || (typeof document !== "undefined" ? document : null);
+            if (ownerDoc && typeof ownerDoc.addEventListener === "function") {
+                ownerDoc.addEventListener("keydown", (e) => {
+                    if ((e.key === "Alt" || e.code === "AltLeft" || e.code === "AltRight") && !e.ctrlKey && !e.metaKey) {
+                        if (this._isSourceHovered && !this._isAltPeekActive) {
+                            e.preventDefault();
+                            this.setAltPeek(true);
+                        }
                     }
-                }
-            });
-            ownerDoc.addEventListener("keyup", (e) => {
-                if (e.key === "Alt" || e.code === "AltLeft" || e.code === "AltRight" || !e.altKey) {
+                });
+                ownerDoc.addEventListener("keyup", (e) => {
+                    if (e.key === "Alt" || e.code === "AltLeft" || e.code === "AltRight" || !e.altKey) {
+                        if (this._isAltPeekActive) {
+                            this.setAltPeek(false);
+                        }
+                    }
+                });
+            }
+            if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+                window.addEventListener("blur", () => {
+                    this._isSourceHovered = false;
                     if (this._isAltPeekActive) {
                         this.setAltPeek(false);
                     }
-                }
-            });
-            window.addEventListener("blur", () => {
-                this._isSourceHovered = false;
-                if (this._isAltPeekActive) {
-                    this.setAltPeek(false);
-                }
-            });
+                });
+            }
 
         const btnInterviewSetThumb = this.el("btn-interview-modal-set-thumb");
         if (btnInterviewSetThumb) {

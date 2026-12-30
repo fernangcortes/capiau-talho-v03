@@ -543,6 +543,11 @@ assert.strictEqual(cutV.link_id, cutA.link_id, "link_id deve ser compartilhado e
 assert.strictEqual(TIMELINE_STATE.playheadFrame, 48, "Playhead deve avançar para 48");
 
 // Caso B: Modo V (Somente Vídeo)
+// Com Sync Lock ligado, A1 acompanharia o ripple (ver autoteste_insercao_sync_lock.mjs).
+const a1Track = TIMELINE_STATE.tracks.find(t => t.id === "A1");
+const prevA1Sync = a1Track ? { sync_locked: a1Track.sync_locked, syncLocked: a1Track.syncLocked } : null;
+if (a1Track) { a1Track.sync_locked = false; a1Track.syncLocked = false; }
+
 STATE.sourceStreamMode = "v";
 TIMELINE_STATE.playheadFrame = 100;
 STATE.activeTimelineCuts = [
@@ -557,6 +562,8 @@ const clipV = TIMELINE_STATE.insertSourceClipAtPlayhead({
     streamMode: "v"
 }, true);
 
+if (a1Track && prevA1Sync) { a1Track.sync_locked = prevA1Sync.sync_locked; a1Track.syncLocked = prevA1Sync.syncLocked; }
+
 assert.ok(clipV, "Inserção em modo V deve ter sucesso");
 assert.strictEqual(clipV.track, "V1", "Corte criado deve estar na pista V1");
 assert.strictEqual(clipV.link_id, null, "Corte somente vídeo não deve ter link_id");
@@ -566,6 +573,11 @@ assert.strictEqual(a1CutsAfterV[0].id, "existing_audio", "Áudio pré-existente 
 assert.strictEqual(TIMELINE_STATE.playheadFrame, 130, "Playhead deve avançar para 130 (100 + 30)");
 
 // Caso C: Modo A (Somente Áudio)
+// Com Sync Lock ligado, V1 acompanharia o ripple (ver autoteste_insercao_sync_lock.mjs).
+const v1Track = TIMELINE_STATE.tracks.find(t => t.id === "V1");
+const prevV1Sync = v1Track ? { sync_locked: v1Track.sync_locked, syncLocked: v1Track.syncLocked } : null;
+if (v1Track) { v1Track.sync_locked = false; v1Track.syncLocked = false; }
+
 STATE.sourceStreamMode = "a";
 TIMELINE_STATE.playheadFrame = 200;
 STATE.activeTimelineCuts = [
@@ -579,6 +591,8 @@ const clipA = TIMELINE_STATE.insertSourceClipAtPlayhead({
     outFrame: 50,
     streamMode: "a"
 }, true);
+
+if (v1Track && prevV1Sync) { v1Track.sync_locked = prevV1Sync.sync_locked; v1Track.syncLocked = prevV1Sync.syncLocked; }
 
 assert.ok(clipA, "Inserção em modo A deve ter sucesso");
 assert.strictEqual(clipA.track, "A1", "Corte retornado deve estar na pista de áudio A1");
