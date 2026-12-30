@@ -98,21 +98,21 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · main @ 7f878d6 (Trem 2 ✅ · 4G começou)</span>
-                            <span class="pl-board__ref">E0–E1 ✅ · E2 4/5 · E3 1/4 · E4 3/10 (4A, 4B, 4C ✅)</span>
+                            <span class="pl-board__eyebrow">Status da obra · main @ 06c2873 (H3 v4 · 4G, 4F mini, 5J · rev. T4 pendente)</span>
+                            <span class="pl-board__ref">E0–E1 ✅ · E2 4/5 · E3 1/4 · E4 4/10* · E5 1/10*</span>
                         </div>
                         <div class="pl-stats">
                             <div class="pl-stat pl-stat--done">
-                                <span class="pl-stat__val" data-count-to="14">14</span>
-                                <span class="pl-stat__lbl">frentes concluídas na main (0A–2D, 3A, 4A, 4B, 4C + Gate H3)</span>
+                                <span class="pl-stat__val" data-count-to="16">16</span>
+                                <span class="pl-stat__lbl">frentes concluídas na main (0A–2D, 3A, 4A–4C, 4G*, 5J* + H3 v4 · *rev. T4 pendente)</span>
                             </div>
                             <div class="pl-stat pl-stat--wip">
                                 <span class="pl-stat__val" data-count-to="1">1</span>
-                                <span class="pl-stat__lbl">em andamento (4G: nomes certos na fala, primeira parte na main)</span>
+                                <span class="pl-stat__lbl">em andamento (4F: mini-item na main, rev. T4 pendente; Roteiro em Fase 0)</span>
                             </div>
                             <div class="pl-stat pl-stat--plan">
-                                <span class="pl-stat__val" data-count-to="29">29</span>
-                                <span class="pl-stat__lbl">frentes planejadas (10 com Fase 0 pendente; 4H com decisões UX ✅)</span>
+                                <span class="pl-stat__val" data-count-to="27">27</span>
+                                <span class="pl-stat__lbl">frentes planejadas (9 com Fase 0 pendente; 4H com decisões UX ✅)</span>
                             </div>
                             <div class="pl-stat pl-stat--all">
                                 <span class="pl-stat__val" data-count-to="44">44</span>
@@ -123,15 +123,15 @@
                         <div class="pl-stagebar">
                             <div class="pl-stagebar__label">
                                 <span>Progresso por estágio (0 → 7)</span>
-                                <span>E0 ✅ · E1 ✅ · E2 4/5 · E3 1/4 · E4 3/10 (4A, 4B, 4C ✅)</span>
+                                <span>E0 ✅ · E1 ✅ · E2 4/5 · E3 1/4 · E4 4/10* · E5 1/10*</span>
                             </div>
                             <div class="pl-stagebar__segments" aria-label="Linha de progresso dos 8 estágios">
                                 <div class="pl-seg pl-seg--done" title="Estágio 0 (0A, 0B, 0C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E0</span></div>
                                 <div class="pl-seg pl-seg--done" title="Estágio 1 (1A, 1B, 1C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E1</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 80%" title="Estágio 2 (4/5 na main): 2A ✅, 2B + IA Local DPDFNet ✅ (T4 backend a6b92eb · H1/H2 liberados pós-4B), 2C ✅, 2D ✅ (abas + clone isolado; T4 integrada); opcional: 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 25%" title="Estágio 3 (1/4): 3A + 3A-web MCP/WebMCP ✅; próximos: 3B–3D"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E3</span></div>
-                                <div class="pl-seg pl-seg--wip" style="--seg-p: 30%" title="Estágio 4 (3/10 na main): 4A Cor Técnica ✅ (56115a8), 4B Legendas Profissionais, Karaokê, 8 formatos, MCP e 4B-idx ✅ (9785ae5, T4 lotes 1–4 OK), 4C Parakeet + alinhamento PT-BR ✅ (ea752a2 · rev. T4 8f76089 · M5/M9 6df44f0 · H4 narrative.py 0808d66 · H5 pendente); em andamento: 4G; planejadas: 4D–4F e 4H–4J (4H decisões UX ✅)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E4</span></div>
-                                <div class="pl-seg pl-seg--plan" title="Estágio 5: Busca, OCR, Capítulos, Visualizações, Campos de Catálogo (5F), Catálogo CSV + PBCore (5G), Planos-sequência (5H), Motores de Embedding (5I) e Leitor de Documentos (5J)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E5</span></div>
+                                <div class="pl-seg pl-seg--wip" style="--seg-p: 40%" title="Estágio 4 (4/10 na main): 4A Cor Técnica ✅ (56115a8), 4B Legendas Profissionais, Karaokê, 8 formatos, MCP e 4B-idx ✅ (9785ae5, T4 lotes 1–4 OK), 4C Parakeet + alinhamento PT-BR ✅ (ea752a2 · rev. T4 8f76089 · M5/M9 6df44f0 · H4 narrative.py 0808d66 · H5 pendente), 4G Vocabulário do Projeto ✅ (06c2873, rev. T4 pendente no Claude Code); em andamento: 4F mini-item (06c2873, rev. T4 pendente; Roteiro de Papel em Fase 0); planejadas: 4D–4E e 4H–4J (4H decisões UX ✅)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E4</span></div>
+                                <div class="pl-seg pl-seg--wip" style="--seg-p: 10%" title="Estágio 5 (1/10 na main): 5J Leitor de Documentos ✅ (06c2873, rev. T4 pendente no Claude Code); planejadas: Busca, OCR, Capítulos, Visualizações, Campos de Catálogo (5F), Catálogo CSV + PBCore (5G), Planos-sequência (5H) e Motores de Embedding (5I)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E5</span></div>
                                 <div class="pl-seg pl-seg--plan" title="Estágio 6: Decisão Calibrada, Cor Criativa, Banco Casa e Motores de Animação (6E)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E6</span></div>
                                 <div class="pl-seg pl-seg--plan" title="Estágio 7: Nuvem, Editorial DNA e GPU Híbrida"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E7</span></div>
                             </div>
@@ -158,7 +158,7 @@
             <ul class="subnav__list">
                 <li><a href="#visao-geral">Visão geral</a></li>
                 <li><a href="#conexoes">Mapa de conexões</a></li>
-                <li><a href="#diario">O que mudou (0A–3A, H3, pesquisa)</a></li>
+                <li><a href="#diario">O que mudou (0A–4G, 5J, H3 v4)</a></li>
                 <li><a href="#explorador">Todos os estágios (0–7)</a></li>
                 <li><a href="#evolucao-indice">Índice em 5 ondas</a></li>
                 <li><a href="#execucao-multiagente">Multiagentes &amp; Worktrees</a></li>
@@ -194,8 +194,8 @@
                     <article class="card pl-pillar" data-reveal data-glow>
                         <p class="pl-pillar__tag text-violet">Estágios 4 &amp; 5 · Olhos &amp; Ouvidos</p>
                         <h3 class="card__title">Cor fiel, legendas, fala, OCR e mapas</h3>
-                        <p class="card__text">HDR→SDR e BT.709 (<code class="inline">4A ✅</code>), <strong>legendas profissionais com karaokê e 8 formatos (<code class="inline">4B ✅</code>)</strong>, transcrição local Parakeet (<code class="inline">4C ✅</code>), vocabulário do projeto (<code class="inline">4G 🟡</code>), <strong>cirurgia de diálogo/room tone (<code class="inline">4H</code>)</strong>, <strong>relatório de proveniência/IA (<code class="inline">4I</code>)</strong>, checador <code class="inline">proofcut</code>, OCR, 5 mapas do acervo e ArcFace real.</p>
-                        <p class="pl-pillar__meta">Status: 4A ✅ · 4B ✅ · 4C ✅ · 4G 🟡 · próximos: 4D–4F, 4H–4J e Estágio 5</p>
+                        <p class="card__text">HDR→SDR e BT.709 (<code class="inline">4A ✅</code>), <strong>legendas profissionais com karaokê e 8 formatos (<code class="inline">4B ✅</code>)</strong>, transcrição local Parakeet (<code class="inline">4C ✅</code>), vocabulário do projeto (<code class="inline">4G ✅*</code>), <strong>leitor de documentos (<code class="inline">5J ✅*</code>)</strong>, mini-item de inserção de fala (<code class="inline">4F 🟡*</code>), <strong>cirurgia de diálogo/room tone (<code class="inline">4H</code>)</strong>, <strong>relatório de proveniência/IA (<code class="inline">4I</code>)</strong>, checador <code class="inline">proofcut</code>, OCR, 5 mapas do acervo e ArcFace real.</p>
+                        <p class="pl-pillar__meta">Status: 4A–4C ✅ · 4G ✅* · 5J ✅* · 4F mini 🟡* (*06c2873, rev. T4 pendente) · próximos: 4D–4F, 4H–4J e 5A–5I</p>
                     </article>
 
                     <article class="card pl-pillar" data-reveal data-glow>
@@ -299,9 +299,9 @@
         <section class="section" id="diario" aria-labelledby="diario-titulo">
             <div class="container">
                 <header class="section-head">
-                    <p class="eyebrow eyebrow--emerald" data-reveal>03 — Diário de obra (0A–4C)</p>
+                    <p class="eyebrow eyebrow--emerald" data-reveal>03 — Diário de obra (0A–4G, 5J)</p>
                     <h2 class="section-title" id="diario-titulo" data-reveal>O que já foi entregue — e <span class="text-gradient">o que mudou no caminho</span></h2>
-                    <p class="lead" data-reveal>Planos mudam quando encontram o código real. Aqui registramos cada bloco já executado até hoje (<code class="inline">0A–2D</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A</code>, <code class="inline">4B ✅ T4 lotes 1–4</code> e <code class="inline">4C ✅</code>), comparando o previsto com o que foi descoberto, corrigido ou adiado de forma consciente.</p>
+                    <p class="lead" data-reveal>Planos mudam quando encontram o código real. Aqui registramos cada bloco já executado até hoje (<code class="inline">0A–2D</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A–4C</code> e <code class="inline">06c2873</code>: Gate <code class="inline">H3 v4</code>, <code class="inline">4G</code>, mini-item <code class="inline">4F</code> e <code class="inline">5J</code> — funcionais com evidências, rev. <code class="inline">T4</code> pendente no Claude Code).</p>
                 </header>
 
                 <div class="pl-diary-grid" id="pl-diary-grid">
@@ -338,9 +338,9 @@
                     <div class="pl-controls__row">
                         <div class="pl-filter-pills" role="group" aria-label="Filtrar por status" id="pl-status-filters">
                             <button class="pl-pill is-active" type="button" data-status-filter="all">Qualquer status</button>
-                            <button class="pl-pill" type="button" data-status-filter="done">✅ Concluídos (14)</button>
+                            <button class="pl-pill" type="button" data-status-filter="done">✅ Concluídos (16)</button>
                             <button class="pl-pill" type="button" data-status-filter="wip">🟡 Em andamento (1)</button>
-                            <button class="pl-pill" type="button" data-status-filter="plan">⏳ Planejados (29)</button>
+                            <button class="pl-pill" type="button" data-status-filter="plan">⏳ Planejados (27)</button>
                         </div>
                         <label class="pl-search">
                             <span class="sr-only">Buscar estágio por termo, arquivo ou ferramenta</span>
@@ -454,7 +454,7 @@
                                 <span class="pl-wave-card__stage">Hotspots H1–H6</span>
                             </div>
                             <h4 class="pl-wave-card__title">Worktrees Simultâneas sem Colisão</h4>
-                            <p class="pl-wave-card__text">As frentes foram organizadas em <strong>6 trens paralelos</strong> (<code class="inline">Trem 1</code> + Gate <code class="inline">H3</code> + <strong><code class="inline">Trem 2</code> 100% encerrados na <code class="inline">main</code> ✅</strong>: <code class="inline">2B</code>, <code class="inline">2D</code>, <code class="inline">4A</code>, <code class="inline">4B</code> em <code class="inline">9785ae5</code> e <code class="inline">4C</code>). Todos os hotspots <code class="inline">H1–H6</code> estão <strong>livres</strong> para as pendências pós-<code class="inline">4B</code> (<code class="inline">2B</code>/<code class="inline">4C</code>), <code class="inline">4G</code> e o <strong>Trem 3</strong> (<code class="inline">3B</code> + <code class="inline">2B-idx</code> + <code class="inline">4D</code>).</p>
+                            <p class="pl-wave-card__text">As frentes foram organizadas em <strong>6 trens paralelos</strong> (<code class="inline">Trem 1</code> + Gate <code class="inline">H3</code> v2/v4 + <strong><code class="inline">Trem 2</code> 100% encerrados na <code class="inline">main</code> ✅</strong>: <code class="inline">2B</code>, <code class="inline">2D</code>, <code class="inline">4A</code>, <code class="inline">4B</code> em <code class="inline">9785ae5</code> e <code class="inline">4C</code>; em <code class="inline">06c2873</code> entraram <code class="inline">4G</code>, mini-item <code class="inline">4F</code> e <code class="inline">5J</code>, aguardando rev. <code class="inline">T4</code> no Claude Code). Todos os hotspots <code class="inline">H1–H6</code> estão <strong>livres</strong> para as pendências pós-<code class="inline">4B</code> (<code class="inline">2B</code>/<code class="inline">4C</code>) e o <strong>Trem 3</strong> (<code class="inline">3B</code> + <code class="inline">2B-idx</code> + <code class="inline">4D</code>).</p>
                             <p class="pl-wave-card__foot">1 arquivo = 1 dono · status_worktrees.py</p>
                         </article>
 
