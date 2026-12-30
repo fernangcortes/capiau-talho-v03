@@ -337,7 +337,11 @@ def get_theme_naming_prompt(clusters_block: str, existing_themes: list = None, p
     existing_block = ""
     if existing_themes:
         titles = "\n".join([f"- {t}" for t in existing_themes])
-        existing_block = f"\nTEMAS JÁ EXISTENTES NO PROJETO (se um cluster corresponder a um destes, reutilize EXATAMENTE o mesmo título):\n{titles}\n"
+        existing_block = (
+            "\nTEMAS JÁ EXISTENTES NO PROJETO (reutilize EXATAMENTE o mesmo título somente se o conteúdo "
+            "da amostra realmente tratar do mesmo assunto; não force o reaproveitamento):\n"
+            f"{titles}\n"
+        )
 
     return get_prompt(
         "theme_naming",

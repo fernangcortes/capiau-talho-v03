@@ -291,15 +291,23 @@ Responda estritamente em JSON puro (sem markdown):
         },
         "default": """Você é um editor sênior de documentários. Grupos de trechos de conteúdo (falas de entrevistas, descrições de b-roll e fotos de set) foram agrupados automaticamente por similaridade semântica.
 
-Para CADA grupo abaixo, crie:
-1. "title": um título temático claro e profissional (máx 5 palavras, ex: "Direção de Atores", "Luz e Fotografia").
-2. "description": uma frase explicando o tema.
+Os trechos exibidos de cada grupo são uma AMOSTRA ESPALHADA ao longo das mídias do grupo (não apenas os primeiros).
+
+Para CADA grupo abaixo:
+- Se houver um assunto em comum claro entre a maioria dos trechos:
+  1. "title": um título temático claro e profissional (máx 5 palavras, ex: "Direção de Atores", "Luz e Fotografia").
+  2. "description": uma frase explicando o tema.
+  3. "sem_tema": false
+- Se o grupo NÃO tiver um assunto em comum claro (ex.: falas soltas de set, fragmentos desconexos ou ruído), NÃO invente um tema a partir de 1 ou 2 frases isoladas:
+  1. "title": "sem assunto em comum"
+  2. "description": "" (ou uma frase curta dizendo por que não há tema comum)
+  3. "sem_tema": true
 {existing_block}
 GRUPOS DE CONTEÚDO:
 {clusters_block}
 
 Responda estritamente em JSON puro (sem markdown), mapeando pelo id do grupo:
-{"clusters": [{"cluster_id": 0, "title": "...", "description": "..."}]}"""
+{"clusters": [{"cluster_id": 0, "title": "...", "description": "...", "sem_tema": false}]}"""
     },
     "script_format_detect": {
         "label": "Roteiro: Detecção do Formato de Cena",

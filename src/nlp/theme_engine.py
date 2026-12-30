@@ -32,8 +32,18 @@ CLUSTER_DISTANCE_THRESHOLD = 0.45
 MIN_ITEM_CHARS = 40   # ignora textos muito curtos (ruído)
 MAX_CLUSTERS = 40     # vagas por rodada para grupos de imagem (mantém os maiores)
 NAMING_BATCH_SIZE = 18  # clusters por chamada de LLM na nomeação (projetos grandes)
+NAMING_SAMPLE_SIZE = 8  # amostra espalhada enviada ao LLM por grupo
 NAMING_ATTEMPTS = 3     # rodadas de nomeação; da segunda em diante, só os grupos sem nome
 NAMING_RETRY_WAIT_S = 3  # pausa antes de cada nova rodada (limite por minuto, queda curta)
+# Títulos que indicam que o grupo não possui assunto em comum
+_NO_THEME_TITLES = frozenset({
+    "sem assunto em comum",
+    "sem tema",
+    "sem assunto",
+    "sem tema em comum",
+    "nenhum tema",
+    "nenhum assunto em comum",
+})
 # Merge de temas: similaridade mínima entre TÍTULOS (embeddings) para fundir
 TITLE_MERGE_THRESHOLD = 0.82
 # Merge de temas: similaridade mínima entre CENTROIDES de conteúdo para fundir
@@ -275,12 +285,72 @@ def _openrouter_error(status: int, body: Any) -> str:
     return f"{motivo} (HTTP {status}{': ' + detalhe if detalhe else ''})"
 
 
-def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Dict[int, Dict[str, str]]:
+def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
+    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+    if denom == 0.0:
+        return 0.0
+    return float(np.dot(a, b) / denom)
+
+
+def _even_indices(total: int, count: int) -> List[int]:
+    if count <= 0 or total <= 0:
+        return []
+    if count >= total:
+        return list(range(total))
+    if count == 1:
+        return [total // 2]
+    return [round(i * (total - 1) / (count - 1)) for i in range(count)]
+
+
+def _sample_cluster_items(cluster_items: List[Dict[str, Any]], max_samples: int = NAMING_SAMPLE_SIZE) -> List[Dict[str, Any]]:
+    """Seleciona amostra espalhada pelas mídias e pela posição dentro de cada mídia."""
+    if len(cluster_items) <= max_samples:
+        return list(cluster_items)
+
+    by_media: Dict[Tuple[Any, Any], List[Dict[str, Any]]] = {}
+    for it in cluster_items:
+        key = (it.get("video_id"), it.get("photo_id"))
+        by_media.setdefault(key, []).append(it)
+
+    media_lists = list(by_media.values())
+    if len(media_lists) >= max_samples:
+        return [media_lists[idx][len(media_lists[idx]) // 2] for idx in _even_indices(len(media_lists), max_samples)]
+
+    quotas = [0] * len(media_lists)
+    remaining = max_samples
+    while remaining > 0:
+        progressed = False
+        for idx, lst in enumerate(media_lists):
+            if quotas[idx] < len(lst):
+                quotas[idx] += 1
+                remaining -= 1
+                progressed = True
+                if remaining == 0:
+                    break
+        if not progressed:
+            break
+
+    sampled: List[Dict[str, Any]] = []
+    for lst, q in zip(media_lists, quotas):
+        for pos in _even_indices(len(lst), q):
+            sampled.append(lst[pos])
+    return sampled
+
+
+def _is_no_theme_response(entry: Dict[str, Any]) -> bool:
+    """Identifica resposta explícita de grupo sem assunto em comum (sem confundir falha/vazio)."""
+    if entry.get("sem_tema") is True or entry.get("no_theme") is True or entry.get("sem_assunto") is True:
+        return True
+    norm = _normalize_title(str(entry.get("title") or ""))
+    return norm in _NO_THEME_TITLES
+
+
+def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Dict[int, Dict[str, Any]]:
     """Nomeia TODOS os clusters ou lança ThemeNamingError com o motivo.
 
     Os que ficarem sem nome são pedidos de novo, sozinhos, até NAMING_ATTEMPTS rodadas.
     """
-    names: Dict[int, Dict[str, str]] = {}
+    names: Dict[int, Dict[str, Any]] = {}
     motivo = ""
     for tentativa in range(NAMING_ATTEMPTS):
         faltam = {cid: itens for cid, itens in clusters.items() if cid not in names}
@@ -289,7 +359,7 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
         if tentativa:
             print(f"[THEME] {len(faltam)} grupos sem nome. Nova tentativa ({tentativa + 1}/{NAMING_ATTEMPTS})...")
             time.sleep(NAMING_RETRY_WAIT_S)
-        titulos = list(existing_titles) + [n["title"] for n in names.values()]
+        titulos = list(existing_titles) + [n["title"] for n in names.values() if not n.get("sem_tema") and n.get("title")]
         novos, motivo = _request_cluster_names(faltam, titulos, project_id)
         names.update(novos)
 
@@ -300,7 +370,7 @@ def _name_clusters_llm(clusters: Dict[int, List[Dict[str, Any]]], existing_title
     return names
 
 
-def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Tuple[Dict[int, Dict[str, str]], str]:
+def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_titles: List[str], project_id: Optional[int] = None) -> Tuple[Dict[int, Dict[str, Any]], str]:
     """Uma rodada de nomeação: (nomes obtidos, motivo da última falha ou "").
 
     Em lotes de NAMING_BATCH_SIZE para escalar a projetos com muitos clusters
@@ -313,7 +383,7 @@ def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_t
 
     NAMING_BATCH_SIZE = S.get("themes.naming_batch_size")
     cluster_ids = list(clusters.keys())
-    result: Dict[int, Dict[str, str]] = {}
+    result: Dict[int, Dict[str, Any]] = {}
     motivo = ""
 
     for batch_start in range(0, len(cluster_ids), NAMING_BATCH_SIZE):
@@ -321,7 +391,7 @@ def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_t
         blocks = []
         for cid in batch_ids:
             cluster_items = clusters[cid]
-            samples = [it["text"][:280] for it in cluster_items[:6]]
+            samples = [it["text"][:280] for it in _sample_cluster_items(cluster_items)]
             sample_lines = "\n".join([f'  - "{s}"' for s in samples])
             blocks.append(f"[Grupo {cid} | {len(cluster_items)} trechos]:\n{sample_lines}")
 
@@ -358,14 +428,22 @@ def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_t
             for c in data.get("clusters", []):
                 try:
                     cid = int(c["cluster_id"])
+                    if cid not in batch_ids:
+                        continue
+                    description = str(c.get("description") or "").strip()
+                    if _is_no_theme_response(c):
+                        result[cid] = {"title": "", "description": description, "sem_tema": True}
+                        continue
                     title = str(c.get("title") or "").strip()
-                    # Sem título, ou com número de grupo de outro lote: continua sem nome
-                    if title and cid in batch_ids:
-                        result[cid] = {"title": title, "description": str(c.get("description") or "").strip()}
+                    # Sem título (e sem flag explícita de sem_tema): continua sem nome
+                    if title:
+                        result[cid] = {"title": title, "description": description, "sem_tema": False}
                 except Exception:
                     continue
             # Títulos recém-criados também valem como "existentes" para os próximos lotes
-            existing_titles = list(existing_titles) + [v["title"] for v in result.values() if v.get("title")]
+            existing_titles = list(existing_titles) + [
+                v["title"] for v in result.values() if not v.get("sem_tema") and v.get("title")
+            ]
         except requests.Timeout:
             motivo = "a OpenRouter demorou demais para responder"
             print(f"[THEME] Falha LLM na nomeação no lote {batch_start}: {motivo}")
@@ -395,22 +473,50 @@ def _load_existing_themes(conn) -> List[Dict[str, Any]]:
     return themes
 
 
+def _unique_theme_title(cursor, project_id: int, title: str) -> str:
+    """Garante título único no projeto sem misturar grupos com conteúdos incompatíveis."""
+    base = (title or "").strip()
+    candidate = base
+    suffix = 2
+    while True:
+        cursor.execute(
+            "SELECT 1 FROM theme WHERE project_id = ? AND LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1",
+            (project_id, candidate),
+        )
+        if cursor.fetchone() is None:
+            return candidate
+        candidate = f"{base} ({suffix})"
+        suffix += 1
+
+
 def _match_existing_theme(centroid: np.ndarray, title: str, existing: List[Dict[str, Any]], project_id: int) -> Optional[int]:
-    """Retorna o ID de um tema existente equivalente (por título exato ou centroide próximo)."""
+    """Retorna o ID de um tema existente equivalente somente quando o conteúdo também combina.
+
+    Título igual (normalizado) só soma ao tema se a similaridade de centroide atingir
+    ``themes.match_threshold``. Sem título igual, mantém o limiar mais alto (+0.15).
+    """
     S = SettingsService.get_settings(project_id)
     THEME_MATCH_THRESHOLD = S.get("themes.match_threshold")
-    title_lower = (title or "").strip().lower()
-    for t in existing:
-        if t["project_id"] != project_id:
-            continue
-        if title_lower and t["title"].strip().lower() == title_lower:
-            return t["id"]
+    norm_title = _normalize_title(title)
+
+    if norm_title:
+        best_title_id, best_title_sim = None, -1.0
+        for t in existing:
+            if t["project_id"] != project_id or t["centroid"] is None:
+                continue
+            if _normalize_title(t["title"]) != norm_title:
+                continue
+            sim = _cosine_sim(t["centroid"], centroid)
+            if sim > best_title_sim:
+                best_title_sim, best_title_id = sim, t["id"]
+        if best_title_id is not None and best_title_sim >= THEME_MATCH_THRESHOLD:
+            return best_title_id
+
     best_id, best_sim = None, 0.0
     for t in existing:
         if t["project_id"] != project_id or t["centroid"] is None:
             continue
-        denom = (np.linalg.norm(t["centroid"]) * np.linalg.norm(centroid)) or 1.0
-        sim = float(np.dot(t["centroid"], centroid) / denom)
+        sim = _cosine_sim(t["centroid"], centroid)
         if sim > best_sim:
             best_sim, best_id = sim, t["id"]
     if best_id is not None and best_sim >= THEME_MATCH_THRESHOLD + 0.15:
@@ -446,6 +552,7 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
 
     created_themes = []
     total_segments = 0
+    skipped_no_theme = 0
 
     with get_db() as conn:
         cursor = conn.cursor()
@@ -458,35 +565,44 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
         cursor.execute("DELETE FROM theme_segment WHERE project_id = ? AND origem = 'auto'", (project_id,))
 
         for cid, idxs in clusters.items():
+            name_entry = names[cid]
+            if name_entry.get("sem_tema"):
+                skipped_no_theme += 1
+                print(f"[THEME] Cluster {cid} ({len(idxs)} trechos) deixado sem tema (sem assunto em comum).")
+                continue
+
             centroid = vectors[idxs].mean(axis=0)
             norm = np.linalg.norm(centroid) or 1.0
             centroid = centroid / norm
 
-            title = names[cid]["title"]
-            description = names[cid].get("description", "")
+            title = name_entry["title"]
+            description = name_entry.get("description", "")
 
             theme_id = _match_existing_theme(centroid, title, existing, project_id)
             if theme_id is None:
-                # add_theme com dedupe por título dentro do projeto
-                cursor.execute("SELECT id FROM theme WHERE project_id = ? AND title = ?", (project_id, title))
-                row = cursor.fetchone()
-                if row:
-                    theme_id = row["id"]
-                else:
-                    try:
-                        cursor.execute(
-                            "INSERT INTO theme (project_id, title, description, embedding) VALUES (?, ?, ?, ?)",
-                            (project_id, title, description, json.dumps(centroid.tolist()))
-                        )
-                        theme_id = cursor.lastrowid
-                    except Exception:
-                        # Título colide com tema de outro projeto (UNIQUE global legado): sufixa
-                        title = f"{title} ({project_id})"
-                        cursor.execute(
-                            "INSERT INTO theme (project_id, title, description, embedding) VALUES (?, ?, ?, ?)",
-                            (project_id, title, description, json.dumps(centroid.tolist()))
-                        )
-                        theme_id = cursor.lastrowid
+                title = _unique_theme_title(cursor, project_id, title)
+                try:
+                    cursor.execute(
+                        "INSERT INTO theme (project_id, title, description, embedding) VALUES (?, ?, ?, ?)",
+                        (project_id, title, description, json.dumps(centroid.tolist()))
+                    )
+                    theme_id = cursor.lastrowid
+                except Exception:
+                    # Título colide com tema de outro projeto (UNIQUE global legado): sufixa
+                    title = _unique_theme_title(cursor, project_id, f"{title} ({project_id})")
+                    cursor.execute(
+                        "INSERT INTO theme (project_id, title, description, embedding) VALUES (?, ?, ?, ?)",
+                        (project_id, title, description, json.dumps(centroid.tolist()))
+                    )
+                    theme_id = cursor.lastrowid
+                existing.append({
+                    "id": theme_id,
+                    "project_id": project_id,
+                    "title": title,
+                    "description": description,
+                    "centroid": centroid,
+                    "pinned": 0,
+                })
                 print(f"[THEME] Tema catalogado: \"{title}\" (ID {theme_id}, {len(idxs)} segmentos)")
             else:
                 # Atualiza centroide/descrição do tema reaproveitado (se não fixado)
@@ -535,8 +651,14 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
     removed = cleanup_empty_themes(project_id)
 
     print(f"[THEME] Clustering v2 concluído: {len(created_themes)} temas, {total_segments} segmentos, "
-          f"{merged} fusões, {removed} temas órfãos removidos.")
-    return {"themes": created_themes, "segments": total_segments, "merged": merged, "removed": removed}
+          f"{skipped_no_theme} sem tema, {merged} fusões, {removed} temas órfãos removidos.")
+    return {
+        "themes": created_themes,
+        "segments": total_segments,
+        "sem_tema": skipped_no_theme,
+        "merged": merged,
+        "removed": removed,
+    }
 
 
 # ── Fusão e limpeza de temas ─────────────────────────────────────────────────
@@ -556,8 +678,8 @@ def merge_similar_themes(project_id: int) -> int:
     Trabalho' vs '... e Ambiente de Gravação').
 
     Critérios de fusão (union-find):
-    - título normalizado idêntico; OU
-    - similaridade de embedding entre TÍTULOS >= TITLE_MERGE_THRESHOLD; OU
+    - (título normalizado idêntico OU similaridade entre TÍTULOS >= TITLE_MERGE_THRESHOLD)
+      E similaridade entre CENTROIDES de conteúdo >= THEME_MATCH_THRESHOLD; OU
     - similaridade entre CENTROIDES de conteúdo >= CENTROID_MERGE_THRESHOLD.
 
     O tema canônico de cada grupo é o fixado (pinned) ou o com mais segmentos.
@@ -565,6 +687,7 @@ def merge_similar_themes(project_id: int) -> int:
     Retorna o número de temas absorvidos.
     """
     S = SettingsService.get_settings(project_id)
+    THEME_MATCH_THRESHOLD = S.get("themes.match_threshold")
     TITLE_MERGE_THRESHOLD = S.get("themes.title_merge_threshold")
     CENTROID_MERGE_THRESHOLD = S.get("themes.centroid_merge_threshold")
     with get_db() as conn:
@@ -612,13 +735,12 @@ def merge_similar_themes(project_id: int) -> int:
             same_norm = themes[i]["norm_title"] and themes[i]["norm_title"] == themes[j]["norm_title"]
             title_sim = float(np.dot(title_vectors[i], title_vectors[j]))
 
-            centroid_sim = -1.0
-            if themes[i]["centroid"] is not None and themes[j]["centroid"] is not None:
-                ci, cj = themes[i]["centroid"], themes[j]["centroid"]
-                denom = (np.linalg.norm(ci) * np.linalg.norm(cj)) or 1.0
-                centroid_sim = float(np.dot(ci, cj) / denom)
+            has_both_centroids = themes[i]["centroid"] is not None and themes[j]["centroid"] is not None
+            centroid_sim = _cosine_sim(themes[i]["centroid"], themes[j]["centroid"]) if has_both_centroids else -1.0
 
-            if same_norm or title_sim >= TITLE_MERGE_THRESHOLD or centroid_sim >= CENTROID_MERGE_THRESHOLD:
+            title_match = bool(same_norm or title_sim >= TITLE_MERGE_THRESHOLD)
+            content_match = has_both_centroids and centroid_sim >= THEME_MATCH_THRESHOLD
+            if (title_match and content_match) or (has_both_centroids and centroid_sim >= CENTROID_MERGE_THRESHOLD):
                 union(i, j)
 
     # Agrupa por raiz

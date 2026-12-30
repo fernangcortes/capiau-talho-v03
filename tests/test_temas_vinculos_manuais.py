@@ -165,7 +165,7 @@ def test_migracao_2_para_3_marca_antigos_como_auto_e_e_idempotente(tmp_path):
 
 def _cenario_rodada(banco):
     tema(banco, 1, "Fotografia", eixo=0, descricao="a luz do set")
-    tema(banco, 2, "Roteiro", fixado=1, eixo=1, descricao="minha descrição")
+    tema(banco, 2, "Roteiro", fixado=1, eixo=2, descricao="minha descrição")
     seg(banco, 1, 10, 0, 1, "auto")            # será refeito
     seg(banco, 1, 11, 50, 51, "manual")        # fica
     seg(banco, 2, 11, 60, 61, "manual")        # fica no tema fixado
@@ -257,8 +257,11 @@ def test_atribuicao_incremental_respeita_a_exclusao(motor, monkeypatch):
 
 def test_dois_fixados_ligados_por_um_terceiro_nenhum_some(motor, monkeypatch):
     tema(motor, 1, "Cenografia", fixado=1, eixo=0)
-    tema(motor, 2, "Cenografia e Arte", fixado=0, eixo=1)
-    tema(motor, 3, "Arte", fixado=1, eixo=2)
+    motor.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) VALUES (?, ?, ?, ?, ?, ?)",
+        (2, 1, "Cenografia e Arte", "desc", json.dumps(((_vec(0) + _vec(1)) / np.sqrt(2)).tolist()), 0),
+    )
+    tema(motor, 3, "Arte", fixado=1, eixo=1)
     seg(motor, 1, 10, 0, 1, "manual")
     seg(motor, 3, 10, 5, 6, "manual")
     motor.commit()
@@ -405,7 +408,7 @@ def test_juntar_com_transcricoes_ligadas_aos_dois_temas(banco):
 
 def test_a_fusao_automatica_tambem_leva_manuais_e_exclusoes(motor, monkeypatch):
     tema(motor, 1, "Fotografia", eixo=0)
-    tema(motor, 2, "fotografia ", eixo=1)     # mesmo título normalizado: a rodada junta
+    tema(motor, 2, "fotografia ", eixo=0)     # mesmo título normalizado e mesmo conteúdo: a rodada junta
     seg(motor, 1, 10, 0, 1, "auto")
     seg(motor, 2, 11, 5, 6, "manual")
     seg(motor, 2, 11, 7, 8, "auto")
