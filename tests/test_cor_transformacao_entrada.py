@@ -208,6 +208,7 @@ def test_hdr_desligado_pelo_usuario_avisa(tmp_path):
 def test_list_videos_preserva_proxy_path_sdr_e_expoe_cor_estado(monkeypatch):
     from src.api.routes import media as media_routes
     from src.db.repositories.media import MediaRepository
+    from src.db.repositories.narrative import NarrativeRepository
     from src.services.s3_service import S3Service
 
     spec_hlg, _ = tr.especificacao(HLG)
@@ -218,6 +219,7 @@ def test_list_videos_preserva_proxy_path_sdr_e_expoe_cor_estado(monkeypatch):
         {"id": 3, "title": "HDR sem proxy", "color_transfer": "arib-std-b67"},
     ]
     monkeypatch.setattr(MediaRepository, "list_videos", lambda _conn, _pid: [dict(v) for v in videos_fake])
+    monkeypatch.setattr(NarrativeRepository, "get_overlapping_utterances_by_project", lambda _conn, _pid: {})
     monkeypatch.setattr(media_routes, "_scan_dir_names", lambda _d: {"proxy_vid_1.mp4", "proxy_vid_2.mp4"})
 
     class _S3Off:

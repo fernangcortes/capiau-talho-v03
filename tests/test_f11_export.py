@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 from src.db.repositories.projects import ProjectRepository
+from src.db.schema import SCHEMA_SQL
 from src.export.otio_export import _media_target_url
 
 
@@ -92,16 +93,11 @@ class TestListagemDeTimelines(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("""
-            CREATE TABLE timeline (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                project_id INTEGER NOT NULL,
-                name TEXT,
-                description TEXT,
-                sequence_json TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+        self.conn.executescript(SCHEMA_SQL)
+        self.conn.executemany(
+            "INSERT INTO project (id, name) VALUES (?, ?)",
+            [(7, "Projeto 7"), (99, "Projeto 99")],
+        )
         self.conn.executemany(
             "INSERT INTO timeline (project_id, name, description, sequence_json) VALUES (?, ?, ?, ?)",
             [

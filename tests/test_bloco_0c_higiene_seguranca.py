@@ -267,5 +267,8 @@ def test_docs_sincronia_bloco_0c():
     assert "docs/Pesquisas/" not in gitignore
 
     face_pipe = (RAIZ / "src" / "vision" / "face_pipeline.py").read_text(encoding="utf-8")
-    assert "SCRFD + ArcFace 512-d" in face_pipe
+    # Corrigido em a3bf820: o pipeline principal segue em YuNet + SFace 128-d (ArcFace 512-d só com w600k_mbf.onnx).
+    assert "Tier 0: backend local" in face_pipe
+    assert "YuNet + SFace 128-d" in face_pipe
+    assert "SCRFD + ArcFace 512-d" not in face_pipe
     assert "Tier 0: YuNet + SFace" not in face_pipe

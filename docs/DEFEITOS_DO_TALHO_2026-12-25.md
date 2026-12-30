@@ -285,10 +285,10 @@ Pedido do usuário: salvar para investigar depois. Rodada em `21e0f34`, comparad
 
 | Teste | O erro | Suspeita |
 |---|---|---|
-| `test_render_recursos_editor.py` (27) e `test_render_in_out_proxies_matte.py` (1) | `table timeline has no column named kind` | O próprio teste cria a tabela `timeline` à mão (linhas 51 e 164), sem a coluna `kind`. Trocar pela criação oficial do banco. **Enquanto isso, fundo colorido, mesclagem e camada de ajuste na exportação ficam sem essa proteção** |
-| `test_f11_export.py`, listagem de timelines (4) | `no such column: kind` | A mesma |
-| `test_cor_transformacao_entrada.py` (1) | Esperava `proxy`, veio `original` | Não investigada. Pode ser defeito de verdade: olhar primeiro |
-| `test_bloco_0c_higiene_seguranca.py` (1) | Procura um texto que não está mais no arquivo | Teste desatualizado |
+| `test_render_recursos_editor.py` (27) e `test_render_in_out_proxies_matte.py` (1) | `table timeline has no column named kind` | **Resolvido em 30/12/2026:** `test_render_in_out_proxies_matte.py` já passava (`6/6`); em `test_render_recursos_editor.py`, as 2 criações manuais de `timeline` passaram a usar `SCHEMA_SQL` (`27` falhas → `0`) |
+| `test_f11_export.py`, listagem de timelines (4) | `no such column: kind` | **Resolvido em 30/12/2026:** `TestListagemDeTimelines.setUp` passou a usar `SCHEMA_SQL` (`4` falhas → `0`) |
+| `test_cor_transformacao_entrada.py` (1) | Esperava `proxy`, veio `original` (em 30/12: `AttributeError: 'NoneType' object has no attribute 'cursor'` em `get_overlapping_utterances_by_project`) | **Resolvido em 30/12/2026:** mock de `NarrativeRepository.get_overlapping_utterances_by_project` adicionado em `test_list_videos_preserva_proxy_path_sdr_e_expoe_cor_estado` (`1` falha → `0`) |
+| `test_bloco_0c_higiene_seguranca.py` (1) | Procura um texto que não está mais no arquivo | **Resolvido em 30/12/2026:** `test_docs_sincronia_bloco_0c` atualizado para refletir a docstring fiel do Tier 0 corrigida em `a3bf820` (`YuNet + SFace 128-d`) |
 | `test_modelos_locais.py` (1) | Pede o `.venv-nemo` antes | Ambiente deste computador |
 | `test_navegador_lancador.py` (1) e `test_render_titulos_regressao.py` (1) | Tempo acima de 100 ms; falha só na rodada inteira | Computador carregado |
 | Interface: `3point_editing`, `tema_tokens`, `timeline_io` | `addEventListener is not a function`; 20 cores fora do padrão; `Unexpected token 'export'` | O primeiro e o último parecem do teste; o do meio é cor escrita direto |

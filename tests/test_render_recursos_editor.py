@@ -21,6 +21,7 @@ import pytest
 
 from src.api.routes import narrative
 from src.api.schemas import TimelineCreate
+from src.db.schema import SCHEMA_SQL
 from src.export.video_render import grafo_audio, grafo_video, modelo
 
 FPS = 30.0
@@ -45,11 +46,16 @@ def _payload_ui(clipe: dict) -> dict:
     return corpo
 
 
-def _salvar_e_ler(clipes, pistas=None):
+def _criar_banco():
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE timeline (id INTEGER PRIMARY KEY, project_id INTEGER, "
-                 "name TEXT, description TEXT, sequence_json TEXT, created_at TEXT)")
+    conn.executescript(SCHEMA_SQL)
+    conn.execute("INSERT INTO project (id, name) VALUES (1, 'auditoria')")
+    return conn
+
+
+def _salvar_e_ler(clipes, pistas=None):
+    conn = _criar_banco()
     corpo = TimelineCreate(name="auditoria", cuts=[_payload_ui(c) for c in clipes],
                            tracks=pistas or PISTAS, fps=FPS)
     tid = narrative.save_timeline(corpo, conn)["timeline_id"]
@@ -159,10 +165,7 @@ def test_campos_do_editor_sobrevivem_ao_salvamento():
               _video("sub", 8.0, 40.0, 44.0, is_subclip=True, parent_video_id=1,
                      hard_boundaries=True, disabled=True),
               titulo]
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE timeline (id INTEGER PRIMARY KEY, project_id INTEGER, "
-                 "name TEXT, description TEXT, sequence_json TEXT, created_at TEXT)")
+    conn = _criar_banco()
     corpo = TimelineCreate(name="t", cuts=[_payload_ui(c) for c in clipes],
                            tracks=PISTAS, fps=FPS)
     tid = narrative.save_timeline(corpo, conn)["timeline_id"]
