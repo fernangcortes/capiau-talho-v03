@@ -339,12 +339,115 @@ def test_alinhar_ctc_ptbr_cache_limite_duracao_e_vocab_vazio(monkeypatch, tmp_pa
     with pytest.raises(ValueError, match="120"):
         AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "ab")
 
-    # 2. Vocab vazio (só números/pontuação) -> saída proporcional/monotônica e cacheia modelo
+    # 2. Só números/pontuação -> recusa (nunca tempos inventados) e cacheia o modelo
     monkeypatch.setattr(AL, "_carregar_trecho_16k", lambda *a, **kw: np.zeros(16000 * 2, dtype=np.float32))
-    r1 = AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "2026 — 2027", inicio_s=1.0, fim_s=3.0)
+    with pytest.raises(ValueError, match="nenhuma letra"):
+        AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "2026 — 2027", inicio_s=1.0, fim_s=3.0)
     r2 = AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "ab 2026 ab", inicio_s=1.0, fim_s=3.0)
     assert calls == {"proc": 1, "model": 1}
-    assert len(r1) == 3 and r1[0]["start_time"] == 1.0
-    assert all(r1[i]["start_time"] >= r1[i - 1]["start_time"] for i in range(1, len(r1)))
     assert len(r2) == 3
     assert all(r2[i]["start_time"] >= r2[i - 1]["start_time"] for i in range(1, len(r2)))
+
+
+# -- 6b. O modo neural ouve o áudio (vocabulário só de maiúsculas e silêncio do modelo) -----
+
+VOCAB_REAL = {"": 0, "<pad>": 1, "</s>": 2, "<unk>": 3, "|": 4, "O": 5, "L": 6, "Á": 7, "S": 8, "I": 9, "M": 10}
+
+
+def _ctc_com_vocab_real(monkeypatch, tmp_path, quadros):
+    """Modelo falso com o desenho do ``wav2vec2_ctc_ptbr`` real: letras MAIÚSCULAS, silêncio
+    0 na configuração do modelo e 1 no tokenizer. ``quadros``: símbolo ouvido a cada 20 ms."""
+    import torch
+
+    logits = torch.full((1, len(quadros), len(VOCAB_REAL)), -10.0)
+    for t, simbolo in enumerate(quadros):
+        logits[0, t, VOCAB_REAL[simbolo]] = 10.0
+    tok = types.SimpleNamespace(pad_token_id=1, word_delimiter_token="|", get_vocab=lambda: dict(VOCAB_REAL))
+
+    class _Proc:
+        tokenizer = tok
+
+        def __call__(self, amostras, **_k):
+            return types.SimpleNamespace(input_values=amostras)
+
+    class _Model:
+        config = types.SimpleNamespace(pad_token_id=0)
+
+        def __call__(self, _x):
+            return types.SimpleNamespace(logits=logits)
+
+    monkeypatch.setitem(sys.modules, "transformers", types.SimpleNamespace(AutoProcessor=None, AutoModelForCTC=None))
+    monkeypatch.setattr(ML, "exigir", lambda mid: None)
+    monkeypatch.setattr(ML, "pasta_do_modelo", lambda mid: tmp_path)
+    monkeypatch.setattr(AL, "_ctc_modelos", {str(tmp_path): (_Proc(), _Model())})
+    monkeypatch.setattr(AL, "_carregar_trecho_16k", lambda *a, **k: np.zeros(len(quadros) * 320, dtype=np.float32))
+
+
+def test_ctc_usa_vocabulario_maiusculo_e_silencio_do_modelo(monkeypatch, tmp_path):
+    # 1 s de silêncio, "Olá", 1 s de silêncio, "sim": dividir por tamanho erraria por ~1 s.
+    quadros = [""] * 50 + ["O", "L", "Á"] + [""] * 25 + ["|"] + [""] * 24 + ["S", "I", "M"] + [""] * 10
+    _ctc_com_vocab_real(monkeypatch, tmp_path, quadros)
+    r = AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "Olá, sim", inicio_s=0.0, fim_s=len(quadros) * 0.02)
+    assert [(p["word"], p["start_time"], p["end_time"]) for p in r] == [("Olá,", 1.0, 1.06), ("sim", 2.06, 2.12)]
+    # Com o silêncio errado (o do tokenizer) a nota despencaria.
+    assert all(p["confidence"] > 0.9 for p in r)
+
+
+def test_ctc_recusa_audio_que_termina_antes_do_trecho(monkeypatch, tmp_path):
+    _ctc_com_vocab_real(monkeypatch, tmp_path, ["O", "L", "Á"] + [""] * 47)  # 1 s de áudio
+    with pytest.raises(ValueError, match="termina antes"):
+        AL.alinhar_ctc_ptbr(tmp_path / "x.wav", "Olá sim", inicio_s=0.0, fim_s=8.0)
+
+
+def test_edicao_neural_mantem_confianca_da_transcricao(monkeypatch, tmp_path):
+    audio = tmp_path / "x.wav"
+    audio.write_bytes(b"x")
+    monkeypatch.setattr(ML, "baixado", lambda m: True)
+    monkeypatch.setattr(AL, "alinhar_ctc_ptbr", lambda *a, **k: [
+        {"word": w, "start_time": i, "end_time": i + 0.5, "speaker_id": "A", "confidence": 0.2}
+        for i, w in enumerate(["Olá", "gente"])
+    ])
+    antigas = [{"word": "Olá", "start_time": 0, "end_time": 0.5, "confidence": 0.93},
+               {"word": "pessoal", "start_time": 1, "end_time": 1.5, "confidence": 0.88}]
+    pals, modo = AL.realinhar_trecho(audio, antigas, "Olá gente", 0.0, 1.5, "A", usar_neural=True)
+    assert modo == "ctc_ptbr"
+    assert [p["confidence"] for p in pals] == [0.93, 1.0]
+
+
+# -- 7. settings_registry.py: asr.forced_aligner (pendência T4 4C / H5) --------------------
+
+def test_settings_registry_expoe_asr_forced_aligner(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes import settings as settings_routes
+    from src.services.settings_registry import get_registry_map, validate_value
+    from src.services.settings_service import SettingsService
+    from tests.auth_helpers import auth_headers
+
+    reg = get_registry_map()
+    assert "asr.forced_aligner" in reg
+    entry = reg["asr.forced_aligner"]
+    assert entry["default"] == "lcs_energia"
+    assert entry["enum"] == ["lcs_energia", "ctc_ptbr"]
+    assert entry["category"] == "transcription"
+    assert set(entry["enum"]) == set(entry["enum_labels"])
+    assert "asr.forced_aligner=ctc_ptbr" in ML.CATALOGO["wav2vec2_ctc_ptbr"].configuracao
+
+    assert validate_value("asr.forced_aligner", "lcs_energia") == (True, "lcs_energia")
+    assert validate_value("asr.forced_aligner", "ctc_ptbr") == (True, "ctc_ptbr")
+    ok_bad, _ = validate_value("asr.forced_aligner", "invalido")
+    assert ok_bad is False
+
+    monkeypatch.setattr(SettingsService, "_load_global", staticmethod(lambda: {}))
+    monkeypatch.setattr(SettingsService, "_load_project", staticmethod(lambda pid: {}))
+    app = FastAPI()
+    app.include_router(settings_routes.router)
+    r = TestClient(app, headers=auth_headers()).get("/api/settings")
+    assert r.status_code == 200
+    assert r.json()["values"]["asr.forced_aligner"] == {
+        "value": "lcs_energia",
+        "origin": "default",
+        "has_global_override": False,
+        "has_project_override": False,
+    }

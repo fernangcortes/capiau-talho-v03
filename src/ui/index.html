@@ -828,6 +828,9 @@
                             <div style="display: flex; gap: var(--sp-6); align-items: center; flex-shrink: 0; width: 100%;">
                                 <input type="text" id="inspector-transcript-search" placeholder="Buscar falas..." style="flex: 1; padding: var(--sp-6) var(--sp-12); border-radius: 6px; border: 1px solid var(--border-glass); background: rgba(255,255,255,0.05); color: #fff; font-size: var(--fs-11); outline: none;">
                                 <span id="inspector-search-count" style="font-size: var(--fs-10); color: var(--text-muted);"></span>
+                                <button type="button" id="btn-inspector-realign-all" class="btn-flat-action cyan" style="font-size: var(--fs-10); padding: var(--sp-4) var(--sp-8); border-radius: 4px; cursor: pointer; flex-shrink: 0; white-space: nowrap;" data-tooltip="Realinhar tempos de todas as palavras deste vídeo (respeita Configurações > Alinhamento forçado)">
+                                    <i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar tempos
+                                </button>
                             </div>
                             <div id="inspector-transcript-editor" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-12); padding-right: var(--sp-4); min-height: 0;">
                                 <!-- Blocos editáveis dinâmicos por JS -->
@@ -1541,6 +1544,9 @@
                                     </button>
                                     <button id="btn-generate-waveforms" class="flat-sub-btn" style="background: var(--t-tint-3, rgba(16, 185, 129, 0.15)); border: 1px solid var(--t-line-strong, rgba(16, 185, 129, 0.4)); color: #6ee7b7;" data-tooltip="Gerar formas de onda (waveforms) reais de áudio para todos os vídeos deste projeto">
                                         <i class="fa-solid fa-chart-simple"></i> <span class="btn-text">Ondas</span>
+                                    </button>
+                                    <button id="btn-realign-transcript" class="flat-sub-btn cyan-btn" data-tooltip="Realinhar tempos das palavras do clipe atual (usa o modo definido em Configurações > Alinhamento forçado)">
+                                        <i class="fa-solid fa-arrows-left-right-to-line"></i> <span class="btn-text">Realinhar</span>
                                     </button>
                                 </div>
                             </div>

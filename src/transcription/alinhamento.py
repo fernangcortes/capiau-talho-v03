@@ -355,6 +355,38 @@ def viterbi_ctc_align(
     return spans
 
 
+def _ids_da_palavra(palavra: str, vocab: Dict[str, int]) -> List[int]:
+    """IDs CTC de uma palavra, aceitando vocabulário só de maiúsculas ou só de minúsculas.
+
+    O ``wav2vec2_ctc_ptbr`` só tem letras MAIÚSCULAS. Cada letra tenta a grafia
+    original, a minúscula e a maiúscula; sem nenhuma delas, repete sem o acento.
+    """
+    ids: List[int] = []
+    for ch in palavra:
+        achado = next((c for c in (ch, ch.lower(), ch.upper()) if c in vocab), None)
+        if achado is not None:
+            ids.append(int(vocab[achado]))
+            continue
+        for base in _norm_palavra(ch):
+            achado = next((c for c in (base, base.upper()) if c in vocab), None)
+            if achado is not None:
+                ids.append(int(vocab[achado]))
+    return ids
+
+
+def _id_do_blank(model: Any, tokenizer: Any) -> int:
+    """Símbolo de silêncio do CTC: vale o ``pad_token_id`` da configuração do MODELO.
+
+    No ``wav2vec2_ctc_ptbr`` o tokenizer informa 1 (``<pad>``), mas a rede foi
+    treinada com 0; o tokenizer só serve de reserva.
+    """
+    for dono in (getattr(model, "config", None), tokenizer):
+        valor = getattr(dono, "pad_token_id", None)
+        if valor is not None:
+            return int(valor)
+    return 0
+
+
 def alinhar_ctc_ptbr(
     audio_path: Path,
     texto: str,
@@ -385,6 +417,11 @@ def alinhar_ctc_ptbr(
         raise ValueError(
             f"Trecho muito longo ({dur_s:.1f} s) para alinhamento CTC neural; divida em trechos de até {int(_CTC_MAX_DURACAO_S)} s."
         )
+    # Mídia cortada: sem esta guarda, as palavras do fim seriam espremidas no áudio que existe.
+    if fim_s is not None and dur_s < (float(fim_s) - max(0.0, inicio_s)) - 0.5:
+        raise ValueError(
+            f"o áudio termina antes do fim do trecho ({dur_s:.1f} s de {float(fim_s) - max(0.0, inicio_s):.1f} s)"
+        )
 
     chave_pasta = str(pasta)
     with _ctc_trava:
@@ -403,22 +440,10 @@ def alinhar_ctc_ptbr(
         log_probs = torch.log_softmax(logits, dim=-1).cpu().numpy()
 
     vocab = processor.tokenizer.get_vocab()
-    blank_id = int(getattr(processor.tokenizer, "pad_token_id", 0) or 0)
+    blank_id = _id_do_blank(model, processor.tokenizer)
     sep_token = getattr(processor.tokenizer, "word_delimiter_token", "|") or "|"
 
-    # Converte cada palavra em IDs do vocab (tenta caractere original e depois sem acento).
-    tokens_por_palavra: List[Tuple[str, List[int]]] = []
-    for w in palavras:
-        tids_w: List[int] = []
-        for ch in w.lower():
-            if ch in vocab:
-                tids_w.append(int(vocab[ch]))
-            else:
-                base = _norm_palavra(ch)
-                for bch in base:
-                    if bch in vocab:
-                        tids_w.append(int(vocab[bch]))
-        tokens_por_palavra.append((w, tids_w))
+    tokens_por_palavra: List[Tuple[str, List[int]]] = [(w, _ids_da_palavra(w, vocab)) for w in palavras]
 
     token_ids: List[int] = []
     mapa_palavra_tokens: List[Tuple[str, int, int]] = []
@@ -435,21 +460,9 @@ def alinhar_ctc_ptbr(
 
     base_s = max(0.0, inicio_s)
     if not token_ids:
-        pesos = [_peso_palavra(w) for w in palavras]
-        soma = sum(pesos) or float(len(palavras))
-        cursor = base_s
-        saida_vazia: List[Dict[str, Any]] = []
-        for w, peso in zip(palavras, pesos):
-            dt = dur_s * (peso / soma)
-            saida_vazia.append({
-                "word": w,
-                "start_time": round(cursor, 3),
-                "end_time": round(max(cursor + 0.01, cursor + dt), 3),
-                "speaker_id": speaker_id,
-                "confidence": 1.0,
-            })
-            cursor += dt
-        return saida_vazia
+        # Só números/pontuação: não há o que alinhar. Nunca inventar tempos por tamanho de
+        # palavra aqui: quem chama cai para o modo energia, que parte dos tempos atuais.
+        raise ValueError("o texto não tem nenhuma letra que o modelo reconheça")
 
     spans = viterbi_ctc_align(log_probs, token_ids, blank_id=blank_id)
     stride_s = dur_s / float(log_probs.shape[0])
@@ -493,6 +506,25 @@ def alinhar_ctc_ptbr(
     return saida
 
 
+def _herdar_confianca(antigas: Sequence[Dict[str, Any]], novas: List[Dict[str, Any]]) -> None:
+    """Palavra mantida guarda a confiança da transcrição; palavra digitada vale 1.0.
+
+    A nota do CTC mede o encaixe no áudio, não se a palavra está certa: gravada em
+    ``transcript.confidence``, marcaria legendas boas como duvidosas.
+    """
+    for p in novas:
+        p["confidence"] = 1.0
+    matcher = difflib.SequenceMatcher(
+        None,
+        [_norm_palavra(p.get("word", "")) for p in antigas],
+        [_norm_palavra(p.get("word", "")) for p in novas],
+        autojunk=False,
+    )
+    for i, j, n in matcher.get_matching_blocks():
+        for k in range(n):
+            novas[j + k]["confidence"] = float(antigas[i + k].get("confidence", 1.0))
+
+
 def realinhar_trecho(
     audio_path: Optional[Path],
     palavras_antigas: Sequence[Dict[str, Any]],
@@ -514,6 +546,7 @@ def realinhar_trecho(
                     fim_s=float(end_time) + 0.2,
                     speaker_id=speaker_id,
                 )
+                _herdar_confianca(palavras_antigas, pals)
                 return pals, "ctc_ptbr"
         except Exception:
             pass
