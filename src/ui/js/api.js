@@ -882,11 +882,11 @@ export class CapIAuAPI {
     }
 
 
-    static splitTranscript(videoId, startTime, newSpeakerId) {
+    static splitTranscript(videoId, startTime, newSpeakerId, aplicarSeguintes = false) {
         return this.request(`/api/video/${videoId}/split-transcript`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ start_time: startTime, new_speaker_id: newSpeakerId })
+            body: JSON.stringify({ start_time: startTime, new_speaker_id: newSpeakerId, aplicar_seguintes: Boolean(aplicarSeguintes) })
         });
     }
 

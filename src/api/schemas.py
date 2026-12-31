@@ -201,6 +201,8 @@ class LabelFacePayload(BaseModel):
 class SplitTranscriptPayload(BaseModel):
     start_time: float
     new_speaker_id: str
+    # Falso: só a fala dividida muda. Verdadeiro: também as falas seguintes do mesmo falante.
+    aplicar_seguintes: bool = False
 
 class ChatPayload(BaseModel):
     message: str

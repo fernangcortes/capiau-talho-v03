@@ -56,6 +56,12 @@ assert(!panelsJs.includes('const answer = prompt(`Digite o ID da timeline para c
 assert(!mainJs.includes('const newName = prompt("Renomear a timeline atual:"'), "doRenameTimeline em main.js não deve usar prompt() nativo");
 assert(!libraryJs.includes('const novo = prompt("Novo nome para o subclipe:"'), "renameSubclip em library.js não deve usar prompt() nativo");
 assert(!libraryJs.includes('if (!confirm(`Deseja realmente excluir o subclipe "'), "deleteSubclip em library.js não deve usar confirm() nativo");
+// Todo ponto que divide falas pergunta e repassa se a troca vale também para as seguintes.
+for (const [nome, js] of [["panels.js", panelsJs], ["library.js", libraryJs]]) {
+    const chamadas = js.match(/CapIAuAPI\.splitTranscript\([^;]*;/g) || [];
+    assert(chamadas.length > 0, `${nome} deve ter ao menos um ponto que divide falas`);
+    chamadas.forEach(c => assert(c.includes("divisao.aplicarSeguintes"), `${nome}: divisão sem a opção das falas seguintes: ${c}`));
+}
 console.log("✔ 1.2 passou: panels.js, main.js e library.js migrados para diálogos NLE assíncronos contextuais.");
 
 // 1.3 workspaceManager.js showToast suporta multi-janela

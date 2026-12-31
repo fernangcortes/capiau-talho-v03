@@ -13,7 +13,7 @@ import {
     getSavedSpeechInsertMode,
     setSavedSpeechInsertMode
 } from "./timelineState.js";
-import { showConfirmPopover, showConfirmModal, showPromptDialog, confirmNLE, promptNLE } from "./dialogs.js";
+import { showConfirmPopover, showConfirmModal, showPromptDialog, pedirDivisaoDeFala, confirmNLE, promptNLE } from "./dialogs.js";
 import { cortesParaSalvar } from "./timelinePersistencia.js";
 import { getActiveElement, getActiveQuerySelector } from "./workspaceManager.js";
 import { WaveformManager } from "./waveformManager.js";
@@ -999,18 +999,18 @@ export class PanelsManager {
                 STATE.emit("statusChanged", { text: "Clique em uma palavra do balão para selecionar o ponto de divisão.", active: true });
             } else {
                 if (selectedWordForSplit) {
-                    const newSpeaker = await showPromptDialog({
+                    const divisao = await pedirDivisaoDeFala({
                         title: "Dividir Fala",
                         message: "Digite o ID/Nome do novo falante:",
                         defaultValue: d.speaker_id + "_2",
                         targetEl: splitBtn
                     });
-                    if (newSpeaker) {
+                    if (divisao) {
                         try {
-                            await CapIAuAPI.splitTranscript(STATE.activeVideo.id, selectedWordForSplit.start_time, newSpeaker);
+                            await CapIAuAPI.splitTranscript(STATE.activeVideo.id, selectedWordForSplit.start_time, divisao.falante, divisao.aplicarSeguintes);
                             this.onVideoChanged(STATE.activeVideo);
                         } catch (err) {
-                            alert(`Falha ao dividir transcrição: ${err.message}`);
+                            alert(`Falha ao dividir transcrição: ${extractApiErrorDetail(err)}`);
                         }
                     }
                 } else {
@@ -2053,19 +2053,19 @@ export class PanelsManager {
                 const targetTime = curDiag.start_time + (clickX / rectC.width) * curDur;
                 const formattedTime = formatTimecode(targetTime);
                 
-                const newSpeaker = await showPromptDialog({
+                const divisao = await pedirDivisaoDeFala({
                     title: "Dividir Fala",
                     message: `Deseja dividir a fala em ${formattedTime}? Digite o nome do novo falante:`,
                     defaultValue: (curDiag.speaker_id || "speaker") + "_2",
                     targetEl: canvas
                 });
-                if (newSpeaker && newSpeaker.trim()) {
+                if (divisao) {
                     try {
-                        await CapIAuAPI.splitTranscript(STATE.activeVideo.id, targetTime, newSpeaker.trim());
+                        await CapIAuAPI.splitTranscript(STATE.activeVideo.id, targetTime, divisao.falante, divisao.aplicarSeguintes);
                         this.onVideoChanged(STATE.activeVideo);
                         this.closeBubbleInspector();
                     } catch (err) {
-                        alert(`Falha ao dividir fala: ${err.message}`);
+                        alert(`Falha ao dividir fala: ${extractApiErrorDetail(err)}`);
                     }
                 }
             });
@@ -2137,19 +2137,19 @@ export class PanelsManager {
             row.querySelector(".btn-split-silence").addEventListener("click", async (e) => {
                 e.stopPropagation();
                 const targetBtn = e.currentTarget;
-                const newSpeaker = await showPromptDialog({
+                const divisao = await pedirDivisaoDeFala({
                     title: "Dividir Fala no Silêncio",
                     message: `Dividir fala às ${formatTimecode(s.timestamp)}? Digite o nome do novo falante:`,
                     defaultValue: d.speaker_id + "_2",
                     targetEl: targetBtn
                 });
-                if (newSpeaker && newSpeaker.trim()) {
+                if (divisao) {
                     try {
-                        await CapIAuAPI.splitTranscript(STATE.activeVideo.id, s.timestamp, newSpeaker.trim());
+                        await CapIAuAPI.splitTranscript(STATE.activeVideo.id, s.timestamp, divisao.falante, divisao.aplicarSeguintes);
                         this.onVideoChanged(STATE.activeVideo);
                         this.closeBubbleInspector();
                     } catch (err) {
-                        alert(`Falha ao dividir fala: ${err.message}`);
+                        alert(`Falha ao dividir fala: ${extractApiErrorDetail(err)}`);
                     }
                 }
             });
@@ -2293,19 +2293,19 @@ export class PanelsManager {
         
         menu.querySelector("#ctx-split").addEventListener("click", async () => {
             const formattedTime = formatTimecode(word.start_time);
-            const newSpeaker = await showPromptDialog({
+            const divisao = await pedirDivisaoDeFala({
                 title: "Dividir Fala",
                 message: `Dividir fala às ${formattedTime}? Digite o nome do novo falante:`,
                 defaultValue: dialogue.speaker_id + "_2",
                 targetEl: menu
             });
-            if (newSpeaker && newSpeaker.trim()) {
+            if (divisao) {
                 try {
-                    await CapIAuAPI.splitTranscript(STATE.activeVideo.id, word.start_time, newSpeaker.trim());
+                    await CapIAuAPI.splitTranscript(STATE.activeVideo.id, word.start_time, divisao.falante, divisao.aplicarSeguintes);
                     this.onVideoChanged(STATE.activeVideo);
                     this.closeBubbleInspector();
                 } catch (err) {
-                    alert(`Falha ao dividir fala: ${err.message}`);
+                    alert(`Falha ao dividir fala: ${extractApiErrorDetail(err)}`);
                 }
             }
         });
@@ -2623,21 +2623,21 @@ export class PanelsManager {
 
     async splitTranscript(startTime, targetEl = null) {
         if (!STATE.activeVideo) return;
-        const newSpeaker = await showPromptDialog({
+        const divisao = await pedirDivisaoDeFala({
             title: "Dividir Falas (Modo Tesoura)",
             message: "Digite o ID/Nome do novo falante a partir deste ponto:",
             defaultValue: "",
             targetEl: targetEl || this.btnScissors
         });
-        if (!newSpeaker) return;
+        if (!divisao) return;
         
         try {
-            await CapIAuAPI.splitTranscript(STATE.activeVideo.id, startTime, newSpeaker);
+            await CapIAuAPI.splitTranscript(STATE.activeVideo.id, startTime, divisao.falante, divisao.aplicarSeguintes);
             STATE.activeScissorsMode = false;
             // Força o reload da transcrição
             this.onVideoChanged(STATE.activeVideo);
         } catch (e) {
-            alert(`Falha ao dividir transcrição: ${e.message}`);
+            alert(`Falha ao dividir transcrição: ${extractApiErrorDetail(e)}`);
         }
     }
 

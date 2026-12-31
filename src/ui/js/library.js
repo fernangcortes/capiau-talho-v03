@@ -9,7 +9,7 @@ import { acaoDaTeclaNaFala, normalizarFala, palavrasDaFala, tempoDoCursorNaFala,
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
-import { showConfirmPopover, showConfirmModal, showPromptDialog } from "./dialogs.js";
+import { showConfirmPopover, showConfirmModal, showPromptDialog, pedirDivisaoDeFala } from "./dialogs.js";
 import { abrirPreparoDeNomes, conferirNomesAntes, textoDosNomes } from "./elencoPainel.js";
 
 // Armazena o estado das pastas expandidas/recolhidas (persistido por projeto)
@@ -12239,13 +12239,12 @@ export class LibraryManager {
             window.showToast("Leve o player para um ponto dentro desta fala, ou use Ctrl+Enter para dividir no cursor do texto.", "info");
             return;
         }
-        const newSpk = await showPromptDialog({
-            title: "Dividir Fala",
+        const divisao = await pedirDivisaoDeFala({
             message: "Digite o nome/ID do novo falante a partir deste ponto:",
             defaultValue: falanteDoBloco(block) + "_2",
             targetEl: block.querySelector(".btn-dialogue-split")
         });
-        if (!newSpk || !newSpk.trim()) {
+        if (!divisao) {
             area.focus({ preventScroll: true });
             return;
         }
@@ -12259,7 +12258,7 @@ export class LibraryManager {
                     ponto = tempoDoCursorNaFala(texto, cursor, palavrasDaFala(atual.palavras, atual.fala));
                     if (ponto === null) throw new Error("não achei a palavra do cursor. Divida pelo ponto do player.");
                 }
-                await CapIAuAPI.splitTranscript(video.id, ponto, newSpk.trim());
+                await CapIAuAPI.splitTranscript(video.id, ponto, divisao.falante, divisao.aplicarSeguintes);
                 this._focarFalaEm = ponto;
                 window.showToast("Fala dividida.", "success");
                 return true;

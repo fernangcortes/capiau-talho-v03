@@ -306,34 +306,38 @@ class NarrativeRepository:
         return dialogues
 
     @staticmethod
-    def split_transcript(conn: sqlite3.Connection, video_id: int, start_time: float, new_speaker_id: str) -> float:
-        """Divide o falante a partir de um timecode específico de palavra e retorna o timecode real aplicado."""
-        cursor = conn.cursor()
-        
-        # Encontra a palavra exata no timecode ou a mais próxima subsequente
-        cursor.execute("""
-            SELECT speaker_id, start_time 
-            FROM transcript 
-            WHERE video_id = ? AND start_time >= ? 
-            ORDER BY start_time ASC LIMIT 1
-        """, (video_id, start_time))
-        word_row = cursor.fetchone()
-        
-        if not word_row:
+    def split_transcript(
+        conn: sqlite3.Connection,
+        video_id: int,
+        start_time: float,
+        new_speaker_id: str,
+        aplicar_seguintes: bool = False,
+    ) -> float:
+        """Divide a fala na palavra do timecode (ou na próxima) e retorna o timecode real aplicado.
+
+        O novo falante vale só até o fim da fala dividida. Com ``aplicar_seguintes``, vale
+        também para todas as falas seguintes do mesmo falante, até o fim do vídeo.
+        """
+        palavras = NarrativeRepository.get_transcript_words(conn, video_id)
+        k = next((i for i, p in enumerate(palavras) if p["start_time"] >= start_time), None)
+        if k is None:
             raise ValueError("Nenhuma palavra encontrada a partir desse timecode.")
-            
-        current_speaker = word_row['speaker_id']
-        actual_start_time = word_row['start_time']
-        
-        # Atualiza o falante de todas as palavras subsequentes do mesmo falante
-        cursor.execute("""
-            UPDATE transcript 
-            SET speaker_id = ? 
-            WHERE video_id = ? AND start_time >= ? AND speaker_id = ?
-        """, (new_speaker_id, video_id, actual_start_time, current_speaker))
+
+        falante = palavras[k]["speaker_id"]
+        # Ponto no meio da última palavra da fala: a próxima já é de outra pessoa.
+        if k > 0 and palavras[k - 1]["end_time"] > start_time and palavras[k - 1]["speaker_id"] != falante:
+            raise ValueError("Não há palavra desta fala depois desse ponto. Escolha um ponto antes da última palavra.")
+
+        ids: List[int] = []
+        for p in palavras[k:]:
+            if p["speaker_id"] == falante:
+                ids.append(p["id"])
+            elif not aplicar_seguintes:
+                break
+        conn.executemany("UPDATE transcript SET speaker_id = ? WHERE id = ?", [(new_speaker_id, i) for i in ids])
         NarrativeRepository.sync_dialogue_utterances(conn, video_id)
-        
-        return actual_start_time
+
+        return palavras[k]["start_time"]
 
     @staticmethod
     def add_theme(conn: sqlite3.Connection, project_id: int, title: str, description: str = "") -> int:
@@ -454,6 +458,17 @@ class NarrativeRepository:
             placeholders = ",".join("?" for _ in ids_apagar)
             cursor.execute(f"DELETE FROM transcript WHERE id IN ({placeholders})", ids_apagar)
 
+        # Até onde o áudio pode corrigir as bordas: a palavra vizinha de cada lado (as desta
+        # fala já saíram). Vizinha que se sobrepõe à fala não deixa folga nenhuma.
+        fala_ini = min([float(start_time)] + [float(r["start_time"]) for r in antigas])
+        fala_fim = max([float(end_time)] + [float(r["end_time"]) for r in antigas])
+        limite_ini = cursor.execute(
+            "SELECT MAX(end_time) FROM transcript WHERE video_id = ? AND start_time < ?", (video_id, fala_ini)
+        ).fetchone()[0]
+        limite_fim = cursor.execute(
+            "SELECT MIN(start_time) FROM transcript WHERE video_id = ? AND end_time > ?", (video_id, fala_fim)
+        ).fetchone()[0]
+
         alinhadas, modo = realinhar_trecho(
             audio_path=audio_path,
             palavras_antigas=antigas,
@@ -462,6 +477,8 @@ class NarrativeRepository:
             end_time=end_time,
             speaker_id=speaker_id,
             usar_neural=usar_neural,
+            limite_ini=0.0 if limite_ini is None else limite_ini,
+            limite_fim=float("inf") if limite_fim is None else limite_fim,
         )
         if alinhadas:
             cursor.executemany("""
