@@ -33,6 +33,8 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Painel Tratamento em três blocos** | O tratamento de áudio ficou dividido em **Passos**, **Motor** e **Gerar**, com botões mais claros e sem texto cortado no painel estreito. | [6.4](#64-passo-3-escolher-o-preset) |
+| **Forçar a limpeza de ruído em trilha ou ambiente** | A caixa **Forçar denoise em mídia sem fala** aparece quando a limpeza seria recusada. A marcação fica guardada para o clipe enquanto a página estiver aberta. | [6.10](#610-recuperação-de-voz-por-ia-local) |
 | **Arrastar para a timeline ficou mais esperto** | O lugar em que você solta decide como o trecho entra: empurra na emenda, sobrescreve no meio do clipe, vai por cima ou leva só o som. A prévia mostra antes, e um `Ctrl+Z` desfaz tudo. | [5.3](#53-soltar-mídia-e-falas-na-timeline) |
 | **Falas e resultados da Busca também se arrastam** | Segure uma fala, as palavras selecionadas ou um resultado da Busca e leve direto para a pista. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | **Mais falas na tela** | Cada fala ocupa uma linha, na aba **Falas**, na aba **Legenda**, no Vocabulário, nos capítulos e na Busca. As falas simultâneas podem ficar lado a lado, e a Busca pode esconder porcentagem, falante e título. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
@@ -709,6 +711,8 @@ Depois de analisar, o clipe ganha uma **faixa fina na base** com marcas vermelha
 
 Os presets clássicos usam cadeias de filtros do FFmpeg (remoção de ruído contínuo, de-click, equalização de voz e limitador suave). Os dois de IA usam uma rede neural de denoise (DPDFNet) rodando no seu computador: limpam bem melhor (o piso de ruído desce cerca de 13 dB a mais), mas são **cerca de 45 vezes mais lentos**. Os tempos acima são de referência e variam com a máquina. O modelo de denoise precisa ser baixado uma vez (veja a [Instalação e Configuração](https://github.com/fernangcortes/capiau-talho-v03/wiki/02.-Instalacao-e-Configuracao)) e o programa avisa se estiver faltando.
 
+Abaixo do preset, a seção **Tratamento** tem três blocos: **Passos** (o que será feito no som), **Motor** (no seu computador ou na nuvem) e **Gerar** (tempo estimado, avisos e os botões **Prever 15 s** e **Aplicar**).
+
 ### 6.5 Passo 4: prever antes de comprometer
 
 **Sempre clique em "Prever 15 s" primeiro.** Ele trata só 15 segundos a partir do ponto de entrada do clipe:
@@ -755,7 +759,7 @@ Em **Ajustes da nuvem** você vê o que a medição decidiu campo a campo e pode
 - **Volume por pontos (keyframes).** A linha de volume da faixa aceita pontos (até 256 por faixa), com interpolação linear ou "hold". Ao arrastar a linha: `Ctrl` dá passo fino de 0,1 dB, `Shift` trava no eixo dominante (só dB ou só tempo) e `Alt` solta o encaixe.
 - **Papel da pista.** O cabeçalho de cada pista de áudio mostra o papel: **Voz**, **Música**, **SFX** ou **Automático**. Clique no selo para alternar; o botão direito abre a escolha direta.
 - **Auto-Ducking.** Marque a pista da fala como **Voz** e a da trilha como **Música**. Clique com o botão direito no clipe de música e escolha **Abaixar … sob …** (ou use **Abaixar sob a voz** no painel do clipe). O Talho cria pontos de volume que baixam a música 12 dB nos trechos de fala. Com transcrição, usa as palavras (preciso); sem ela, usa detecção de silêncio (aproximado, com aviso).
-- **Nivelar falas.** No painel do clipe, **Nivelar falas** cria uma curva que equilibra trechos altos e baixos de uma entrevista (modo baixar os altos ou subir os baixos, até +12 dB).
+- **Nivelar falas.** No painel do clipe, **Nivelar falas** cria uma curva que equilibra trechos altos e baixos de uma entrevista (ela só abaixa os trechos altos; para reforçar os baixos, aumente o volume do clipe).
 
 > **Atenção:** os pontos do ducking são volume normal da faixa; se você mudar a montagem da voz depois, o Talho avisa que o ducking ficou desatualizado. Gere de novo.
 
@@ -771,7 +775,7 @@ Na seção **Limpeza de ruído por IA** do painel de tratamento, o modelo DPDFNe
 | Remover limite | desligado | Libera o teto de 18 dB. Pode apagar a ambiência do lugar; use só em caso extremo |
 | Mistura (Original ↔ IA) | 100% | Devolve parte do som original para soar mais natural |
 
-O modelo precisa ser baixado uma vez (`python scripts/baixar_modelo_denoise.py`). Trilhas, efeitos, ambiente e room tone não recebem a limpeza automática. Use **Prever 15 s** antes de processar o clipe inteiro.
+O modelo precisa ser baixado uma vez (`python scripts/baixar_modelo_denoise.py`). Trilhas, efeitos, ambiente e room tone não recebem a limpeza de ruído, a não ser que você marque **Forçar denoise em mídia sem fala**. Use **Prever 15 s** antes de processar o clipe inteiro.
 
 ## 7. Carrossel de alternativas da IA
 

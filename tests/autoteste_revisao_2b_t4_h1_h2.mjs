@@ -77,6 +77,8 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
             super("gate");
             this._params = new Map([["threshold", { value: -45 }]]);
             this.parameters = { get: (k) => this._params.get(k) };
+            this.mensagens = [];
+            this.port = { postMessage: (m) => this.mensagens.push(m) };
         }
     }
 
@@ -267,6 +269,8 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const gA1 = est.grafos.get(elA1);
     const gA1Tr = est.grafos.get(elA1Tr);
     const gA1ParB = est.grafos.get(elA1ParB);
+    const gateA1 = gA1.gate;
+    assert.deepEqual(gateA1.mensagens, [], "gate em uso (ou só desligado) nunca é encerrado");
 
     const elA2 = player.getAudioElement("A2");
     player.aplicarAudioAoVivo(elA2, [{ type: "audio_eq", mid: 1.5 }]);
@@ -281,6 +285,7 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     player.syncAudioTracks(cuts, 10);
 
     assert.strictEqual(gA1.nos.fonte.connections.length, 0, "fonte de A1 desconectada sem reconectar ao medidor");
+    assert.deepEqual(gateA1.mensagens, ["encerrar"], "descarte encerra o processador do gate");
     assert.strictEqual(gA1Tr.nos.fonte.connections.length, 0, "fonte de transição A1 desconectada");
     assert.strictEqual(gA1ParB.nos.fonte.connections.length, 0, "fonte do par B de A1 desconectada");
     assert.strictEqual(est.grafos.has(elA1), false, "elA1 removido do WeakMap grafos");
@@ -299,6 +304,24 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     assert.strictEqual(est.ativos.size, 0, "nenhum grafo ativo restante");
     assert.strictEqual(Object.keys(player.audioPool).length, 0);
     console.log("OK 2b: descartarAudioAoVivo + syncAudioTracks sem retenção/reconexão");
+}
+
+// ───────────────────── 2c. Worklet do gate: só o aviso do descarte encerra o processador ─────────────────────
+{
+    let Gate = null;
+    vm.runInNewContext(readFileSync(path.join(raiz, "src/ui/js/audioGateWorklet.js"), "utf8"), {
+        AudioWorkletProcessor: class { constructor() { this.port = {}; } },
+        registerProcessor: (_nome, classe) => { Gate = classe; },
+        sampleRate: 48000,
+    });
+    const gate = new Gate();
+    const params = { threshold: [-45], attack: [0.005], release: [0.08] };
+    const bloco = () => [[new Float32Array(128)]];
+    assert.strictEqual(gate.process(bloco(), bloco(), params), true);
+    assert.strictEqual(gate.process([[]], bloco(), params), true, "clipe pausado (sem entrada) mantém o gate vivo");
+    gate.port.onmessage({ data: "encerrar" });
+    assert.strictEqual(gate.process(bloco(), bloco(), params), false, "após o descarte o processador termina");
+    console.log("OK 2c: processador do gate encerra só no descarte");
 }
 
 // ───────────────────── 3, 4 e 5. Nivelador speed/reverse, Auth 401 retry, forcar_denoise e escapeHtml ─────────────────────
@@ -471,12 +494,37 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
         assert.strictEqual(chamadasRender[0].headers.Authorization, "Bearer tok-2");
         assert.strictEqual(forcarWrap.style.display, "", "aplicarRenderAudio revela forcar_denoise após HTTP 400");
         assert.strictEqual(forcarWrap.dataset.reveladoPorErro, "1");
+        assert.strictEqual(inter._estadoForcarDenoise("m_cut").revelado, true, "revelação sobrevive ao redesenho do painel");
 
         forcarWrap.style.display = "none";
         forcarWrap.dataset = {};
         await inter._tocarPreviaAudioRender(containerTrilha, "m_cut");
         assert.strictEqual(chamadasRender[1].headers.Authorization, "Bearer tok-2");
         assert.strictEqual(forcarWrap.style.display, "", "_tocarPreviaAudioRender revela forcar_denoise após HTTP 400");
+
+        // 4c. O filtro do Inspetor não pode reexibir a linha fora de contexto (com ou sem busca)
+        const linha = (fora) => ({
+            dataset: { controlId: "ar_forcar_denoise", foraDeContexto: fora }, style: { display: "none" },
+            classList: { add() {}, remove() {} },
+            querySelector: () => ({ textContent: "Forçar denoise em mídia sem fala" }),
+        });
+        const linhaFora = linha("1");
+        const linhaDentro = linha("0");
+        const secao = {
+            dataset: { sectionId: "audio_render" }, style: {},
+            querySelector: () => null, querySelectorAll: () => [linhaFora, linhaDentro],
+        };
+        const painelFiltro = { ownerDocument: fakeDoc, querySelectorAll: () => [secao], appendChild() {} };
+        const getElFiltro = fakeDoc.getElementById;
+        fakeDoc.getElementById = (id) => (id === "adjustments-panel-content" ? painelFiltro : null);
+        for (const busca of ["", "denoise"]) {
+            linhaFora.style.display = "";
+            linhaDentro.style.display = "none";
+            inter._filterAdjustmentsBySearch(busca);
+            assert.strictEqual(linhaFora.style.display, "none", `busca "${busca}": linha fora de contexto segue oculta`);
+            assert.strictEqual(linhaDentro.style.display, "", `busca "${busca}": linha em contexto aparece`);
+        }
+        fakeDoc.getElementById = getElFiltro;
 
         // 5. Escape HTML no inspetor (duckTip) e no menu de Auto-Ducking com ID de pista malicioso
         const idMalicioso = 'A1<img src=x onerror=alert(1)>';

@@ -138,6 +138,11 @@ export function criarGate(ctx, WorkletNodeCtor = globalThis.AudioWorkletNode) {
     return new WorkletNodeCtor(ctx, "capiau-audio-gate");
 }
 
+/** Avisa o processador do gate para encerrar. Sem volta: use só ao descartar o grafo do elemento. */
+export function encerrarGate(gate) {
+    if (gate && gate.port && typeof gate.port.postMessage === "function") gate.port.postMessage("encerrar");
+}
+
 /** Carrega o módulo do worklet de gate no AudioContext ou OfflineAudioContext dado. */
 export function carregarGate(ctx, url = "js/audioGateWorklet.js") {
     if (!ctx || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function") {
