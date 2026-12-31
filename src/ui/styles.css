@@ -11984,7 +11984,7 @@ input[type="number"] {
 }
 .adj-ar-subcheck {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--sp-6);
     font-size: var(--fs-10);
     color: var(--text-secondary);
@@ -12050,6 +12050,168 @@ input[type="number"] {
 }
 [data-section-id="audio_render"].adj-ar-hide-help .adj-ar-help-text {
     display: none !important;
+}
+
+/* Tratamento em três blocos: Passos, Motor e Gerar */
+.adj-ar-titulo-sufixo {
+    font-size: var(--fs-9);
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-muted);
+}
+#adj-ar-preset {
+    width: 100%;
+    height: 22px;
+    padding: 0 22px 0 8px !important;   /* o padding geral do select corta o pé das letras nesta altura */
+    line-height: 20px;
+    text-overflow: ellipsis;
+}
+[data-section-id="audio_render"] .adjustments-section-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+}
+[data-section-id="audio_render"] .adjustments-row {
+    margin-bottom: 0;
+}
+.sidebar-chips-collapsed [data-control-id="ar_preset"] {
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+}
+.sidebar-chips-collapsed [data-control-id="ar_preset"] .control-wrap {
+    flex: 1 0 100%;
+}
+.adj-ar-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    padding: var(--sp-6) var(--sp-8) var(--sp-8);
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.025));
+    border: 1px solid var(--border-glass);
+    border-radius: 6px;
+}
+.sidebar-chips-collapsed .adj-ar-grupo {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
+}
+.adj-ar-grupo-titulo {
+    font-size: var(--fs-9);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+/* Barra de motores: o rótulo da linha só serve à busca; o título do bloco já diz "Motor" */
+.adjustments-row[data-control-id="ar_motor"] > .adj-ar-motor-rotulo {
+    display: none !important;
+}
+.adj-ar-motor-opcoes {
+    border: 1px solid var(--border-glass);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.adjustments-row .control-wrap.adj-ar-motor-opcoes {
+    gap: 0;
+}
+.adjustments-row .adj-ar-motor-opcoes > label {
+    display: inline-flex !important;
+    position: relative;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    max-width: none;
+    height: 22px;
+    padding: 0 var(--sp-6);
+    font-size: var(--fs-10);
+    cursor: pointer;
+}
+.adj-ar-motor-opcoes > label + label {
+    border-left: 1px solid var(--border-glass);
+}
+.adj-ar-motor-opcoes > label:has(input:checked) {
+    background: var(--t-tint-3, rgba(255, 255, 255, 0.09));
+    color: var(--text-primary);
+}
+.adj-ar-motor-opcoes > label:has(input:focus-visible) {
+    outline: 1px solid var(--accent);
+    outline-offset: -2px;
+}
+.adj-ar-motor-opcoes input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+#adj-ar-cota-out:empty,
+#adj-ar-previa-out:empty {
+    display: none;
+}
+.adj-ar-nota {
+    font-size: var(--fs-9);
+    line-height: 1.35;
+    color: var(--text-muted);
+}
+.adj-ar-estimativa {
+    font-size: var(--fs-10);
+    line-height: 1.35;
+    color: var(--text-secondary);
+}
+.adj-ar-aviso {
+    padding: var(--sp-4) var(--sp-8);
+    font-size: var(--fs-10);
+    line-height: 1.4;
+    color: var(--text-secondary);
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.025));
+    border-left: 2px solid var(--color-amber, #f59e0b);
+    border-radius: 0 4px 4px 0;
+}
+.adj-ar-aviso.adj-ar-aviso-erro {
+    color: var(--color-rose);
+    border-left-color: var(--color-rose);
+}
+#adj-ar-forcar-denoise-wrap .adj-ar-check-label {
+    color: var(--color-amber, #f59e0b) !important;
+}
+.adj-ar-grupo .adjustments-row .adj-ar-check-label {
+    flex: 0 1 auto !important;
+    white-space: normal !important;
+}
+.adj-ar-acoes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-6);
+}
+.adj-ar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-6);
+    height: 24px;
+    font-size: var(--fs-10);
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--text-primary);
+    background: var(--t-tint-2, rgba(255, 255, 255, 0.05));
+    border: 1px solid var(--t-line-strong, var(--border-glass));
+    border-radius: 4px;
+    cursor: pointer;
+}
+.adj-ar-btn:hover {
+    background: var(--t-tint-3, rgba(255, 255, 255, 0.09));
+}
+.adj-ar-btn-aplicar {
+    color: var(--color-emerald);
+    background: color-mix(in srgb, var(--color-emerald) 16%, transparent);
+    border-color: color-mix(in srgb, var(--color-emerald) 45%, transparent);
+}
+.adj-ar-btn-aplicar:hover {
+    background: color-mix(in srgb, var(--color-emerald) 24%, transparent);
+}
+.adj-ar-btn:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+.adj-ar-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* Padronização de padding vertical constante no painel de ajustes (12px topo/base) */
