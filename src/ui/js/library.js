@@ -1,6 +1,6 @@
 // Gerenciador visual da Biblioteca de Mídias, árvore de pastas e lightbox de fotos.
 import { STATE } from "./state.js";
-import { CapIAuAPI } from "./api.js";
+import { CapIAuAPI, extractApiErrorDetail, formatRealignFeedback, formatDialogueAlignmentMode } from "./api.js";
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
@@ -12062,7 +12062,7 @@ export class LibraryManager {
         if (modal) modal.classList.remove("active");
     }
 
-    async loadInspectorDialogue(video) {
+    async loadInspectorDialogue(video, { preserveScrollTop = null } = {}) {
         const chaptersList = document.getElementById("inspector-chapters-list");
         const editorContainer = document.getElementById("inspector-transcript-editor");
         
@@ -12108,6 +12108,65 @@ export class LibraryManager {
                 }
             }
 
+            // Botão "Realinhar tempos" (vídeo inteiro) na aba Transcrição do Inspetor de Mídia
+            const btnRealignAll = document.getElementById("btn-inspector-realign-all");
+            if (btnRealignAll) {
+                if (btnRealignAll.dataset.realignBusy !== "1") {
+                    btnRealignAll.disabled = dialogues.length === 0;
+                }
+                btnRealignAll.onclick = async () => {
+                    if (dialogues.length === 0 || btnRealignAll.dataset.realignBusy === "1") return;
+                    if (!btnRealignAll.dataset.origHtml) {
+                        btnRealignAll.dataset.origHtml = btnRealignAll.innerHTML;
+                    }
+                    btnRealignAll.dataset.realignBusy = "1";
+                    btnRealignAll.classList.add("btn-thumb-click-pulse");
+                    btnRealignAll.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+                    btnRealignAll.disabled = true;
+                    let ok = false;
+                    try {
+                        const resp = await CapIAuAPI.realignTranscript(video.id, { projectId: STATE.currentProjectId });
+                        const fb = formatRealignFeedback(resp);
+                        ok = fb.ok;
+                        if (window.showToast) window.showToast(fb.message, fb.toastType, btnRealignAll);
+                        else alert(fb.message);
+                        if (ok) {
+                            const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
+                            if (STATE.activeVideo?.id === video.id && window.panelsManager?.onVideoChanged) {
+                                await window.panelsManager.onVideoChanged(video);
+                            }
+                            if (window.panelsManager?._syncVideoOverlapMetadata) {
+                                await window.panelsManager._syncVideoOverlapMetadata(video.id);
+                            }
+                            if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
+                                window.SEQUENCE_INDEX.render({ force: true });
+                            }
+                            await this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
+                        }
+                    } catch (err) {
+                        const errMsg = `Falha ao realinhar tempos: ${extractApiErrorDetail(err)}`;
+                        if (window.showToast) window.showToast(errMsg, "error", btnRealignAll);
+                        else alert(errMsg);
+                    } finally {
+                        const restore = () => {
+                            if (btnRealignAll.isConnected && btnRealignAll.dataset.origHtml !== undefined) {
+                                btnRealignAll.innerHTML = btnRealignAll.dataset.origHtml;
+                            }
+                            const hasDialogues = Array.isArray(this.inspectorDialogueList) && this.inspectorDialogueList.length > 0;
+                            btnRealignAll.disabled = !hasDialogues;
+                            btnRealignAll.classList.remove("btn-thumb-click-pulse");
+                            delete btnRealignAll.dataset.realignBusy;
+                        };
+                        if (ok) {
+                            btnRealignAll.innerHTML = '<i class="fa-solid fa-check" style="color: var(--color-cyan);"></i>';
+                            setTimeout(restore, 1200);
+                        } else {
+                            restore();
+                        }
+                    }
+                };
+            }
+
             // Render Editor de Transcrição
             if (editorContainer) {
                 editorContainer.innerHTML = "";
@@ -12145,8 +12204,9 @@ export class LibraryManager {
                             </div>
                             <textarea class="inspector-dialogue-text-area txt-dialogue-text">${d.text}</textarea>
                             <div class="inspector-dialogue-actions">
-                                <button class="btn-flat-action cyan btn-dialogue-split" style="font-size: var(--fs-9);" title="Dividir fala neste ponto"><i class="fa-solid fa-scissors"></i> Dividir</button>
-                                <button class="btn-primary btn-dialogue-save" style="font-size: var(--fs-9); padding: var(--sp-2) var(--sp-8); border-radius: 4px; border:none; background:var(--t-tint-3, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 15%, transparent)); color:var(--accent); font-weight:bold; cursor:pointer;"><i class="fa-solid fa-floppy-disk"></i> Salvar</button>
+                                <button type="button" class="btn-flat-action cyan btn-dialogue-realign" style="font-size: var(--fs-9);" data-tooltip="Realinhar tempos das palavras desta fala"><i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar</button>
+                                <button type="button" class="btn-flat-action cyan btn-dialogue-split" style="font-size: var(--fs-9);" data-tooltip="Dividir fala neste ponto"><i class="fa-solid fa-scissors"></i> Dividir</button>
+                                <button type="button" class="btn-primary btn-dialogue-save" data-tooltip="Salvar texto e realinhar tempos das palavras" style="font-size: var(--fs-9); padding: var(--sp-2) var(--sp-8); border-radius: 4px; border:none; background:var(--t-tint-3, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 15%, transparent)); color:var(--accent); font-weight:bold; cursor:pointer;"><i class="fa-solid fa-floppy-disk"></i> Salvar</button>
                             </div>
                         `;
 
@@ -12172,6 +12232,65 @@ export class LibraryManager {
                         block.querySelector(".inspector-dialogue-time").addEventListener("click", () => {
                             window.player.sourcePlayer.seek(d.start_time);
                         });
+
+                        // Botão de Realinhar Tempos da Fala
+                        const btnRealignBlock = block.querySelector(".btn-dialogue-realign");
+                        if (btnRealignBlock) {
+                            btnRealignBlock.addEventListener("click", async () => {
+                                if (btnRealignBlock.dataset.realignBusy === "1") return;
+                                if (!btnRealignBlock.dataset.origHtml) {
+                                    btnRealignBlock.dataset.origHtml = btnRealignBlock.innerHTML;
+                                }
+                                btnRealignBlock.dataset.realignBusy = "1";
+                                btnRealignBlock.classList.add("btn-thumb-click-pulse");
+                                btnRealignBlock.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+                                btnRealignBlock.disabled = true;
+                                let ok = false;
+                                try {
+                                    const resp = await CapIAuAPI.realignTranscript(video.id, {
+                                        startTime: d.start_time,
+                                        endTime: d.end_time,
+                                        projectId: STATE.currentProjectId
+                                    });
+                                    const fb = formatRealignFeedback(resp);
+                                    ok = fb.ok;
+                                    if (window.showToast) window.showToast(fb.message, fb.toastType, btnRealignBlock);
+                                    else alert(fb.message);
+                                    if (ok) {
+                                        const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
+                                        if (STATE.activeVideo?.id === video.id && window.panelsManager?.onVideoChanged) {
+                                            await window.panelsManager.onVideoChanged(video);
+                                        }
+                                        if (window.panelsManager?._syncVideoOverlapMetadata) {
+                                            await window.panelsManager._syncVideoOverlapMetadata(video.id);
+                                        }
+                                        if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
+                                            window.SEQUENCE_INDEX.render({ force: true });
+                                        }
+                                        await this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
+                                    }
+                                } catch (err) {
+                                    const errMsg = `Falha ao realinhar tempos: ${extractApiErrorDetail(err)}`;
+                                    if (window.showToast) window.showToast(errMsg, "error", btnRealignBlock);
+                                    else alert(errMsg);
+                                } finally {
+                                    const restore = () => {
+                                        if (btnRealignBlock.isConnected && btnRealignBlock.dataset.origHtml !== undefined) {
+                                            btnRealignBlock.innerHTML = btnRealignBlock.dataset.origHtml;
+                                        }
+                                        btnRealignBlock.disabled = false;
+                                        btnRealignBlock.classList.remove("btn-thumb-click-pulse");
+                                        delete btnRealignBlock.dataset.realignBusy;
+                                    };
+                                    if (ok) {
+                                        btnRealignBlock.innerHTML = '<i class="fa-solid fa-check" style="color: var(--color-cyan);"></i>';
+                                        setTimeout(restore, 1200);
+                                    } else {
+                                        restore();
+                                    }
+                                }
+                            });
+                        }
 
                         // Botão de Dividir Fala (Split)
                         block.querySelector(".btn-dialogue-split").addEventListener("click", async () => {
@@ -12200,7 +12319,8 @@ export class LibraryManager {
                         });
 
                         // Botão de Salvar
-                        block.querySelector(".btn-dialogue-save").addEventListener("click", async () => {
+                        const btnSaveBlock = block.querySelector(".btn-dialogue-save");
+                        btnSaveBlock.addEventListener("click", async () => {
                             let selectedSpeaker = speakerSelect.style.display === "none" ? newSpeakerInput.value.trim() : speakerSelect.value;
                             if (!selectedSpeaker) {
                                 alert("O falante não pode ser vazio.");
@@ -12208,12 +12328,13 @@ export class LibraryManager {
                             }
                             const txtVal = block.querySelector(".txt-dialogue-text").value.trim();
                             try {
+                                const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
                                 // 1. Primeiro renomeia o falante se necessário
                                 if (selectedSpeaker !== d.speaker_id) {
                                     await CapIAuAPI.renameSpeaker(video.id, d.speaker_id, selectedSpeaker, false, d.start_time, d.end_time);
                                 }
                                 // 2. Edita o texto do diálogo
-                                const resp = await CapIAuAPI.editDialogueSegment(video.id, d.start_time, d.end_time, txtVal, selectedSpeaker);
+                                const resp = await CapIAuAPI.editDialogueSegment(video.id, d.start_time, d.end_time, txtVal, selectedSpeaker, { projectId: STATE.currentProjectId });
                                 if (resp && resp.analise_desatualizada) {
                                     // O texto mudou e já havia resumo: só avisa (a análise não é refeita sozinha)
                                     video.analise_desatualizada = resp.analise_desatualizada;
@@ -12222,11 +12343,27 @@ export class LibraryManager {
                                     this.mostrarAvisoResumoDesatualizado(video);
                                     alert(resp.message || "Fala corrigida. O resumo e as etiquetas ficaram desatualizados.");
                                 } else {
-                                    alert("Fala atualizada com sucesso!");
+                                    const modeLabel = formatDialogueAlignmentMode(resp?.alignment_mode);
+                                    const msg = modeLabel
+                                        ? `Fala atualizada (alinhamento: ${modeLabel}).`
+                                        : "Fala atualizada com sucesso!";
+                                    if (window.showToast) window.showToast(msg, "success", btnSaveBlock);
+                                    else alert(msg);
                                 }
-                                this.loadInspectorDialogue(video);
+                                if (STATE.activeVideo?.id === video.id && window.panelsManager?.onVideoChanged) {
+                                    await window.panelsManager.onVideoChanged(video);
+                                }
+                                if (window.panelsManager?._syncVideoOverlapMetadata) {
+                                    await window.panelsManager._syncVideoOverlapMetadata(video.id);
+                                }
+                                if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
+                                    window.SEQUENCE_INDEX.render({ force: true });
+                                }
+                                this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
                             } catch(e) {
-                                alert("Erro ao salvar fala: " + e.message);
+                                const errMsg = `Erro ao salvar fala: ${extractApiErrorDetail(e)}`;
+                                if (window.showToast) window.showToast(errMsg, "error", btnSaveBlock);
+                                else alert(errMsg);
                             }
                         });
 
@@ -12263,6 +12400,9 @@ export class LibraryManager {
                                 countEl.textContent = query ? `${matchesCount} encontrados` : "";
                             }
                         });
+                    }
+                    if (preserveScrollTop !== null && Number.isFinite(Number(preserveScrollTop))) {
+                        editorContainer.scrollTop = Number(preserveScrollTop);
                     }
                 }
             }

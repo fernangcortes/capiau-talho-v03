@@ -759,8 +759,91 @@ console.log("\n--- PARTE 13: Gancho 4C-idx (FALA SOBREPOSTA) ---");
     assert.equal(filterSequenceIndexRows(rows, { filter: "alerts" }).map(r => r.targetId).includes("c_overlap"), true);
 
     assert.equal(rowSemMeta.flags.overlappingSpeech, false);
+
+    // Casos T4 (H5): speed != 1.0 deve priorizar cut.in/cut.out (segundos da fonte), não inFrame/outFrame.
+    const seqSpeed = new TimelineSequenceState({ id: "seq_4c_speed", name: "Teste 4C Speed", fps: 24, headless: true });
+    seqSpeed.setTracks([{ id: "V1", name: "V1", kind: "video", muted: false, locked: false, hidden: false }]);
+    const cutsSpeed = [
+        // 2x: fonte [10, 14] -> 4s fonte, 2s timeline (48f). Overlap em 13.0–13.8 está dentro de [10, 14].
+        { id: "c_speed_2x", type: "video", video_id: 517, track: "V1", in: 10, out: 14, inFrame: 240, outFrame: 288, speed: 2.0, timeline_start: 0 },
+        // 0.5x: fonte [10, 12] -> 2s fonte, 4s timeline (96f). Overlap em 13.0–13.8 está FORA de [10, 12].
+        { id: "c_speed_05x", type: "video", video_id: 517, track: "V1", in: 10, out: 12, inFrame: 240, outFrame: 336, speed: 0.5, timeline_start: 2 },
+        // Legado sem in/out: fallback usa inFrame/outFrame + speed.
+        { id: "c_only_frames", type: "video", video_id: 517, track: "V1", inFrame: 240, outFrame: 288, speed: 2.0, timeline_start: 6 }
+    ];
+    seqSpeed.setCuts(cutsSpeed);
+    const catalogSpeed = {
+        allVideos: [
+            {
+                id: 517,
+                filename: "clip_517.mp4",
+                overlapping_speech: [{ start_s: 13.0, end_s: 13.8, speaker_id: "Falante B" }]
+            }
+        ]
+    };
+    const rowsSpeed = buildSequenceIndexRows(seqSpeed, catalogSpeed);
+    const row2x = rowsSpeed.find(r => r.targetId === "c_speed_2x");
+    const row05x = rowsSpeed.find(r => r.targetId === "c_speed_05x");
+    const rowFrames = rowsSpeed.find(r => r.targetId === "c_only_frames");
+
+    assert.ok(detectOverlappingSpeech(cutsSpeed[0], catalogSpeed.allVideos[0], 24), "speed 2x detecta overlap na 2a metade da fonte");
+    assert.equal(row2x.flags.overlappingSpeech, true);
+    assert.equal(detectOverlappingSpeech(cutsSpeed[1], catalogSpeed.allVideos[0], 24), null, "speed 0.5x não gera falso positivo além de cut.out");
+    assert.equal(row05x.flags.overlappingSpeech, false);
+    assert.ok(detectOverlappingSpeech(cutsSpeed[2], catalogSpeed.allVideos[0], 24), "fallback legado sem in/out aplica speed");
+    const rowsFramesOnly = buildSequenceIndexRows(
+        { fps: 24, tracks: [{ id: "V1", name: "V1", kind: "video", muted: false, locked: false, hidden: false }], cuts: [cutsSpeed[2]] },
+        catalogSpeed
+    );
+    assert.equal(rowsFramesOnly[0].flags.overlappingSpeech, true, "buildSequenceIndexRows aplica fallback com speed para corte legado sem in/out");
+
+    // Renderização da tabela deve expor data-tooltip com faixa de tempo no badge FALA SOBREPOSTA.
+    const idxHtml = new SequenceIndex();
+    idxHtml._allRows = rowsSpeed;
+    idxHtml._filteredRows = [row2x];
+    const htmlWrapper = { innerHTML: "" };
+    idxHtml._el = (sel) => (sel === "#seq-index-table-wrapper" ? htmlWrapper : null);
+    idxHtml._renderTable();
+    assert.ok(
+        htmlWrapper.innerHTML.includes('<span class="seq-index-badge is-overlap tone-amber" data-tooltip="1 trecho com vozes sobrepostas dentro deste corte (00:13–00:13).">FALA SOBREPOSTA</span>'),
+        "badge FALA SOBREPOSTA renderiza data-tooltip com faixa de tempo"
+    );
+
+    // Fusão de 2 falantes simultâneos (dialogue_utterance) -> 1 único trecho sobreposto (sem double-counting).
+    const mergedOv = detectOverlappingSpeech(
+        { id: "c_merge", type: "video", video_id: 517, track: "V1", in: 10, out: 16, speed: 1.0 },
+        {
+            id: 517,
+            overlapping_speech: [
+                { start_s: 12.95, end_s: 13.85, speaker_id: "A" },
+                { start_s: 12.90, end_s: 13.90, speaker_id: "B" }
+            ]
+        },
+        24
+    );
+    assert.equal(mergedOv?.count, 1, "2 falantes simultâneos fundem em 1 trecho");
+    assert.equal(mergedOv?.tooltip, "1 trecho com vozes sobrepostas dentro deste corte (00:12–00:13).");
+
+    // Guarda: clipe freeze não acusa fala sobreposta.
+    assert.equal(
+        detectOverlappingSpeech(
+            { id: "c_freeze", type: "video", video_id: 517, track: "V1", in: 10, out: 14, is_freeze: true },
+            catalogSpeed.allVideos[0],
+            24
+        ),
+        null,
+        "clipe is_freeze ignora overlapping_speech"
+    );
+
+    // Fallback legado com velocidade negativa usa Math.abs(speed).
+    const negOv = detectOverlappingSpeech(
+        { id: "c_neg", type: "video", video_id: 517, track: "V1", inFrame: 240, outFrame: 288, speed: -2.0 },
+        catalogSpeed.allVideos[0],
+        24
+    );
+    assert.ok(negOv, "fallback legado com speed negativa aplica Math.abs(speed)");
 }
-console.log("✔ 13 passou: badge FALA SOBREPOSTA acende apenas nos cortes que interceptam sobreposição.");
+console.log("✔ 13 passou: badge FALA SOBREPOSTA funde sobreposições, respeita speed/is_freeze e renderiza faixa no tooltip.");
 
 console.log("\n--- PARTE 14: Revisão de legenda via _setCuts, Undo e clique no selo (Lote 2 T4) ---");
 {

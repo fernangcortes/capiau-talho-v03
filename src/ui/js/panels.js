@@ -1,6 +1,6 @@
 // Gerenciador de Painéis: Transcrição, Timelines, Temas e Fila de Tarefas.
 import { STATE } from "./state.js";
-import { CapIAuAPI } from "./api.js";
+import { CapIAuAPI, extractApiErrorDetail, formatRealignFeedback } from "./api.js";
 import { formatTimecode, showAnnotationModal } from "./player.js";
 import { parseQuery, evaluateAST } from "./searchParser.js";
 import { CapiauTimelineRenderer } from "./timelineRenderer.js";
@@ -42,6 +42,7 @@ export class PanelsManager {
         this.previousTimelineVideoIds = new Set();
         this.inspectorShowWords = localStorage.getItem("inspector-show-words") !== "false";
         this.currentInspectedDialogue = null;
+        this._preserveInspectorOnNextRender = false;
         
         // Inicializa o novo renderizador Canvas e interações
         this.timelineRenderer = new CapiauTimelineRenderer();
@@ -144,6 +145,13 @@ export class PanelsManager {
                     }
                     alert("Erro ao iniciar transcrição: " + err.message);
                 }
+            });
+        }
+
+        const btnRealignTranscript = document.getElementById("btn-realign-transcript");
+        if (btnRealignTranscript) {
+            btnRealignTranscript.addEventListener("click", (e) => {
+                this.realignActiveTranscript({ triggerEl: e.currentTarget || btnRealignTranscript });
             });
         }
         
@@ -1145,8 +1153,10 @@ export class PanelsManager {
             }
         });
         
-        // Sempre fecha o inspetor quando carrega novo vídeo
-        this.closeBubbleInspector();
+        // Sempre fecha o inspetor quando carrega novo vídeo (exceto atualização in-place pós-realinhamento)
+        if (!this._preserveInspectorOnNextRender) {
+            this.closeBubbleInspector();
+        }
         
         // Busca pistas globais em background se a gaveta não estiver colapsada
         if (this.assistantDrawer && !this.assistantDrawer.classList.contains("collapsed")) {
@@ -1619,8 +1629,8 @@ export class PanelsManager {
                 "${d.text}"
             </div>
             <div style="display:flex; justify-content:space-between; margin-top:var(--sp-6); font-size:var(--fs-10); color:var(--text-muted);">
-                <span>Início: ${formatTimecode(d.start_time)}</span>
-                <span>Fim: ${formatTimecode(d.end_time)}</span>
+                <span>Início: <span id="inspector-bubble-start-tc">${formatTimecode(d.start_time)}</span></span>
+                <span>Fim: <span id="inspector-bubble-end-tc">${formatTimecode(d.end_time)}</span></span>
             </div>
         `;
         body.appendChild(secText);
@@ -1630,11 +1640,16 @@ export class PanelsManager {
         // Seção 2: Waveform Canvas
         const secWave = document.createElement("div");
         secWave.innerHTML = `
-            <div class="inspector-section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <div class="inspector-section-title" style="display:flex; justify-content:space-between; align-items:center; gap:var(--sp-6);">
                 <span><i class="fa-solid fa-chart-simple" style="color:var(--color-rose);"></i> Waveform de Fala & Silêncio</span>
-                <button id="btn-toggle-inspector-words" class="btn-flat-action" style="font-size:var(--fs-10); padding:var(--sp-2) var(--sp-8); border-radius:4px; cursor:pointer; background:${this.inspectorShowWords ? 'color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 20%, transparent)' : 'rgba(255,255,255,0.06)'}; color:${this.inspectorShowWords ? '#22d3ee' : '#94a3b8'}; border:1px solid ${this.inspectorShowWords ? 'color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 40%, transparent)' : 'var(--t-line-weak, rgba(255,255,255,0.08))'};" title="Mostrar/Esconder marcação de palavras sobre a onda">
-                    <i class="fa-solid fa-font"></i> Palavras
-                </button>
+                <div style="display:flex; align-items:center; gap:var(--sp-6);">
+                    <button type="button" id="btn-realign-inspector-bubble" class="btn-flat-action cyan" style="font-size:var(--fs-10); padding:var(--sp-2) var(--sp-8); border-radius:4px; cursor:pointer; background:transparent; border:1px solid var(--t-line-weak, rgba(255,255,255,0.08));" data-tooltip="Realinhar tempos das palavras deste trecho">
+                        <i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar
+                    </button>
+                    <button type="button" id="btn-toggle-inspector-words" class="btn-flat-action" style="font-size:var(--fs-10); padding:var(--sp-2) var(--sp-8); border-radius:4px; cursor:pointer; background:${this.inspectorShowWords ? 'color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 20%, transparent)' : 'rgba(255,255,255,0.06)'}; color:${this.inspectorShowWords ? '#22d3ee' : '#94a3b8'}; border:1px solid ${this.inspectorShowWords ? 'color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 40%, transparent)' : 'var(--t-line-weak, rgba(255,255,255,0.08))'};" data-tooltip="Mostrar/Esconder marcação de palavras sobre a onda">
+                        <i class="fa-solid fa-font"></i> Palavras
+                    </button>
+                </div>
             </div>
             <div class="waveform-container">
                 <canvas id="inspector-waveform" class="waveform-canvas"></canvas>
@@ -1644,6 +1659,19 @@ export class PanelsManager {
             </div>
         `;
         body.appendChild(secWave);
+
+        const btnRealignBubble = secWave.querySelector("#btn-realign-inspector-bubble");
+        if (btnRealignBubble) {
+            btnRealignBubble.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const cur = this.currentInspectedDialogue || d;
+                this.realignActiveTranscript({
+                    startTime: cur.start_time,
+                    endTime: cur.end_time,
+                    triggerEl: btnRealignBubble
+                });
+            });
+        }
 
         const btnToggleWords = secWave.querySelector("#btn-toggle-inspector-words");
         if (btnToggleWords) {
@@ -2183,6 +2211,7 @@ export class PanelsManager {
             <div class="menu-item" id="ctx-play"><i class="fa-solid fa-play"></i> Reproduzir daqui</div>
             <div class="menu-item" id="ctx-split" style="color:var(--color-rose);"><i class="fa-solid fa-scissors"></i> Dividir fala aqui</div>
             <div class="menu-item" id="ctx-inspect"><i class="fa-solid fa-magnifying-glass"></i> Inspecionar diálogo</div>
+            <div class="menu-item" id="ctx-realign-bubble"><i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar tempos desta fala</div>
             <div class="menu-separator"></div>
             <div class="menu-item${savedMode === "ripple" ? " active-default" : ""}" id="ctx-insert-ripple" data-mode="ripple"><i class="fa-solid fa-arrow-down-to-bracket"></i><span class="menu-item-text">Inserir na agulha (empurrar)</span></div>
             <div class="menu-item${savedMode === "overwrite" ? " active-default" : ""}" id="ctx-insert-overwrite" data-mode="overwrite"><i class="fa-solid fa-file-arrow-down"></i><span class="menu-item-text">Inserir na agulha (sobrescrever)</span></div>
@@ -2232,6 +2261,14 @@ export class PanelsManager {
         
         menu.querySelector("#ctx-inspect").addEventListener("click", () => {
             this.openBubbleInspector(dialogue, bubble);
+        });
+
+        menu.querySelector("#ctx-realign-bubble")?.addEventListener("click", () => {
+            this.realignActiveTranscript({
+                startTime: dialogue.start_time,
+                endTime: dialogue.end_time,
+                triggerEl: bubble
+            });
         });
 
         const inserirFalaComModo = (mode) => {
@@ -2381,6 +2418,152 @@ export class PanelsManager {
         } else {
             this.btnScissors.classList.remove("active");
             this.btnScissors.title = "Modo Tesoura (Dividir Falas)";
+        }
+    }
+
+    async _syncVideoOverlapMetadata(videoId) {
+        try {
+            const pid = STATE.currentProjectId;
+            if (!pid || !videoId) return;
+            const resp = await CapIAuAPI.fetchVideos(pid);
+            const list = Array.isArray(resp) ? resp : (resp?.videos || []);
+            const freshVid = list.find(v => Number(v?.id) === Number(videoId));
+            if (!freshVid) return;
+            const nextOverlaps = Array.isArray(freshVid.overlapping_speech) ? freshVid.overlapping_speech : undefined;
+            if (Array.isArray(STATE.allVideos)) {
+                const idx = STATE.allVideos.findIndex(v => Number(v?.id) === Number(videoId));
+                if (idx >= 0) {
+                    if (nextOverlaps) STATE.allVideos[idx].overlapping_speech = nextOverlaps;
+                    else delete STATE.allVideos[idx].overlapping_speech;
+                }
+            }
+            if (STATE.activeVideo && Number(STATE.activeVideo.id) === Number(videoId)) {
+                if (nextOverlaps) STATE.activeVideo.overlapping_speech = nextOverlaps;
+                else delete STATE.activeVideo.overlapping_speech;
+            }
+        } catch (_) { /* best-effort */ }
+    }
+
+    async realignActiveTranscript({ startTime = null, endTime = null, triggerEl = null } = {}) {
+        const video = STATE.activeVideo;
+        const avisar = (msg, tipo = "info") => {
+            if (typeof window !== "undefined" && typeof window.showToast === "function") {
+                window.showToast(msg, tipo, triggerEl || undefined);
+            } else if (tipo === "error") {
+                alert(msg);
+            }
+        };
+        if (!video || !video.id) {
+            avisar("Selecione um vídeo com transcrição para realinhar os tempos.", "warning");
+            return null;
+        }
+        if (!(STATE.activeTranscriptWords?.length || STATE.activeTranscript?.length)) {
+            avisar("Este vídeo ainda não possui palavras transcritas para realinhar.", "warning");
+            return null;
+        }
+
+        const isButton = Boolean(triggerEl && triggerEl.tagName === "BUTTON");
+        if (isButton && triggerEl.dataset.realignBusy === "1") {
+            return null;
+        }
+        let origOpacity = null;
+        if (isButton) {
+            if (!triggerEl.dataset.origHtml) {
+                triggerEl.dataset.origHtml = triggerEl.innerHTML;
+            }
+            triggerEl.dataset.realignBusy = "1";
+            triggerEl.classList.add("btn-thumb-click-pulse");
+            triggerEl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+            triggerEl.disabled = true;
+        } else if (triggerEl && triggerEl.style) {
+            origOpacity = triggerEl.style.opacity;
+            triggerEl.style.opacity = "0.65";
+            STATE.emit("statusChanged", { text: "Realinhando tempos...", active: true });
+        }
+
+        const videoId = video.id;
+        const inspectedBefore = (this.inspectorPanel && this.inspectorPanel.style.display !== "none")
+            ? this.currentInspectedDialogue
+            : null;
+        let ok = false;
+        try {
+            const resp = await CapIAuAPI.realignTranscript(videoId, {
+                startTime,
+                endTime,
+                projectId: STATE.currentProjectId
+            });
+            const fb = formatRealignFeedback(resp);
+            ok = fb.ok;
+
+            if (ok) {
+                const fresh = await CapIAuAPI.fetchTranscript(videoId);
+                if (STATE.activeVideo?.id === videoId) {
+                    STATE.activeTranscriptWords = fresh.words || [];
+                    STATE.activeTranscriptVideoId = videoId;
+                    this._preserveInspectorOnNextRender = Boolean(inspectedBefore);
+                    try {
+                        STATE.activeTranscript = fresh.dialogues || [];
+                    } finally {
+                        this._preserveInspectorOnNextRender = false;
+                    }
+
+                    if (inspectedBefore && STATE.activeTranscript.length > 0) {
+                        let bestDiag = null;
+                        let bestOverlap = -1;
+                        STATE.activeTranscript.forEach((diag) => {
+                            const ov = Math.min(diag.end_time, inspectedBefore.end_time) - Math.max(diag.start_time, inspectedBefore.start_time);
+                            if (ov > bestOverlap) {
+                                bestOverlap = ov;
+                                bestDiag = diag;
+                            }
+                        });
+                        if (bestDiag && bestOverlap >= 0) {
+                            this.currentInspectedDialogue = bestDiag;
+                            if (this.inspectorPanel) {
+                                const startEl = this.inspectorPanel.querySelector("#inspector-bubble-start-tc");
+                                const endEl = this.inspectorPanel.querySelector("#inspector-bubble-end-tc");
+                                if (startEl) startEl.textContent = formatTimecode(bestDiag.start_time);
+                                if (endEl) endEl.textContent = formatTimecode(bestDiag.end_time);
+                            }
+                            this.renderInspectorWaveform(bestDiag);
+                            this.renderLocalSilences(bestDiag);
+                        } else {
+                            this.closeBubbleInspector();
+                        }
+                    } else if (inspectedBefore) {
+                        this.closeBubbleInspector();
+                    }
+                }
+                await this._syncVideoOverlapMetadata(videoId);
+                if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
+                    window.SEQUENCE_INDEX.render({ force: true });
+                }
+            }
+
+            avisar(fb.message, fb.toastType);
+            return resp;
+        } catch (err) {
+            avisar(`Falha ao realinhar tempos: ${extractApiErrorDetail(err)}`, "error");
+            return null;
+        } finally {
+            if (isButton) {
+                const restore = () => {
+                    if (triggerEl.isConnected && triggerEl.dataset.origHtml !== undefined) {
+                        triggerEl.innerHTML = triggerEl.dataset.origHtml;
+                    }
+                    triggerEl.disabled = false;
+                    triggerEl.classList.remove("btn-thumb-click-pulse");
+                    delete triggerEl.dataset.realignBusy;
+                };
+                if (ok) {
+                    triggerEl.innerHTML = '<i class="fa-solid fa-check" style="color: var(--color-cyan);"></i>';
+                    setTimeout(restore, 1200);
+                } else {
+                    restore();
+                }
+            } else if (triggerEl && triggerEl.style) {
+                triggerEl.style.opacity = origOpacity ?? "";
+            }
         }
     }
 

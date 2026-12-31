@@ -1,5 +1,63 @@
 // Cliente unificado de comunicação com a API REST backend.
 
+export function extractApiErrorDetail(err) {
+    const raw = err?.message ?? String(err ?? "");
+    if (!raw) return "Erro inesperado.";
+    try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.detail === "string" && parsed.detail.trim()) {
+            return parsed.detail.trim();
+        }
+        if (Array.isArray(parsed?.detail) && parsed.detail.length > 0) {
+            const msgs = parsed.detail
+                .map(d => (typeof d === "string" ? d : d?.msg))
+                .filter(Boolean);
+            if (msgs.length > 0) return msgs.join("; ");
+        }
+    } catch (_) { /* não é JSON */ }
+    return raw;
+}
+
+export function formatDialogueAlignmentMode(mode) {
+    if (!mode) return "";
+    const labels = {
+        ctc_ptbr: "Wav2Vec2 CTC",
+        lcs_energia: "LCS + energia",
+        lcs: "LCS",
+        energia: "LCS + energia"
+    };
+    return labels[mode] || String(mode);
+}
+
+export function formatRealignFeedback(resp) {
+    const mode = resp?.mode;
+    const aviso = typeof resp?.aviso === "string" && resp.aviso.trim() ? resp.aviso.trim() : "";
+    if (mode === "inalterado") {
+        const base = "Áudio original inacessível no disco — tempos mantidos sem alteração.";
+        return {
+            ok: false,
+            toastType: "warning",
+            message: aviso ? `${base} ${aviso}` : base
+        };
+    }
+    if (mode === "vazio" || mode === "sem_palavras_no_trecho") {
+        return {
+            ok: false,
+            toastType: "warning",
+            message: "Nenhuma palavra encontrada nesse trecho para realinhar."
+        };
+    }
+    const modoLabel = formatDialogueAlignmentMode(mode) || "LCS + energia";
+    const count = Number(resp?.updated_words ?? 0);
+    const palLabel = count === 1 ? "1 palavra" : `${count} palavras`;
+    const base = `Tempos realinhados (${palLabel} · ${modoLabel}).`;
+    return {
+        ok: true,
+        toastType: aviso ? "warning" : "success",
+        message: aviso ? `${base} ${aviso}` : base
+    };
+}
+
 export class CapIAuAPI {
     static _localToken = null;
     static _tokenPromise = null;
@@ -846,7 +904,23 @@ export class CapIAuAPI {
         });
     }
 
-    static editDialogueSegment(videoId, startTime, endTime, newText, speakerId) {
+    static async resolveForcedAlignerNeural(projectId = null) {
+        try {
+            const pid = projectId ?? (typeof window !== "undefined" ? window.STATE?.currentProjectId : null) ?? null;
+            const resp = await this.fetchSettings(pid);
+            const entry = resp?.values?.["asr.forced_aligner"] ?? resp?.["asr.forced_aligner"];
+            const val = (entry && typeof entry === "object" && "value" in entry) ? entry.value : entry;
+            return val === "ctc_ptbr";
+        } catch (_) {
+            return false;
+        }
+    }
+
+    static async editDialogueSegment(videoId, startTime, endTime, newText, speakerId, options = {}) {
+        const opts = (typeof options === "boolean") ? { usarNeural: options } : (options || {});
+        const usarNeural = (opts.usarNeural !== undefined && opts.usarNeural !== null)
+            ? Boolean(opts.usarNeural)
+            : await this.resolveForcedAlignerNeural(opts.projectId ?? null);
         return this.request(`/api/video/${videoId}/edit-dialogue`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -854,8 +928,27 @@ export class CapIAuAPI {
                 start_time: startTime,
                 end_time: endTime,
                 new_text: newText,
-                speaker_id: speakerId
+                speaker_id: speakerId,
+                usar_neural: usarNeural
             })
+        });
+    }
+
+    static async realignTranscript(videoId, { startTime = null, endTime = null, usarNeural = null, projectId = null } = {}) {
+        const resolvedNeural = (usarNeural !== undefined && usarNeural !== null)
+            ? Boolean(usarNeural)
+            : await this.resolveForcedAlignerNeural(projectId);
+        const payload = { usar_neural: resolvedNeural };
+        if (startTime !== undefined && startTime !== null && Number.isFinite(Number(startTime))) {
+            payload.start_time = Number(startTime);
+        }
+        if (endTime !== undefined && endTime !== null && Number.isFinite(Number(endTime))) {
+            payload.end_time = Number(endTime);
+        }
+        return this.request(`/api/video/${videoId}/transcript/realign`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
         });
     }
 

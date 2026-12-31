@@ -276,6 +276,16 @@ export function markSubtitleReviewed(cutId, status = "revisado") {
     return true;
 }
 
+function formatShortSeconds(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, "0");
+    const ss = String(s).padStart(2, "0");
+    return h > 0 ? `${String(h).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
 /**
  * Fala sobreposta (Estágio 4C, gancho 4C-idx): cruza a janela de fonte do clipe
  * com ``video.overlapping_speech`` (proveniente de ``dialogue_utterance.is_overlapping = 1``).
@@ -284,30 +294,79 @@ export function detectOverlappingSpeech(cut, video, fps = 24) {
     if (!cut || !video || !Array.isArray(video.overlapping_speech) || !video.overlapping_speech.length) {
         return null;
     }
+    if (
+        cut.is_freeze === true ||
+        cut.type === "text" ||
+        cut.type === "photo" ||
+        cut.kind === "adjustment" ||
+        cut.kind === "color_matte"
+    ) {
+        return null;
+    }
     const safeFps = Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 24;
-    const srcInS = cut.inFrame !== undefined && cut.inFrame !== null
-        ? Number(cut.inFrame) / safeFps
-        : Number(cut.in || 0);
-    const srcOutS = cut.outFrame !== undefined && cut.outFrame !== null
-        ? Number(cut.outFrame) / safeFps
-        : Number(cut.out || 0);
+    const hasIn = cut.in !== undefined && cut.in !== null && cut.in !== "" && Number.isFinite(Number(cut.in));
+    const hasOut = cut.out !== undefined && cut.out !== null && cut.out !== "" && Number.isFinite(Number(cut.out));
+    const hasInFrame = cut.inFrame !== undefined && cut.inFrame !== null && Number.isFinite(Number(cut.inFrame));
+    const hasOutFrame = cut.outFrame !== undefined && cut.outFrame !== null && Number.isFinite(Number(cut.outFrame));
+
+    const srcInS = hasIn
+        ? Number(cut.in)
+        : (hasInFrame ? Number(cut.inFrame) / safeFps : NaN);
+
+    let srcOutS = NaN;
+    if (hasOut) {
+        srcOutS = Number(cut.out);
+    } else if (
+        cut.source_duration_frames !== undefined &&
+        cut.source_duration_frames !== null &&
+        Number.isFinite(Number(cut.source_duration_frames)) &&
+        Number.isFinite(srcInS)
+    ) {
+        srcOutS = srcInS + Number(cut.source_duration_frames) / safeFps;
+    } else if (hasOutFrame && Number.isFinite(srcInS)) {
+        const inF = hasInFrame ? Number(cut.inFrame) : srcInS * safeFps;
+        const rawSpd = Number(cut.speed);
+        const spd = (Number.isFinite(rawSpd) && rawSpd !== 0) ? Math.abs(rawSpd) : 1.0;
+        srcOutS = srcInS + ((Number(cut.outFrame) - inF) * spd) / safeFps;
+    }
+
     if (!Number.isFinite(srcInS) || !Number.isFinite(srcOutS) || srcOutS <= srcInS) {
         return null;
     }
-    const hits = video.overlapping_speech.filter(seg => {
-        if (!seg) return false;
+    const projected = [];
+    for (const seg of video.overlapping_speech) {
+        if (!seg) continue;
         const s0 = Number(seg.start_s);
         const s1 = Number(seg.end_s);
-        if (!Number.isFinite(s0) || !Number.isFinite(s1) || s1 <= s0) return false;
-        return Math.min(srcOutS, s1) - Math.max(srcInS, s0) >= 0.05;
-    });
-    if (!hits.length) return null;
+        if (!Number.isFinite(s0) || !Number.isFinite(s1) || s1 <= s0) continue;
+        const start = Math.max(srcInS, s0);
+        const end = Math.min(srcOutS, s1);
+        if (end - start >= 0.05) {
+            projected.push({ start, end });
+        }
+    }
+    if (!projected.length) return null;
+    projected.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [];
+    for (const seg of projected) {
+        const prev = merged[merged.length - 1];
+        if (prev && seg.start <= prev.end + 0.05) {
+            prev.end = Math.max(prev.end, seg.end);
+        } else {
+            merged.push({ start: seg.start, end: seg.end });
+        }
+    }
+    const count = merged.length;
+    const rangesText = merged.slice(0, 3)
+        .map(m => `${formatShortSeconds(m.start)}–${formatShortSeconds(m.end)}`)
+        .join(", ") + (count > 3 ? "…" : "");
     return {
         kind: "overlap",
         text: "FALA SOBREPOSTA",
         tone: "amber",
-        count: hits.length,
-        tooltip: `${hits.length} ${hits.length === 1 ? "trecho com vozes sobrepostas" : "trechos com vozes sobrepostas"} dentro deste corte.`
+        count,
+        ranges: merged,
+        tooltip: `${count} ${count === 1 ? "trecho com vozes sobrepostas" : "trechos com vozes sobrepostas"} dentro deste corte (${rangesText}).`
     };
 }
 
@@ -763,7 +822,7 @@ export function buildSequenceIndexRows(timelineState = TIMELINE_STATE, mediaCata
         if (foraDoProjeto) badges.push({ kind: "fora", text: "FORA DO PROJETO", tone: "rose" });
         if (mismatch.fps) badges.push({ kind: "mismatch", text: `FPS ${formatFps(mismatch.videoFps)}`, tone: "amber" });
         if (mismatch.resolution) badges.push({ kind: "mismatch", text: `RES ${mismatch.videoWidth}×${mismatch.videoHeight}`, tone: "amber" });
-        if (colorStatus) badges.push({ kind: colorStatus.kind, text: colorStatus.text, tone: colorStatus.tone });
+        if (colorStatus) badges.push({ kind: colorStatus.kind, text: colorStatus.text, tone: colorStatus.tone, tooltip: colorStatus.tooltip });
         if (overlapStatus) badges.push({ kind: overlapStatus.kind, text: overlapStatus.text, tone: overlapStatus.tone, tooltip: overlapStatus.tooltip });
         if (subtitleStatus) {
             for (const sb of subtitleStatus.badges) badges.push(sb);

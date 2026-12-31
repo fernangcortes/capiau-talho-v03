@@ -635,7 +635,7 @@ catálogo do código. Os modelos locais (categoria **Modelos locais**) e os prom
 
 <!-- GERADO:CONFIG:INICIO -->
 
-Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 205 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
+Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configuracoes.py`: 206 configurações. Não edite à mão. **Nível**: simples aparece sempre; pro só no Modo Profissional. **Escopo**: global vale para tudo; ambos aceita valor por projeto. **Reprocessa**: a mudança só afeta análises novas.
 
 #### Modelos & Chaves (`models_keys`)
 
@@ -678,6 +678,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `asr.entity_detection` | Detectar nomes e lugares na fala | ligado |  | pro | both | sim | Marca nomes de pessoas, lugares e organizacoes ditos na entrevista. Ajuda a conferir grafia de nome proprio, que a transcricao costuma errar. Custa +$0,08 por hora de audio. Afeta apenas transcricoes novas. |
 | `asr.vocabulary` | Ensinar os nomes do projeto ao transcritor | ligado |  | simple | both | sim | Manda junto com o áudio os nomes de pessoas, apelidos e personagens do projeto, para saírem com a grafia certa. Vale na AssemblyAI (+US$ 0,05 por hora de áudio) e no Deepgram. Com qualquer motor, a grafia também é conferida depois, sem custo. |
 | `asr.parakeet_hotwords` | Parakeet: usar hotwords de vocabulário (CPU pesada) | desligado |  | pro | both | sim | Desligado por padrão (greedy_search rápido). Ligado, ativa modified_beam_search com bpe.vocab para priorizar os nomes do projeto no Parakeet TDT — melhora grafia de nomes, mas tem alto custo em CPU. |
+| `asr.forced_aligner` | Alinhamento forçado de palavras | `lcs_energia` | `lcs_energia`, `ctc_ptbr` | pro | both |  | Como os tempos das palavras são ajustados ao editar o texto de uma fala ou ao acionar Realinhar tempos. O modo híbrido LCS + energia (±80 ms) funciona imediatamente sem baixar nada; o modo neural Wav2Vec2 CTC usa o modelo opcional de Modelos locais (1,3 GB) e cai automaticamente para energia com aviso se não estiver baixado. |
 | `vocabulario.nunca_trocar` | Vocabulário: palavras que nunca devem ser trocadas | `[]` |  | pro | both |  | Lista de palavras ignoradas pela revisão automática de grafia e pelas sugestões de nomes suspeitos. |
 | `vad.energy_floor` | VAD: piso de energia | `250.0` | 50.0 a 1000.0 | pro | both | sim | Sensibilidade mínima de volume para considerar que há fala num B-roll. Valores menores detectam falas mais baixas (mais transcrições). |
 | `vad.speech_ratio_min` | VAD: proporção mínima de fala | `0.04` | 0.0 a 0.5 | pro | both | sim | Fração mínima do vídeo com fala para o B-roll ser transcrito. |

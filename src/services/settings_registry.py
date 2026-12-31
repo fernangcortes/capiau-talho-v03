@@ -280,6 +280,20 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "transcription", "level": "pro", "scope": "both", "requires_reprocess": True,
     },
     {
+        "key": "asr.forced_aligner", "type": "enum", "default": "lcs_energia",
+        "enum": ["lcs_energia", "ctc_ptbr"],
+        "enum_labels": {
+            "lcs_energia": "Híbrido LCS + energia acústica (rápido, sem download)",
+            "ctc_ptbr": "Wav2Vec2 CTC Português BR (neural local; requer download em Modelos locais)",
+        },
+        "label": "Alinhamento forçado de palavras",
+        "help": "Como os tempos das palavras são ajustados ao editar o texto de uma fala ou ao acionar Realinhar tempos. "
+                "O modo híbrido LCS + energia (±80 ms) funciona imediatamente sem baixar nada; o modo neural Wav2Vec2 CTC "
+                "usa o modelo opcional de Modelos locais (1,3 GB) e cai automaticamente para energia com aviso se não estiver baixado.",
+        "help_tech": "Controla usar_neural=(valor == 'ctc_ptbr') nas chamadas a /api/video/{id}/edit-dialogue e /api/video/{id}/transcript/realign.",
+        "category": "transcription", "level": "pro", "scope": "both", "requires_reprocess": False,
+    },
+    {
         "key": "vocabulario.nunca_trocar", "type": "list", "default": [],
         "label": "Vocabulário: palavras que nunca devem ser trocadas",
         "help": "Lista de palavras ignoradas pela revisão automática de grafia e pelas sugestões de nomes suspeitos.",

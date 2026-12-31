@@ -348,3 +348,42 @@ def test_alinhar_ctc_ptbr_cache_limite_duracao_e_vocab_vazio(monkeypatch, tmp_pa
     assert all(r1[i]["start_time"] >= r1[i - 1]["start_time"] for i in range(1, len(r1)))
     assert len(r2) == 3
     assert all(r2[i]["start_time"] >= r2[i - 1]["start_time"] for i in range(1, len(r2)))
+
+
+# -- 7. settings_registry.py: asr.forced_aligner (pendência T4 4C / H5) --------------------
+
+def test_settings_registry_expoe_asr_forced_aligner(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes import settings as settings_routes
+    from src.services.settings_registry import get_registry_map, validate_value
+    from src.services.settings_service import SettingsService
+    from tests.auth_helpers import auth_headers
+
+    reg = get_registry_map()
+    assert "asr.forced_aligner" in reg
+    entry = reg["asr.forced_aligner"]
+    assert entry["default"] == "lcs_energia"
+    assert entry["enum"] == ["lcs_energia", "ctc_ptbr"]
+    assert entry["category"] == "transcription"
+    assert set(entry["enum"]) == set(entry["enum_labels"])
+    assert "asr.forced_aligner=ctc_ptbr" in ML.CATALOGO["wav2vec2_ctc_ptbr"].configuracao
+
+    assert validate_value("asr.forced_aligner", "lcs_energia") == (True, "lcs_energia")
+    assert validate_value("asr.forced_aligner", "ctc_ptbr") == (True, "ctc_ptbr")
+    ok_bad, _ = validate_value("asr.forced_aligner", "invalido")
+    assert ok_bad is False
+
+    monkeypatch.setattr(SettingsService, "_load_global", staticmethod(lambda: {}))
+    monkeypatch.setattr(SettingsService, "_load_project", staticmethod(lambda pid: {}))
+    app = FastAPI()
+    app.include_router(settings_routes.router)
+    r = TestClient(app, headers=auth_headers()).get("/api/settings")
+    assert r.status_code == 200
+    assert r.json()["values"]["asr.forced_aligner"] == {
+        "value": "lcs_energia",
+        "origin": "default",
+        "has_global_override": False,
+        "has_project_override": False,
+    }
