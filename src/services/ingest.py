@@ -282,9 +282,11 @@ class IngestService:
             return
 
         IngestService._registrar_natureza(video_id, original_path)
+        analisado = None
 
         try:
             with get_db() as conn:
+                analisado = IngestService._situacao_da_analise(conn, video_id, duration)
                 MediaRepository.update_video_status(conn, video_id, 'transcribing')
                 
             success = IngestService._gerar_proxy_com_cor(
@@ -293,7 +295,7 @@ class IngestService:
             
             with get_db() as conn:
                 if success:
-                    MediaRepository.update_video_status(conn, video_id, 'ingested')
+                    MediaRepository.update_video_status(conn, video_id, analisado or 'ingested')
                     TASK_MANAGER.update_progress(str(video_id), 100.0, "finished")
                     
                     # Capa (thumb_{video_id}.jpg) no instante já escolhido, ou no inicial na primeira vez
@@ -336,7 +338,7 @@ class IngestService:
                     if current_prog.get("status") == "cancelled":
                         return
                     MediaRepository.update_video_status(
-                        conn, video_id, 'error',
+                        conn, video_id, (analisado if proxy_path.is_file() else None) or 'error',
                         error_message="Falha na compressão do proxy pelo FFmpeg"
                     )
                     TASK_MANAGER.update_progress(str(video_id), 0.0, "failed")
@@ -359,6 +361,24 @@ class IngestService:
             MediaRepository.update_video_status(
                 conn, video_id, anterior if tem_proxy and anterior else 'error', error_message=mensagem)
         TASK_MANAGER.update_progress(str(video_id), 0.0, "failed", log_message=mensagem)
+
+    @staticmethod
+    def _situacao_da_analise(conn, video_id: int, duration: float) -> Optional[str]:
+        """'analyzed'/'transcribed' quando refazer o proxy não muda a análise; None = ela tem de voltar à fila.
+
+        Volta a que ficou parcial: quadro sem descrição, ou trechos que param antes do fim do vídeo
+        (feitos sobre um proxy cortado). A conta sai dos quadros gravados, não do aviso em
+        `error_message`, que qualquer tentativa seguinte apaga."""
+        video = MediaRepository.get_video(conn, video_id) or {}
+        if video.get("status") not in ("analyzed", "transcribed"):
+            return None
+        if video.get("natureza") == NATUREZA_AUDIO:
+            return video["status"]
+        fim, falhos = conn.execute(
+            "SELECT MAX(end_time), SUM(COALESCE(descricao, '') = '' OR descricao LIKE 'Análise falhou%' "
+            "OR descricao LIKE 'Análise indispon%') FROM video_keyframe WHERE video_id = ?", (video_id,)).fetchone()
+        inteira = fim is not None and not falhos and fim >= duration - proxy_cortado.TOLERANCIA_S
+        return video["status"] if inteira else None
 
     @staticmethod
     def _refazer_capa(video_id: int, proxy_path: Path, duration: float,

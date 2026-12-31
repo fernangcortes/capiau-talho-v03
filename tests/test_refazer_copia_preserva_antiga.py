@@ -182,3 +182,47 @@ def test_refazer_a_cor_tambem_troca_as_miniaturas(cena):
     TASK_MANAGER.remove_progress("proxy-cor-1")
     assert _miniatura("thumb_1.jpg") != b"antiga"
     assert _miniatura("thumb_1_seq_0001.jpg") != b"antiga"
+
+
+def _analise(status, quadros):
+    """Quadros gravados: (fim do trecho, descrição)."""
+    with get_db() as conn:
+        MediaRepository.update_video_status(conn, 1, status)
+        conn.executemany("INSERT INTO video_keyframe (project_id, video_id, timestamp, start_time, end_time, descricao) "
+                         "VALUES (1, 1, 0, 0, ?, ?)", quadros)
+
+
+@pytest.mark.parametrize("status, quadros, final", [
+    ("analyzed", [(1.5, "Mesa"), (3.0, "Porta")], "analyzed"),
+    ("transcribed", [(3.0, "Porta")], "transcribed"),
+    ("analyzed", [(1.5, "Mesa")], "ingested"),                                 # feita sobre cópia cortada
+    ("analyzed", [(1.5, "Mesa"), (3.0, "Análise falhou")], "ingested"),
+    ("analyzed", [(3.0, "Análise indisponível por erro de requisição")], "ingested"),
+    ("analyzed", [], "ingested"),
+    ("error", [(3.0, "Porta")], "ingested"),                                   # falha marcada à mão volta à fila
+])
+def test_so_a_analise_parcial_volta_para_a_fila(cena, status, quadros, final):
+    from src.services.vision_batch import _select_videos
+    _video(_original(cena), "blue")
+    _analise(status, quadros)
+
+    IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
+
+    assert _linha()["status"] == final
+    with get_db() as conn:
+        assert bool(_select_videos(conn, 1, False)) == (final == "ingested")
+
+
+def test_material_de_audio_analisado_nao_volta_para_a_fila(cena, monkeypatch):
+    _video(_original(cena), "blue")
+    _analise("analyzed", [])
+    monkeypatch.setattr(mod, "detectar_natureza", lambda *a: mod.NATUREZA_AUDIO)
+    IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
+    assert _linha()["status"] == "analyzed"
+
+
+def test_falha_do_ffmpeg_nao_devolve_video_analisado_a_fila(cena):
+    _original(cena).write_bytes(b"isto nao e um video")
+    _analise("analyzed", [(3.0, "Porta")])
+    IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
+    assert _linha()["status"] == "analyzed" and "FFmpeg" in _linha()["error_message"]
