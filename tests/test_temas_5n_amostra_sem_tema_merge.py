@@ -389,3 +389,316 @@ def test_prompt_menciona_amostra_espalhada_e_sem_tema():
     assert '"sem_tema": true' in prompt
     assert "sem assunto em comum" in prompt
     assert "somente se o conteúdo" in prompt
+
+
+# ── Ciclo de vida do centroide e média ponderada ─────────────────────────────
+
+def test_casca_vazia_com_centroide_poluido_reaproveita_id_com_centroide_limpo(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_poluido = _unit((1, 1.0))  # antigo centroide contaminado por cid=66
+    c_real_maq = _unit((0, 1.0))
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) "
+        "VALUES (25, 1, 'Maquiagem e Caracterização', 'desc velha', ?, 0)",
+        (json.dumps(c_poluido.tolist()),),
+    )
+    conn.execute(
+        "INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, text_excerpt, relevance, origem) "
+        "VALUES (25, 1, 10, 0, 1, 'velho auto', 1.0, 'auto')"
+    )
+    conn.commit()
+
+    # Cluster 0: 10 imagens reais de maquiagem (eixo 0)
+    # Cluster 1: 4 falas soltas (eixo 1 -> sim=1.0 com centroide VELHO, sim=0.0 com o limpo)
+    # Cluster 2: 3 falas soltas (eixo 1) nomeadas repetidamente como "Maquiagem e Caracterização"
+    itens = (
+        [_item(10, i, f"maq_{i}") for i in range(10)]
+        + [_item(11, i, f"solta_{i}") for i in range(4)]
+        + [_item(12, i, f"rep_{i}") for i in range(3)]
+    )
+    monkeypatch.setattr(te, "_collect_project_items", lambda *a, **k: itens)
+    monkeypatch.setattr(
+        te,
+        "_embed_texts",
+        lambda textos: np.stack([
+            c_real_maq if t.startswith("maq_") else c_poluido if t.startswith(("solta_", "rep_")) else _unit((2, 1.0))
+            for t in textos
+        ]),
+    )
+    monkeypatch.setattr(
+        te,
+        "_group_by_source",
+        lambda *a, **k: {0: list(range(10)), 1: list(range(10, 14)), 2: list(range(14, 17))},
+    )
+    monkeypatch.setattr(
+        te,
+        "_name_clusters_llm",
+        lambda *a, **k: {
+            0: {"title": "Maquiagem e Caracterização", "description": "maquiagem real", "sem_tema": False},
+            1: {"title": "Conversa de Set", "description": "falas", "sem_tema": False},
+            2: {"title": "Maquiagem e Caracterização", "description": "falas repetidas", "sem_tema": False},
+        },
+    )
+
+    te.run_theme_clustering_v2(1)
+    rows = {r[0]: (r[1], r[2], json.loads(r[3])) for r in conn.execute(
+        "SELECT id, title, description, embedding FROM theme WHERE project_id = 1 ORDER BY id"
+    )}
+    # ID 25 foi reaproveitado sem sufixo (2) e teve centroide e descrição limpos
+    assert 25 in rows
+    assert rows[25][0] == "Maquiagem e Caracterização"
+    assert rows[25][1] == "maquiagem real"
+    assert te._cosine_sim(np.array(rows[25][2], dtype=np.float32), c_real_maq) > 0.999
+
+    # Cluster 1 ("Conversa de Set") não foi capturado pelo centroide velho de ID 25
+    segs_25 = [r[0] for r in conn.execute("SELECT text_excerpt FROM theme_segment WHERE theme_id = 25")]
+    assert len(segs_25) == 10 and all(s.startswith("maq_") for s in segs_25)
+
+    # Cluster 2 (título repetido mas eixo 1) foi barrado do ID 25 e não somou lá
+    titulos = {v[0] for v in rows.values()}
+    assert "Maquiagem e Caracterização" in titulos
+    assert "Conversa de Set" in titulos
+
+
+def test_run_media_ponderada_entre_clusters_no_mesmo_tema(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_a = _unit((0, 1.0))
+    c_b = _unit((0, 0.70), (1, np.sqrt(1 - 0.70 ** 2)))  # sim=0.70 >= 0.60
+
+    itens = [_item(10, i, f"a_{i}") for i in range(10)] + [_item(11, i, f"b_{i}") for i in range(2)]
+    monkeypatch.setattr(te, "_collect_project_items", lambda *a, **k: itens)
+    monkeypatch.setattr(
+        te,
+        "_embed_texts",
+        lambda textos: np.stack([c_a if t.startswith("a_") else c_b for t in textos]),
+    )
+    monkeypatch.setattr(te, "_group_by_source", lambda *a, **k: {0: list(range(10)), 1: [10, 11]})
+    monkeypatch.setattr(
+        te,
+        "_name_clusters_llm",
+        lambda *a, **k: {
+            0: {"title": "Fotografia", "description": "a", "sem_tema": False},
+            1: {"title": "Fotografia", "description": "b", "sem_tema": False},
+        },
+    )
+
+    te.run_theme_clustering_v2(1)
+    emb = np.array(json.loads(conn.execute("SELECT embedding FROM theme WHERE project_id = 1").fetchone()[0]), dtype=np.float32)
+    esperado = 10 * c_a + 2 * c_b
+    esperado = esperado / np.linalg.norm(esperado)
+    assert np.allclose(emb, esperado, atol=1e-4)
+    # Muito mais próximo de c_a (10 itens) do que de c_b (2 itens)
+    assert te._cosine_sim(emb, c_a) > te._cosine_sim(emb, c_b)
+
+
+def test_run_preserva_peso_dos_manuais_no_centroide_nao_fixado(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_manual = _unit((0, 1.0))
+    c_auto = _unit((0, 0.70), (1, np.sqrt(1 - 0.70 ** 2)))  # sim=0.70 >= 0.60
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) "
+        "VALUES (1, 1, 'Arte', 'manual', ?, 0)",
+        (json.dumps(c_manual.tolist()),),
+    )
+    for k in range(4):
+        conn.execute(
+            "INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, text_excerpt, relevance, origem) "
+            "VALUES (1, 1, 10, ?, ?, ?, 1.0, 'manual')",
+            (float(k * 10), float(k * 10 + 2), f"man_{k}"),
+        )
+    conn.commit()
+
+    itens = [_item(11, 0, "auto_0"), _item(11, 1, "auto_1")]
+    monkeypatch.setattr(te, "_collect_project_items", lambda *a, **k: itens)
+    monkeypatch.setattr(te, "_embed_texts", lambda textos: np.stack([c_auto for _ in textos]))
+    monkeypatch.setattr(te, "_group_by_source", lambda *a, **k: {0: [0, 1]})
+    monkeypatch.setattr(
+        te,
+        "_name_clusters_llm",
+        lambda *a, **k: {0: {"title": "Arte", "description": "auto", "sem_tema": False}},
+    )
+
+    te.run_theme_clustering_v2(1)
+    emb = np.array(json.loads(conn.execute("SELECT embedding FROM theme WHERE id = 1").fetchone()[0]), dtype=np.float32)
+    esperado = 4 * c_manual + 2 * c_auto
+    esperado = esperado / np.linalg.norm(esperado)
+    assert np.allclose(emb, esperado, atol=1e-4)
+
+
+def test_merge_similar_themes_usa_media_ponderada(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_canon = _unit((0, 1.0))
+    c_dup = _unit((0, 0.70), (1, np.sqrt(1 - 0.70 ** 2)))
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) VALUES (1, 1, 'Luz', 'c', ?, 0)",
+        (json.dumps(c_canon.tolist()),),
+    )
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) VALUES (2, 1, 'luz ', 'd', ?, 0)",
+        (json.dumps(c_dup.tolist()),),
+    )
+    for k in range(100):
+        conn.execute(
+            "INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, text_excerpt, relevance, origem) "
+            "VALUES (1, 1, 10, ?, ?, 'c', 1.0, 'auto')",
+            (float(k), float(k + 0.5)),
+        )
+    for k in range(2):
+        conn.execute(
+            "INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, text_excerpt, relevance, origem) "
+            "VALUES (2, 1, 11, ?, ?, 'd', 1.0, 'auto')",
+            (float(k), float(k + 0.5)),
+        )
+    conn.commit()
+
+    monkeypatch.setattr(te, "_embed_texts", lambda textos: np.stack([_unit((0, 1.0)) for _ in textos]))
+    assert te.merge_similar_themes(1) == 1
+    emb = np.array(json.loads(conn.execute("SELECT embedding FROM theme WHERE id = 1").fetchone()[0]), dtype=np.float32)
+    esperado = 100 * c_canon + 2 * c_dup
+    esperado = esperado / np.linalg.norm(esperado)
+    assert np.allclose(emb, esperado, atol=1e-4)
+    assert te._cosine_sim(emb, c_canon) > 0.99
+
+
+# ── Corte do "ralo" (0.75 -> 0.90) e matching por modalidade ─────────────────
+
+def test_match_titulo_diferente_corta_ralo_em_090(ambiente):
+    c_base = _unit((0, 1.0))
+    c_085 = _unit((0, 0.85), (1, np.sqrt(1 - 0.85 ** 2)))
+    c_092 = _unit((0, 0.92), (1, np.sqrt(1 - 0.92 ** 2)))
+
+    existing = [{
+        "id": 1, "project_id": 1, "title": "Maquiagem", "centroid": c_base,
+        "modalities": {"set_speech"}, "modal_centroids": {"set_speech": c_base},
+    }]
+    # Título diferente em 0.85 (antes engolia em 0.75) -> agora bloqueado
+    assert te._match_existing_theme(c_085, "Operação de Câmera", existing, 1, modality="set_speech") is None
+    # Mesmo com título diferente e mesma modalidade, >= 0.90 aceita
+    assert te._match_existing_theme(c_092, "Maquiagem Rápida", existing, 1, modality="set_speech") == 1
+    # Modalidades diferentes nunca casam por centroide puro, mesmo em 0.95
+    c_095 = _unit((0, 0.95), (1, np.sqrt(1 - 0.95 ** 2)))
+    assert te._match_existing_theme(c_095, "Outro Título", existing, 1, modality="interview") is None
+
+
+def test_match_mesmo_titulo_regras_por_modalidade(ambiente):
+    c_vis = _unit((0, 1.0))
+    c_vis_058 = _unit((0, 0.58), (1, np.sqrt(1 - 0.58 ** 2)))
+    c_vis_020 = _unit((0, 0.20), (1, np.sqrt(1 - 0.20 ** 2)))
+    c_int = _unit((2, 1.0))
+    c_int_058 = _unit((2, 0.58), (3, np.sqrt(1 - 0.58 ** 2)))
+    c_set_015 = _unit((0, 0.15), (4, np.sqrt(1 - 0.15 ** 2)))
+    c_set_068 = _unit((0, 0.68), (4, np.sqrt(1 - 0.68 ** 2)))
+
+    existing = [{
+        "id": 25, "project_id": 1, "title": "Maquiagem e Caracterização", "centroid": c_vis,
+        "modalities": {"visual"}, "modal_centroids": {"visual": c_vis},
+    }]
+    # visual x visual: 0.58 aceita (caso cadeira de rodas ID 74), 0.20 bloqueia (caso Reconhecimento)
+    assert te._match_existing_theme(c_vis_058, "Maquiagem e Caracterização", existing, 1, modality="visual") == 25
+    assert te._match_existing_theme(c_vis_020, "Maquiagem e Caracterização", existing, 1, modality="visual") is None
+
+    # interview x visual com mesmo título: aceita mesmo com cosseno baixo (0.0)
+    assert te._match_existing_theme(c_int, "Maquiagem e Caracterização", existing, 1, modality="interview") == 25
+
+    # set_speech x visual com mesmo título: 0.15 bloqueia, 0.68 aceita
+    assert te._match_existing_theme(c_set_015, "Maquiagem e Caracterização", existing, 1, modality="set_speech") is None
+    assert te._match_existing_theme(c_set_068, "Maquiagem e Caracterização", existing, 1, modality="set_speech") == 25
+
+    # Com modal_centroids separados: 2º interview compara contra c_int (0.58 >= 0.55 -> aceita)
+    existing[0]["modalities"].add("interview")
+    existing[0]["modal_centroids"]["interview"] = c_int
+    assert te._match_existing_theme(c_int_058, "Maquiagem e Caracterização", existing, 1, modality="interview") == 25
+    # 2º set_speech compara contra c_set_068
+    c_set_072 = 0.72 * c_set_068 + np.sqrt(1 - 0.72 ** 2) * _unit((5, 1.0))
+    existing[0]["modalities"].add("set_speech")
+    existing[0]["modal_centroids"]["set_speech"] = c_set_068
+    assert te._match_existing_theme(c_set_072, "Maquiagem e Caracterização", existing, 1, modality="set_speech") == 25
+
+
+def test_run_une_imagem_e_entrevista_mesmo_titulo_sem_sufixo_2(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_vis = _unit((0, 1.0))
+    c_int_a = _unit((2, 1.0))
+    c_int_b = _unit((2, 0.65), (3, np.sqrt(1 - 0.65 ** 2)))
+    itens = [
+        {"kind": "photo", "video_id": None, "photo_id": 1, "speaker_id": None, "start_time": None, "end_time": None, "text": "v1"},
+        {"kind": "photo", "video_id": None, "photo_id": 2, "speaker_id": None, "start_time": None, "end_time": None, "text": "v2"},
+        {"kind": "dialogue", "video_id": 10, "photo_id": None, "speaker_id": "S0", "start_time": 0.0, "end_time": 5.0, "text": "i1"},
+        {"kind": "dialogue", "video_id": 11, "photo_id": None, "speaker_id": "S0", "start_time": 0.0, "end_time": 5.0, "text": "i2"},
+        {"kind": "dialogue", "video_id": 12, "photo_id": None, "speaker_id": "S0", "start_time": 0.0, "end_time": 5.0, "text": "i3"},
+        {"kind": "dialogue", "video_id": 13, "photo_id": None, "speaker_id": "S0", "start_time": 0.0, "end_time": 5.0, "text": "i4"},
+    ]
+    mapa = {"v1": c_vis, "v2": c_vis, "i1": c_int_a, "i2": c_int_a, "i3": c_int_b, "i4": c_int_b}
+    monkeypatch.setattr(te, "_collect_project_items", lambda *a, **k: itens)
+    monkeypatch.setattr(te, "_embed_texts", lambda textos: np.stack([mapa.get(t, c_vis) for t in textos]))
+    monkeypatch.setattr(te, "_group_by_source", lambda *a, **k: {0: [0, 1], 1: [2, 3], 2: [4, 5]})
+    monkeypatch.setattr(
+        te,
+        "_name_clusters_llm",
+        lambda *a, **k: {
+            0: {"title": "Construção de Personagem", "description": "vis", "sem_tema": False},
+            1: {"title": "Construção de Personagem", "description": "int a", "sem_tema": False},
+            2: {"title": "Construção de Personagem", "description": "int b", "sem_tema": False},
+        },
+    )
+
+    te.run_theme_clustering_v2(1)
+    temas = [r[0] for r in conn.execute("SELECT title FROM theme WHERE project_id = 1")]
+    assert temas == ["Construção de Personagem"]
+    assert conn.execute("SELECT COUNT(*) FROM theme_segment WHERE project_id = 1").fetchone()[0] == 6
+
+
+def test_request_cluster_names_inclui_rotulo_de_origem_e_regra_set(ambiente, monkeypatch):
+    captured = []
+
+    def post(url, json=None, **kwargs):
+        captured.append(json["messages"][0]["content"])
+        return Resposta([
+            {"cluster_id": 0, "title": "Luz", "description": "d", "sem_tema": False},
+            {"cluster_id": 1, "title": "Elenco", "description": "d", "sem_tema": False},
+            {"cluster_id": 2, "title": "sem assunto em comum", "description": "", "sem_tema": True},
+        ])
+
+    monkeypatch.setattr(te.requests, "post", post)
+    clusters = {
+        0: [{"kind": "broll", "video_id": 10, "photo_id": None, "text": "foto luz"}],
+        1: [{"kind": "dialogue", "video_id": 11, "photo_id": None, "text": "entrevista elenco"}],
+        2: [{"kind": "broll_dialogue", "video_id": 12, "photo_id": None, "text": "mexe na boca"}],
+    }
+    te._request_cluster_names(clusters, [], project_id=1)
+    prompt = captured[0]
+    assert "| imagens/fotos]:" in prompt
+    assert "| falas de entrevista]:" in prompt
+    assert "| falas curtas de set]:" in prompt
+    assert 'grupos marcados como "falas curtas de set"' in prompt
+
+
+def test_merge_similar_themes_ignora_casca_vazia_nao_fixada(ambiente, monkeypatch):
+    conn, _ = ambiente
+    c_real = _unit((0, 1.0))
+    c_velho = _unit((0, 0.95), (1, np.sqrt(1 - 0.95 ** 2)))  # sim=0.95 >= 0.90
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) "
+        "VALUES (1, 1, 'Caminhadas em Ambientes Internos', 'real', ?, 0)",
+        (json.dumps(c_real.tolist()),),
+    )
+    conn.execute(
+        "INSERT INTO theme (id, project_id, title, description, embedding, pinned) "
+        "VALUES (2, 1, 'B-roll e Cenas de Transição', 'casca velha', ?, 0)",
+        (json.dumps(c_velho.tolist()),),
+    )
+    conn.execute(
+        "INSERT INTO theme_segment (theme_id, project_id, video_id, start_time, end_time, text_excerpt, relevance, origem) "
+        "VALUES (1, 1, 10, 0, 1, 'caminhada', 1.0, 'auto')"
+    )
+    conn.commit()
+
+    monkeypatch.setattr(te, "_embed_texts", lambda textos: np.stack([_unit((0, 1.0)) for _ in textos]))
+    assert te.merge_similar_themes(1) == 0
+    emb_real = np.array(json.loads(conn.execute("SELECT embedding FROM theme WHERE id = 1").fetchone()[0]), dtype=np.float32)
+    assert np.allclose(emb_real, c_real, atol=1e-6)
+    # cleanup_empty_themes remove a casca vazia em seguida
+    assert te.cleanup_empty_themes(1) == 1
+    assert [r[0] for r in conn.execute("SELECT id FROM theme WHERE project_id = 1")] == [1]
+
+

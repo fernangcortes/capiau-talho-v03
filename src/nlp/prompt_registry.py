@@ -302,6 +302,7 @@ Para CADA grupo abaixo:
   1. "title": "sem assunto em comum"
   2. "description": "" (ou uma frase curta dizendo por que não há tema comum)
   3. "sem_tema": true
+- Em grupos marcados como "falas curtas de set", seja especialmente rigoroso: só dê nome quando a maioria dos trechos tratar claramente do mesmo assunto técnico ou narrativo (ex.: iluminação, câmera, foco, áudio). Se forem comandos soltos, marcações genéricas ou frases ambíguas onde só 1 ou 2 palavras sugerem corpo/roupa/maquiagem (ex.: "mão", "boca", "calça", "pronta"), devolva "sem_tema": true e "title": "sem assunto em comum".
 {existing_block}
 GRUPOS DE CONTEÚDO:
 {clusters_block}

@@ -1169,7 +1169,7 @@ SETTINGS_REGISTRY: List[Dict[str, Any]] = [
         "category": "themes_search", "level": "pro", "scope": "both", "requires_reprocess": False,
     },
     {
-        "key": "themes.centroid_merge_threshold", "type": "float", "default": 0.86, "min": 0.5, "max": 0.99, "step": 0.01,
+        "key": "themes.centroid_merge_threshold", "type": "float", "default": 0.90, "min": 0.5, "max": 0.99, "step": 0.01,
         "label": "Temas: fusão por conteúdo",
         "help": "Semelhança mínima entre conteúdos para dois temas serem fundidos.",
         "help_tech": "CENTROID_MERGE_THRESHOLD (centroides de conteúdo).",

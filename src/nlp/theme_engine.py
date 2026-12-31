@@ -47,7 +47,32 @@ _NO_THEME_TITLES = frozenset({
 # Merge de temas: similaridade mínima entre TÍTULOS (embeddings) para fundir
 TITLE_MERGE_THRESHOLD = 0.82
 # Merge de temas: similaridade mínima entre CENTROIDES de conteúdo para fundir
-CENTROID_MERGE_THRESHOLD = 0.86
+CENTROID_MERGE_THRESHOLD = 0.90
+
+# Modalidade canônica e rótulo de origem exibido no prompt de nomeação
+_KIND_TO_MODALITY = {
+    "broll": "visual",
+    "photo": "visual",
+    "dialogue": "interview",
+    "broll_dialogue": "set_speech",
+}
+_MODALITY_LABELS = {
+    "visual": "imagens/fotos",
+    "interview": "falas de entrevista",
+    "set_speech": "falas curtas de set",
+}
+
+
+def _cluster_modality(items: List[Dict[str, Any]]) -> Optional[str]:
+    """Determina a modalidade predominante de um grupo ('visual', 'interview', 'set_speech')."""
+    counts: Dict[str, int] = {}
+    for it in items:
+        mod = _KIND_TO_MODALITY.get(it.get("kind"))
+        if mod:
+            counts[mod] = counts.get(mod, 0) + 1
+    if not counts:
+        return None
+    return max(counts, key=counts.get)
 
 
 # ── Coleta de itens ──────────────────────────────────────────────────────────
@@ -393,7 +418,9 @@ def _request_cluster_names(clusters: Dict[int, List[Dict[str, Any]]], existing_t
             cluster_items = clusters[cid]
             samples = [it["text"][:280] for it in _sample_cluster_items(cluster_items)]
             sample_lines = "\n".join([f'  - "{s}"' for s in samples])
-            blocks.append(f"[Grupo {cid} | {len(cluster_items)} trechos]:\n{sample_lines}")
+            mod = _cluster_modality(cluster_items)
+            origem_txt = f" | {_MODALITY_LABELS[mod]}" if mod in _MODALITY_LABELS else ""
+            blocks.append(f"[Grupo {cid} | {len(cluster_items)} trechos{origem_txt}]:\n{sample_lines}")
 
         prompt = get_theme_naming_prompt("\n\n".join(blocks), existing_titles, project_id=project_id)
 
@@ -489,37 +516,78 @@ def _unique_theme_title(cursor, project_id: int, title: str) -> str:
         suffix += 1
 
 
-def _match_existing_theme(centroid: np.ndarray, title: str, existing: List[Dict[str, Any]], project_id: int) -> Optional[int]:
-    """Retorna o ID de um tema existente equivalente somente quando o conteúdo também combina.
+def _match_existing_theme(
+    centroid: np.ndarray,
+    title: str,
+    existing: List[Dict[str, Any]],
+    project_id: int,
+    modality: Optional[str] = None,
+) -> Optional[int]:
+    """Retorna o ID de um tema existente equivalente respeitando modalidade e conteúdo.
 
-    Título igual (normalizado) só soma ao tema se a similaridade de centroide atingir
-    ``themes.match_threshold``. Sem título igual, mantém o limiar mais alto (+0.15).
+    Mesmo título normalizado:
+    - mesma modalidade: exige similaridade >= max(themes.match_threshold - 0.05, 0.50);
+    - cruzamento interview <-> visual: aceito quando o LLM escolhe o mesmo título;
+    - demais casos (ex.: set_speech contra visual/interview, ou sem modalidade):
+      exige similaridade >= themes.match_threshold.
+
+    Títulos diferentes:
+    - nunca casa entre modalidades conhecidas diferentes;
+    - exige similaridade >= themes.centroid_merge_threshold (default 0.90).
     """
     S = SettingsService.get_settings(project_id)
     THEME_MATCH_THRESHOLD = S.get("themes.match_threshold")
+    CENTROID_MERGE_THRESHOLD = S.get("themes.centroid_merge_threshold")
+    same_mod_threshold = round(max(THEME_MATCH_THRESHOLD - 0.05, 0.50), 4)
     norm_title = _normalize_title(title)
 
     if norm_title:
-        best_title_id, best_title_sim = None, -1.0
+        best_a1: Tuple[float, Optional[int]] = (-1.0, None)
+        best_a3: Tuple[float, Optional[int]] = (-1.0, None)
+        best_a2: Tuple[float, Optional[int]] = (-1.0, None)
+
         for t in existing:
             if t["project_id"] != project_id or t["centroid"] is None:
                 continue
             if _normalize_title(t["title"]) != norm_title:
                 continue
-            sim = _cosine_sim(t["centroid"], centroid)
-            if sim > best_title_sim:
-                best_title_sim, best_title_id = sim, t["id"]
-        if best_title_id is not None and best_title_sim >= THEME_MATCH_THRESHOLD:
-            return best_title_id
+            t_mods = t.get("modalities") or set()
+            t_modal_centroids = t.get("modal_centroids") or {}
 
-    best_id, best_sim = None, 0.0
+            if modality and modality in t_mods:
+                ref_vec = t_modal_centroids.get(modality, t["centroid"])
+                sim = _cosine_sim(ref_vec, centroid)
+                if sim >= same_mod_threshold and sim > best_a1[0]:
+                    best_a1 = (sim, t["id"])
+            elif modality and t_mods and (
+                (modality == "interview" and "visual" in t_mods)
+                or (modality == "visual" and "interview" in t_mods)
+            ):
+                sim = _cosine_sim(t["centroid"], centroid)
+                if sim > best_a2[0]:
+                    best_a2 = (sim, t["id"])
+            else:
+                sim = _cosine_sim(t["centroid"], centroid)
+                if sim >= THEME_MATCH_THRESHOLD and sim > best_a3[0]:
+                    best_a3 = (sim, t["id"])
+
+        for _, tid in (best_a1, best_a3, best_a2):
+            if tid is not None:
+                return tid
+
+    best_id, best_sim = None, -1.0
     for t in existing:
         if t["project_id"] != project_id or t["centroid"] is None:
             continue
-        sim = _cosine_sim(t["centroid"], centroid)
+        t_mods = t.get("modalities") or set()
+        if modality and t_mods and modality not in t_mods:
+            continue
+        t_modal_centroids = t.get("modal_centroids") or {}
+        ref_vec = t_modal_centroids.get(modality, t["centroid"]) if modality else t["centroid"]
+        sim = _cosine_sim(ref_vec, centroid)
         if sim > best_sim:
             best_sim, best_id = sim, t["id"]
-    if best_id is not None and best_sim >= THEME_MATCH_THRESHOLD + 0.15:
+    if best_id is not None and best_sim >= CENTROID_MERGE_THRESHOLD:
         return best_id
     return None
 
@@ -562,7 +630,94 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
         # arrumou: vínculos 'manual' ficam e o que ela tirou de um tema não volta a ele.
         exclusoes = theme_links.carregar_exclusoes(conn, project_id)
         manuais = theme_links.carregar_vinculos_manuais(conn, project_id)
+
+        # Modalidades existentes antes de limpar os segmentos automáticos: temas fixados
+        # preservam suas modalidades atuais; temas não fixados preservam só as dos manuais.
+        pinned_ids = {t["id"] for t in existing if t["project_id"] == project_id and t.get("pinned")}
+        existing_modalities: Dict[int, set] = {}
+        for mr in cursor.execute("""
+            SELECT ts.theme_id, ts.origem, v.video_type, ts.speaker_id
+            FROM theme_segment ts
+            LEFT JOIN video v ON v.id = ts.video_id
+            WHERE ts.project_id = ?
+        """, (project_id,)).fetchall():
+            tid_m = mr["theme_id"]
+            if mr["origem"] != "manual" and tid_m not in pinned_ids:
+                continue
+            vtype = mr["video_type"]
+            if vtype == "interview" and mr["speaker_id"] is not None:
+                m_name = "interview"
+            elif vtype == "broll" and mr["speaker_id"] is not None:
+                m_name = "set_speech"
+            else:
+                m_name = "visual"
+            existing_modalities.setdefault(tid_m, set()).add(m_name)
+
         cursor.execute("DELETE FROM theme_segment WHERE project_id = ? AND origem = 'auto'", (project_id,))
+
+        # Temas puramente automáticos acabaram de ficar sem nenhum segmento: o centroide
+        # antigo deles pertence só aos trechos apagados (e pode estar contaminado por uma
+        # rodada anterior). Eles viram "cascas vazias" reutilizáveis só por título no
+        # primeiro cluster — que grava um centroide limpo e os promove para active_existing.
+        # Temas fixados, com vínculos manuais ou com exclusões preservam o centroide atual.
+        active_existing: List[Dict[str, Any]] = []
+        empty_shells: Dict[str, Dict[str, Any]] = {}
+        for t in sorted((x for x in existing if x["project_id"] == project_id), key=lambda x: x["id"]):
+            has_user_state = bool(t.get("pinned")) or bool(manuais.get(t["id"])) or bool(exclusoes.get(t["id"]))
+            if has_user_state:
+                t["modalities"] = set(existing_modalities.get(t["id"], set()))
+                t["modal_centroids"] = {}
+                if len(t["modalities"]) == 1 and t["centroid"] is not None:
+                    only_mod = next(iter(t["modalities"]))
+                    t["modal_centroids"][only_mod] = t["centroid"]
+                active_existing.append(t)
+            else:
+                t["modalities"] = set()
+                t["modal_centroids"] = {}
+                norm_key = _normalize_title(t["title"])
+                if norm_key and norm_key not in empty_shells:
+                    empty_shells[norm_key] = t
+
+        active_by_id: Dict[int, Dict[str, Any]] = {t["id"]: t for t in active_existing}
+        theme_vec_sum: Dict[int, np.ndarray] = {}
+        theme_vec_count: Dict[int, int] = {}
+        modal_vec_sum: Dict[Tuple[int, str], np.ndarray] = {}
+        modal_vec_count: Dict[Tuple[int, str], int] = {}
+        for t in active_existing:
+            if not t.get("pinned") and t["centroid"] is not None:
+                m_count = len(manuais.get(t["id"], ()))
+                if m_count > 0:
+                    c_norm = t["centroid"] / (np.linalg.norm(t["centroid"]) or 1.0)
+                    theme_vec_sum[t["id"]] = c_norm * m_count
+                    theme_vec_count[t["id"]] = m_count
+                    if len(t["modalities"]) == 1:
+                        only_mod = next(iter(t["modalities"]))
+                        modal_vec_sum[(t["id"], only_mod)] = c_norm * m_count
+                        modal_vec_count[(t["id"], only_mod)] = m_count
+
+        def _registrar_vetores_no_tema(tid: int, idxs_cluster: List[int], modality: Optional[str]) -> np.ndarray:
+            cluster_sum = vectors[idxs_cluster].sum(axis=0)
+            if tid in theme_vec_sum:
+                theme_vec_sum[tid] = theme_vec_sum[tid] + cluster_sum
+            else:
+                theme_vec_sum[tid] = cluster_sum.copy()
+            theme_vec_count[tid] = theme_vec_count.get(tid, 0) + len(idxs_cluster)
+            novo_c = theme_vec_sum[tid] / max(theme_vec_count[tid], 1)
+            novo_c = novo_c / (np.linalg.norm(novo_c) or 1.0)
+            active_by_id[tid]["centroid"] = novo_c
+
+            if modality:
+                active_by_id[tid].setdefault("modalities", set()).add(modality)
+                m_key = (tid, modality)
+                if m_key in modal_vec_sum:
+                    modal_vec_sum[m_key] = modal_vec_sum[m_key] + cluster_sum
+                else:
+                    modal_vec_sum[m_key] = cluster_sum.copy()
+                modal_vec_count[m_key] = modal_vec_count.get(m_key, 0) + len(idxs_cluster)
+                novo_mc = modal_vec_sum[m_key] / max(modal_vec_count[m_key], 1)
+                novo_mc = novo_mc / (np.linalg.norm(novo_mc) or 1.0)
+                active_by_id[tid].setdefault("modal_centroids", {})[modality] = novo_mc
+            return novo_c
 
         for cid, idxs in clusters.items():
             name_entry = names[cid]
@@ -574,12 +729,27 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
             centroid = vectors[idxs].mean(axis=0)
             norm = np.linalg.norm(centroid) or 1.0
             centroid = centroid / norm
+            cluster_mod = _cluster_modality([items[i] for i in idxs])
 
             title = name_entry["title"]
             description = name_entry.get("description", "")
 
-            theme_id = _match_existing_theme(centroid, title, existing, project_id)
-            if theme_id is None:
+            theme_id = _match_existing_theme(centroid, title, active_existing, project_id, modality=cluster_mod)
+            norm_title = _normalize_title(title)
+            if theme_id is None and norm_title in empty_shells:
+                # Reaproveita o ID/título da casca puramente automática com centroide limpo
+                shell = empty_shells.pop(norm_title)
+                theme_id = shell["id"]
+                title = shell["title"]
+                active_existing.append(shell)
+                active_by_id[theme_id] = shell
+                novo_c = _registrar_vetores_no_tema(theme_id, idxs, cluster_mod)
+                cursor.execute(
+                    "UPDATE theme SET embedding = ?, description = CASE WHEN ? != '' THEN ? ELSE description END WHERE id = ?",
+                    (json.dumps(novo_c.tolist()), description, description, theme_id),
+                )
+                print(f"[THEME] Tema reaproveitado com centroide limpo: \"{title}\" (ID {theme_id}, {len(idxs)} segmentos)")
+            elif theme_id is None:
                 title = _unique_theme_title(cursor, project_id, title)
                 try:
                     cursor.execute(
@@ -595,23 +765,34 @@ def run_theme_clustering_v2(project_id: int) -> Dict[str, Any]:
                         (project_id, title, description, json.dumps(centroid.tolist()))
                     )
                     theme_id = cursor.lastrowid
-                existing.append({
+                novo_tema = {
                     "id": theme_id,
                     "project_id": project_id,
                     "title": title,
                     "description": description,
                     "centroid": centroid,
                     "pinned": 0,
-                })
+                    "modalities": {cluster_mod} if cluster_mod else set(),
+                    "modal_centroids": {cluster_mod: centroid} if cluster_mod else {},
+                }
+                active_existing.append(novo_tema)
+                active_by_id[theme_id] = novo_tema
+                cluster_sum = vectors[idxs].sum(axis=0).copy()
+                theme_vec_sum[theme_id] = cluster_sum
+                theme_vec_count[theme_id] = len(idxs)
+                if cluster_mod:
+                    modal_vec_sum[(theme_id, cluster_mod)] = cluster_sum.copy()
+                    modal_vec_count[(theme_id, cluster_mod)] = len(idxs)
                 print(f"[THEME] Tema catalogado: \"{title}\" (ID {theme_id}, {len(idxs)} segmentos)")
             else:
-                # Atualiza centroide/descrição do tema reaproveitado (se não fixado)
+                # Atualiza centroide (média ponderada exata) e descrição do tema reaproveitado (se não fixado)
                 cursor.execute("SELECT pinned FROM theme WHERE id = ?", (theme_id,))
                 prow = cursor.fetchone()
                 if prow and not prow["pinned"]:
+                    novo_c = _registrar_vetores_no_tema(theme_id, idxs, cluster_mod)
                     cursor.execute(
                         "UPDATE theme SET embedding = ?, description = CASE WHEN description IS NULL OR description = '' THEN ? ELSE description END WHERE id = ?",
-                        (json.dumps(centroid.tolist()), description, theme_id)
+                        (json.dumps(novo_c.tolist()), description, theme_id)
                     )
                 print(f"[THEME] Cluster {cid} fundido ao tema existente ID {theme_id} ({len(idxs)} segmentos)")
 
@@ -694,10 +875,13 @@ def merge_similar_themes(project_id: int) -> int:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT t.id, t.title, t.description, t.embedding, t.pinned,
-                   (SELECT COUNT(*) FROM theme_segment s WHERE s.theme_id = t.id) as seg_count
+                   (SELECT COUNT(*) FROM theme_segment s WHERE s.theme_id = t.id) as seg_count,
+                   (SELECT COUNT(*) FROM theme_segment_exclusao e WHERE e.theme_id = t.id) as excl_count
             FROM theme t WHERE t.project_id = ?
         """, (project_id,))
-        themes = [dict(r) for r in cursor.fetchall()]
+        # Cascas puramente automáticas sem segmentos e sem exclusões não devem ser
+        # absorvidas (nem poluir o centroide de temas reais) antes de cleanup_empty_themes.
+        themes = [dict(r) for r in cursor.fetchall() if r["pinned"] or r["seg_count"] > 0 or r["excl_count"] > 0]
 
     if len(themes) < 2:
         return 0
@@ -739,7 +923,8 @@ def merge_similar_themes(project_id: int) -> int:
             centroid_sim = _cosine_sim(themes[i]["centroid"], themes[j]["centroid"]) if has_both_centroids else -1.0
 
             title_match = bool(same_norm or title_sim >= TITLE_MERGE_THRESHOLD)
-            content_match = has_both_centroids and centroid_sim >= THEME_MATCH_THRESHOLD
+            same_norm_thr = round(max(THEME_MATCH_THRESHOLD - 0.05, 0.50), 4) if same_norm else THEME_MATCH_THRESHOLD
+            content_match = has_both_centroids and centroid_sim >= same_norm_thr
             if (title_match and content_match) or (has_both_centroids and centroid_sim >= CENTROID_MERGE_THRESHOLD):
                 union(i, j)
 
@@ -767,7 +952,11 @@ def merge_similar_themes(project_id: int) -> int:
             if not dups:
                 continue
 
-            centroids = [c for c in [canon["centroid"]] + [d["centroid"] for d in dups] if c is not None]
+            weighted = [
+                (m["centroid"], max(int(m["seg_count"] or 0), 1))
+                for m in [canon] + dups
+                if m["centroid"] is not None
+            ]
 
             for dup in dups:
                 # Vínculos (com a origem), exclusões, transcrições e relações vão juntos
@@ -775,9 +964,10 @@ def merge_similar_themes(project_id: int) -> int:
                 merged_count += 1
                 print(f"[THEME] Fusão: \"{dup['title']}\" -> \"{canon['title']}\"")
 
-            # Atualiza centroide do canônico (média dos membros)
-            if centroids and not canon["pinned"]:
-                merged_centroid = np.mean(np.stack(centroids), axis=0)
+            # Atualiza centroide do canônico (média ponderada pelo nº de segmentos)
+            if weighted and not canon["pinned"]:
+                total_w = sum(w for _, w in weighted)
+                merged_centroid = sum(c * w for c, w in weighted) / total_w
                 norm = np.linalg.norm(merged_centroid) or 1.0
                 merged_centroid = merged_centroid / norm
                 cursor.execute("UPDATE theme SET embedding = ? WHERE id = ?",

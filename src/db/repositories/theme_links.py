@@ -312,27 +312,31 @@ def juntar_temas(conn: sqlite3.Connection, project_id: int, tema_origem: int, te
     if origem["project_id"] != project_id or destino["project_id"] != project_id:
         raise TemaNaoEncontrado("Os dois temas precisam ser do mesmo projeto.")
 
-    centroides = []
+    weighted = []
     emb = {r["id"]: r["embedding"] for r in _dicts(
         conn, "SELECT id, embedding FROM theme WHERE id IN (?, ?)", (tema_origem, tema_destino))}
+    counts = {r["theme_id"]: int(r["cnt"]) for r in _dicts(
+        conn, "SELECT theme_id, COUNT(*) AS cnt FROM theme_segment WHERE theme_id IN (?, ?) GROUP BY theme_id",
+        (tema_origem, tema_destino))}
     try:
         import numpy as np
         for tid in (tema_destino, tema_origem):
             if emb.get(tid):
-                centroides.append(np.array(json.loads(emb[tid]), dtype=np.float32))
+                weighted.append((np.array(json.loads(emb[tid]), dtype=np.float32), max(counts.get(tid, 0), 1)))
     except Exception:
-        centroides = []
+        weighted = []
 
     # Contagem ANTES (a fusão pode unir repetidos)
-    antes = int(conn.execute("SELECT COUNT(*) FROM theme_segment WHERE theme_id = ?", (tema_origem,)).fetchone()[0])
+    antes = counts.get(tema_origem, 0)
     res = absorver_tema(conn, project_id, tema_destino, tema_origem)
 
     fixado = bool(destino["pinned"]) or bool(origem["pinned"])
     if fixado and not destino["pinned"]:
         conn.execute("UPDATE theme SET pinned = 1 WHERE id = ?", (tema_destino,))
-    if not destino["pinned"] and len(centroides) == 2:
+    if not destino["pinned"] and len(weighted) == 2:
         import numpy as np
-        m = np.mean(np.stack(centroides), axis=0)
+        total_w = sum(w for _, w in weighted)
+        m = sum(c * w for c, w in weighted) / total_w
         n = np.linalg.norm(m) or 1.0
         conn.execute("UPDATE theme SET embedding = ? WHERE id = ?", (json.dumps((m / n).tolist()), tema_destino))
     res.update({"origem": origem["title"], "destino": destino["title"], "trechos_que_mudaram_de_lugar": antes,
