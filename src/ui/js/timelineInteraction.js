@@ -7754,6 +7754,15 @@ export class CapiauTimelineInteraction {
         }
     }
 
+    /** Na busca, bloco do Tratamento sem linha encontrada some junto com o título.
+     *  "Gerar" fica de fora: tem os botões, que não são linhas de ajuste. */
+    _mostrarBlocosTratamento(section, visivel) {
+        ["passos", "motor"].forEach(nome => {
+            const bloco = section.querySelector(`[data-ar-grupo="${nome}"]`);
+            if (bloco) bloco.style.display = visivel(bloco) ? "" : "none";
+        });
+    }
+
     _filterAdjustmentsBySearch(query) {
         const container = getActiveElement("adjustments-panel-content");
         if (!container) return;
@@ -7896,6 +7905,7 @@ export class CapiauTimelineInteraction {
                     row.style.display = "";
                     row.classList.remove("adj-search-match");
                 });
+                this._mostrarBlocosTratamento(section, () => true);
             });
             return;
         }
@@ -7950,6 +7960,8 @@ export class CapiauTimelineInteraction {
                     row.classList.remove("adj-search-match");
                 }
             });
+
+            this._mostrarBlocosTratamento(section, bloco => !!bloco.querySelector(".adj-search-match"));
 
             if (sectionMatches || matchedRowsCount > 0 || (rows.length === 0 && sectionMatches)) {
                 section.style.display = "";
@@ -9328,7 +9340,6 @@ export class CapiauTimelineInteraction {
                     </label>
                 </div>
             `;
-            const selEstilo = "height:20px; font-size:var(--fs-10); background:rgba(0,0,0,0.3); border:1px solid var(--border-glass); color:#fff; border-radius:4px; padding:0 2px;";
 
             const iaDbInicial = isFinite(Number(opcoesIniciais.denoise_ia_db)) ? Number(opcoesIniciais.denoise_ia_db) : 12;
             const iaMixInicial = isFinite(Number(opcoesIniciais.denoise_ia_mix)) ? Math.round(Number(opcoesIniciais.denoise_ia_mix)) : 100;
@@ -9344,7 +9355,7 @@ export class CapiauTimelineInteraction {
                         <div class="adj-header-left">
                             <span class="adj-drag-handle" title="Arraste para reordenar"><i class="fa-solid fa-grip-vertical"></i></span>
                             <i class="fa-solid fa-chevron-right adj-collapse-chevron ${isArOpen ? 'open' : ''}"></i>
-                            <span class="adj-title-text"><i class="fa-solid fa-file-audio"></i> Tratamento (gera arquivo)</span>
+                            <span class="adj-title-text"><i class="fa-solid fa-file-audio"></i> Tratamento <span class="adj-ar-titulo-sufixo">gera arquivo</span></span>
                             ${isArMod ? '<span class="adj-modified-dot" title="Ajustes modificados"></span>' : ''}
                         </div>
                         <div class="adj-header-actions" onclick="event.stopPropagation()">
@@ -9357,7 +9368,7 @@ export class CapiauTimelineInteraction {
                         <div class="adjustments-row" data-control-id="ar_preset">
                             <label>Preset${this._slotExplica("presets resgate_estourado")}</label>
                             <div class="control-wrap">
-                                <select id="adj-ar-preset" class="nle-select" style="${selEstilo} width:100%;">
+                                <select id="adj-ar-preset" class="nle-select">
                                     ${optSel("resgate_estourado", "Resgate de captação estourada", presetInicial)}
                                     ${optSel("so_entrega", "Só entrega", presetInicial)}
                                     ${optSel("ambiencia_preservada", "Ambiência preservada", presetInicial)}
@@ -9368,6 +9379,8 @@ export class CapiauTimelineInteraction {
                                 </select>
                             </div>
                         </div>
+                        <div class="adj-ar-grupo" data-ar-grupo="passos">
+                        <div class="adj-ar-grupo-titulo">Passos</div>
                         ${caixaPasso("adj-ar-reparo", "Reparo de clipping (adeclip + adeclick)", opcoesIniciais.reparo, "reparo_clipping adeclip adeclick", "ar_reparo")}
                         ${caixaPasso("adj-ar-ia", "Limpeza de ruído por IA (DPDFNet)", opcoesIniciais.ia === true, "denoise_ia", "ar_ia")}
                         <div id="adj-ar-ia-sliders" class="adj-ar-subsliders adj-ar-subsliders-ia" style="${opcoesIniciais.ia ? '' : 'display:none;'}">
@@ -9423,12 +9436,15 @@ export class CapiauTimelineInteraction {
                             </div>
                         </div>
                         ${caixaPasso("adj-ar-limitador", "Teto de pico (alimiter)", opcoesIniciais.limitador, "alimiter limitador", "ar_limitador")}
-                        <div class="adjustments-row" data-control-id="ar_motor" style="margin-top:var(--sp-6);">
-                            <label>Motor</label>
-                            <div class="control-wrap" style="display:flex; gap:var(--sp-10); align-items:center; flex-wrap:wrap; font-size:var(--fs-10); color:var(--text-secondary);">
-                                <label style="display:flex; gap:var(--sp-4); align-items:center; cursor:pointer;"><input type="radio" name="adj-ar-motor" value="local" checked style="accent-color: var(--accent); cursor:pointer;"> Local</label>
-                                <label data-motor-auphonic style="display:flex; gap:var(--sp-4); align-items:center; opacity:0.45; cursor:not-allowed;" title="Consultando a cota no servidor..."><input type="radio" name="adj-ar-motor" value="auphonic" disabled style="cursor:not-allowed;"> Auphonic${this._slotExplica("auphonic nuvem_auphonic")}</label>
-                                <label style="display:flex; gap:var(--sp-4); align-items:center; opacity:0.45; cursor:not-allowed;" title="Disponível na Etapa 6"><input type="radio" name="adj-ar-motor" value="daw" disabled style="cursor:not-allowed;"> DAW</label>
+                        </div>
+                        <div class="adj-ar-grupo" data-ar-grupo="motor">
+                        <div class="adj-ar-grupo-titulo">Motor</div>
+                        <div class="adjustments-row" data-control-id="ar_motor">
+                            <label class="adj-ar-motor-rotulo">Motor</label>
+                            <div class="control-wrap adj-ar-motor-opcoes" role="radiogroup" aria-label="Motor">
+                                <label><input type="radio" name="adj-ar-motor" value="local" checked> Local</label>
+                                <label data-motor-auphonic style="opacity:0.45; cursor:not-allowed;" title="Consultando a cota no servidor..."><input type="radio" name="adj-ar-motor" value="auphonic" disabled> Auphonic${this._slotExplica("auphonic nuvem_auphonic")}</label>
+                                <label style="opacity:0.45; cursor:not-allowed;" title="Disponível na Etapa 6"><input type="radio" name="adj-ar-motor" value="daw" disabled> DAW</label>
                             </div>
                         </div>
                         <div id="adj-ar-cota-out"></div>
@@ -9436,25 +9452,29 @@ export class CapiauTimelineInteraction {
                             <button type="button" id="adj-ar-nuvem-toggle" style="background:none; border:none; padding:var(--sp-4) 0; color:var(--color-violet); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i id="adj-ar-nuvem-seta" class="fa-solid fa-chevron-right"></i> Ajustes da nuvem${this._slotExplica("ajustes_nuvem auphonic_nuvem")}<span id="adj-ar-nuvem-badge" style="color:#facc15;"></span></button>
                             <div id="adj-ar-nuvem-out" style="display:none;"></div>
                         </div>
-                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding:var(--sp-2) 0 var(--sp-4);">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
-                        <div id="adj-ar-estimativa" style="font-size:var(--fs-10); color:var(--accent); padding:var(--sp-2) 0;"></div>
-                        <div id="adj-ar-aviso-ia" style="display:none; font-size:var(--fs-10); color:#facc15; padding:var(--sp-2) 0;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
+                        <div class="adj-ar-help-text adj-ar-nota">Local roda ffmpeg offline, sem custo. Auphonic usa sua cota mensal na nuvem. Enviar para DAW chega na Etapa 6.</div>
+                        </div>
+                        <div class="adj-ar-grupo" data-ar-grupo="gerar">
+                        <div class="adj-ar-grupo-titulo">Gerar</div>
+                        <div id="adj-ar-estimativa" class="adj-ar-estimativa"></div>
+                        <div id="adj-ar-aviso-ia" class="adj-ar-aviso" style="display:none;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
                         ${(() => {
                             const catSemFala = this._categoriaAudioSemFala(alvoRender || clip);
                             const mostrarForcarDenoise = Boolean(catSemFala && this._opcoesTemDenoise(opcoesIniciais, presetInicial));
                             return `<div id="adj-ar-forcar-denoise-wrap" class="adjustments-row adj-ar-passo-row" data-control-id="ar_forcar_denoise" style="${mostrarForcarDenoise ? '' : 'display:none;'}">
-                            <label class="adj-ar-check-label" style="color:#facc15;" title="Libera denoise manualmente em mídias marcadas como trilha, efeito, ambiente ou room_tone">
+                            <label class="adj-ar-check-label" title="Libera denoise manualmente em mídias marcadas como trilha, efeito, ambiente ou room_tone">
                                 <input id="adj-ar-forcar-denoise" type="checkbox" style="accent-color: var(--accent); margin:0; cursor:pointer;">
                                 <span>Forçar denoise em mídia sem fala${catSemFala ? ` (${this._audioDiagEsc(catSemFala)})` : ''}</span>
                             </label>
                         </div>`;
                         })()}
-                        <div style="display:flex; gap:var(--sp-12); align-items:center; padding:var(--sp-4) 0;">
-                            <button id="adj-ar-previa" title="Processa só 15 s a partir do In do clipe, para decidir antes de comprometer o trecho todo" style="background:none; border:none; color:var(--accent); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-play"></i> Prever 15 s</button>
-                            <button id="adj-ar-aplicar" title="Entra numa fila de render e grava um WAV tratado; o original nunca é tocado" style="background:none; border:none; color:var(--color-emerald); cursor:pointer; font-size:var(--fs-10); display:flex; gap:var(--sp-4); align-items:center;"><i class="fa-solid fa-gears"></i> Aplicar</button>
+                        <div class="adj-ar-acoes">
+                            <button type="button" id="adj-ar-previa" class="adj-ar-btn" title="Processa só 15 s a partir do In do clipe, para decidir antes de comprometer o trecho todo"><i class="fa-solid fa-play"></i> Prever 15 s</button>
+                            <button type="button" id="adj-ar-aplicar" class="adj-ar-btn adj-ar-btn-aplicar" title="Entra numa fila de render e grava um WAV tratado; o original nunca é tocado"><i class="fa-solid fa-gears"></i> Aplicar</button>
                         </div>
                         <div id="adj-ar-previa-out"></div>
-                        <div class="adj-ar-help-text" style="font-size:var(--fs-9); color:var(--text-muted); padding-top:var(--sp-2);">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
+                        <div class="adj-ar-help-text adj-ar-nota">Diferente dos ajustes ao vivo (mudam na hora), o Aplicar entra numa fila: os números "depois" só aparecem quando o render termina.</div>
+                        </div>
                     </div>
                 </div>
             `;
@@ -11485,10 +11505,10 @@ export class CapiauTimelineInteraction {
                     const stIa = this._statusIaCacheDados;
                     if (stIa && stIa.ok === false) {
                         const motivo = String(stIa.motivo || "dependências ou modelo ausentes").trim();
-                        avisoIaEl.style.color = "var(--color-rose)";
+                        avisoIaEl.classList?.add("adj-ar-aviso-erro");
                         avisoIaEl.textContent = `Motor de IA indisponível nesta máquina: ${motivo}. Use um preset clássico (FFmpeg) ou instale o modelo/dependências.`;
                     } else {
-                        avisoIaEl.style.color = "#facc15";
+                        avisoIaEl.classList?.remove("adj-ar-aviso-erro");
                         avisoIaEl.textContent = textoAvisoIaPadrao;
                     }
                 }
