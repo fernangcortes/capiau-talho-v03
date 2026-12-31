@@ -33,6 +33,8 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Painel Tratamento em três blocos** | O tratamento de áudio ficou dividido em **Passos**, **Motor** e **Gerar**, com botões mais claros e sem texto cortado no painel estreito. | [6.4](#64-passo-3-escolher-o-preset) |
+| **Forçar a limpeza de ruído em trilha ou ambiente** | A caixa **Forçar denoise em mídia sem fala** aparece quando a limpeza seria recusada. A marcação fica guardada para o clipe enquanto a página estiver aberta. | [6.10](#610-recuperação-de-voz-por-ia-local) |
 | **Arrastar para a timeline ficou mais esperto** | O lugar em que você solta decide como o trecho entra: empurra na emenda, sobrescreve no meio do clipe, vai por cima ou leva só o som. A prévia mostra antes, e um `Ctrl+Z` desfaz tudo. | [5.3](#53-soltar-mídia-e-falas-na-timeline) |
 | **Falas e resultados da Busca também se arrastam** | Segure uma fala, as palavras selecionadas ou um resultado da Busca e leve direto para a pista. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | **Mais falas na tela** | Cada fala ocupa uma linha, na aba **Falas**, na aba **Legenda**, no Vocabulário, nos capítulos e na Busca. As falas simultâneas podem ficar lado a lado, e a Busca pode esconder porcentagem, falante e título. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
@@ -708,6 +710,8 @@ Depois de analisar, o clipe ganha uma **faixa fina na base** com marcas vermelha
 | **Voz limpa com IA (lento)** | Boa captação em que só o chiado incomoda | cerca de 16 min |
 
 Os presets clássicos usam cadeias de filtros do FFmpeg (remoção de ruído contínuo, de-click, equalização de voz e limitador suave). Os dois de IA usam uma rede neural de denoise (DPDFNet) rodando no seu computador: limpam bem melhor (o piso de ruído desce cerca de 13 dB a mais), mas são **cerca de 45 vezes mais lentos**. Os tempos acima são de referência e variam com a máquina. O modelo de denoise precisa ser baixado uma vez (veja a [Instalação e Configuração](https://github.com/fernangcortes/capiau-talho-v03/wiki/02.-Instalacao-e-Configuracao)) e o programa avisa se estiver faltando.
+
+Abaixo do preset, a seção **Tratamento** tem três blocos: **Passos** (o que será feito no som), **Motor** (no seu computador ou na nuvem) e **Gerar** (tempo estimado, avisos e os botões **Prever 15 s** e **Aplicar**).
 
 ### 6.5 Passo 4: prever antes de comprometer
 
