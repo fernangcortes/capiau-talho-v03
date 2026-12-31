@@ -124,6 +124,8 @@ body {
     text-rendering: optimizeLegibility;
     overflow-x: clip;
 }
+/* os painéis que entram pelo lado (data-reveal) esperam fora da tela e alargavam a página no celular */
+main { overflow-x: clip; }
 img, svg, video, canvas, picture { display: block; max-width: 100%; }
 img, video { height: auto; }
 input, button, textarea, select { font: inherit; color: inherit; }
