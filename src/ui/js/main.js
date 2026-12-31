@@ -36,6 +36,7 @@ import { showPromptDialog, showConfirmModal } from "./dialogs.js";
 import { initSequenceIndex } from "./sequenceIndex.js";
 import { DOC_READER, initDocReader } from "./docReader.js";
 import { initWebMCP } from "./webmcp.js";
+import { arrastavelParaTimeline, midiaDeFala, instalarTrechoNaMao } from "./arrasteTimeline.js";
 
 // Função para destacar os termos da busca com <mark>
 function highlightTerms(text, query) {
@@ -786,10 +787,14 @@ function applyFiltersAndRenderCards() {
                             ${scoreBadge}
                         </div>
                         <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Arquivo: ${escapeHtml(filename)}">Arquivo: ${filename}</div>
+                        <div class="resultado-arquivo" style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Arquivo: ${escapeHtml(filename)}">Arquivo: ${filename}</div>
                     </div>
                 </div>
             `;
+            arrastavelParaTimeline(card, () => ({
+                type: "photo", id: photoId, title: filename, filename,
+                duration: 5, inTime: 0, outTime: 5, effectiveDuration: 5
+            }));
             
             const selectBtn = card.querySelector(".btn-select-similar-item");
             if (selectBtn) {
@@ -849,6 +854,11 @@ function applyFiltersAndRenderCards() {
                 videoDisplayTitle = foundVid.title || foundVid.filename;
             }
             
+            card.classList.add("resultado-fala");
+            arrastavelParaTimeline(card, () => midiaDeFala({
+                videoId: vidId, inicio: r.payload.start_time || 0, fim: r.payload.end_time || 0,
+                texto: isInterview ? r.payload.text : videoDisplayTitle, falante: isInterview ? r.payload.speaker_id : null
+            }));
             card.innerHTML = `
                 <div class="resultado-topo">
                     <span class="bubble-time">${timecode}</span>
@@ -984,6 +994,11 @@ function applyFiltersAndRenderCards() {
                     `;
                     
                     // Adicionar à playlist
+                    arrastavelParaTimeline(subCard, () => midiaDeFala({
+                        videoId: vidId, inicio: occ.start_time || 0, fim: occ.end_time || 0,
+                        texto: isInterview ? occ.text : videoDisplayTitle, falante: isInterview ? r.payload.speaker_id : null
+                    }));
+
                     const subPlaylistItem = {
                         id: occ.id,
                         media_type: mediaType,
@@ -1122,6 +1137,42 @@ function handleSearchInfiniteScroll(scrollEl) {
     }
 }
 
+/** O que cada resultado da Busca pode mostrar além do tempo e do texto. */
+const BUSCA_EXIBIR = { porcentagem: "Porcentagem", falante: "Falante", titulo: "Título" };
+const CHAVE_BUSCA_EXIBIR = "capiau_busca_esconder";
+
+function lerBuscaEscondidos() {
+    return (localStorage.getItem(CHAVE_BUSCA_EXIBIR) || "").split(",").filter(c => c in BUSCA_EXIBIR);
+}
+
+function aplicarBuscaExibir(searchContainer) {
+    const escondidos = lerBuscaEscondidos();
+    const lista = searchContainer.querySelector(".search-results-list");
+    for (const chave of Object.keys(BUSCA_EXIBIR)) {
+        const esconder = escondidos.includes(chave);
+        lista?.classList.toggle(`sem-${chave}`, esconder);
+        searchContainer.querySelector(`[data-exibir="${chave}"]`)?.setAttribute("aria-pressed", String(!esconder));
+    }
+}
+
+function ligarBuscaExibir(searchContainer) {
+    const olho = searchContainer.querySelector(".busca-exibir-toggle");
+    const faixa = searchContainer.querySelector(".busca-exibir");
+    olho.addEventListener("click", () => {
+        faixa.hidden = !faixa.hidden;
+        olho.setAttribute("aria-expanded", String(!faixa.hidden));
+    });
+    faixa.addEventListener("click", (e) => {
+        const chave = e.target.closest("[data-exibir]")?.dataset.exibir;
+        if (!chave) return;
+        const escondidos = new Set(lerBuscaEscondidos());
+        if (!escondidos.delete(chave)) escondidos.add(chave);
+        localStorage.setItem(CHAVE_BUSCA_EXIBIR, [...escondidos].join(","));
+        aplicarBuscaExibir(searchContainer);
+    });
+    aplicarBuscaExibir(searchContainer);
+}
+
 function renderSearchResults(query) {
     const searchContainer = getActiveElement("search-container");
     if (!searchContainer) return;
@@ -1166,7 +1217,13 @@ function renderSearchResults(query) {
                         <span>Abrir fotos</span>
                     </label>
                 </div>
+                <button type="button" class="busca-exibir-toggle" aria-expanded="false" aria-label="Escolher o que cada resultado mostra" data-tooltip="Escolher o que cada resultado mostra"><i class="fa-solid fa-sliders"></i></button>
             </div>
+        </div>
+
+        <div class="busca-exibir" role="group" aria-label="Mostrar em cada resultado" hidden>
+            <span>Mostrar</span>
+            ${Object.entries(BUSCA_EXIBIR).map(([chave, nome]) => `<button type="button" data-exibir="${chave}">${nome}</button>`).join("")}
         </div>
 
         <div class="context-filters-container">
@@ -1179,6 +1236,8 @@ function renderSearchResults(query) {
             <i class="fa-solid fa-spinner fa-spin"></i> Carregando mais resultados...
         </div>
     `;
+
+    ligarBuscaExibir(searchContainer);
 
     const btnPrev = searchContainer.querySelector("#btn-search-prev");
     const btnNext = searchContainer.querySelector("#btn-search-next");
@@ -2055,6 +2114,7 @@ window.addEventListener("DOMContentLoaded", () => {
     window.LEGENDAS_UI = LEGENDAS_UI;
     LEGENDAS_UI.init();
     initSequenceIndex();
+    instalarTrechoNaMao();
     initDocReader();
     window.openDocumentInReader = (docId, opts) => DOC_READER.openDocument(docId, opts);
     initWebMCP();

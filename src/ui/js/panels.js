@@ -22,6 +22,7 @@ import { abrirImportacao } from "./importarTimeline.js";
 import { mostrarSemFala } from "./situacaoFala.js";
 import { tempoCurto } from "./falasInspetor.js";
 import { renderVocabularioBar } from "./vocabularioUI.js";
+import { ligarArrasteDeFalas, midiaDeFala } from "./arrasteTimeline.js";
 import { KEYMAP_SERVICE, COMMANDS_CATALOG, COMMAND_CATEGORIES, PRESET_NAMES } from "./keymapService.js";
 
 // O botão do painel vazio usa o mesmo caminho de "Transcrever Vídeo Atual" (confere os nomes antes)
@@ -89,6 +90,8 @@ export class PanelsManager {
         STATE.on("activeVideoChanged", (video) => this.onVideoChanged(video));
         STATE.on("transcriptUpdated", (dialogues) => this.renderTranscript(dialogues));
         this.initTranscriptTextSelection();
+        this.initFalasLadoALado();
+        this.initArrasteDeFalas();
         STATE.on("visionFramesUpdated", (frames) => this.renderVision(frames));
         STATE.on("timelineCutsUpdated", (cuts) => {
             this.renderTimeline(cuts);
@@ -1061,21 +1064,25 @@ export class PanelsManager {
         this.activeDialogues = dialogues;
         const scrollFeed = document.getElementById("transcript-feed-scroll");
         if (!scrollFeed) return;
+        // Depois de uma decisão no Vocabulário a faixa fica onde está: ela mesma se redesenha
+        // (e pode estar propondo uma regra); só as falas são refeitas.
+        const faixaMantida = this._manterVocabulario ? document.getElementById("transcript-vocabulario-bar") : null;
         scrollFeed.innerHTML = "";
-        if (STATE.activeVideo?.id && typeof renderVocabularioBar === "function") {
+        if (faixaMantida) {
+            scrollFeed.appendChild(faixaMantida);
+        } else if (STATE.activeVideo?.id && typeof renderVocabularioBar === "function") {
             const vocabSlot = document.createElement("div");
+            const videoDaFaixa = STATE.activeVideo.id;
             vocabSlot.id = "transcript-vocabulario-bar";
             scrollFeed.appendChild(vocabSlot);
             renderVocabularioBar(vocabSlot, STATE.activeVideo.id, {
                 projectId: STATE.currentProjectId,
-                onMutated: async () => {
-                    try {
-                        const fresh = await CapIAuAPI.fetchTranscript(STATE.activeVideo.id);
-                        if (Array.isArray(fresh)) STATE.emit("transcriptUpdated", fresh);
-                    } catch (_) {}
-                }
+                onMutated: () => this._recarregarFalas(videoDaFaixa)
             });
         }
+
+        const btnLado = document.getElementById("btn-falas-lado-a-lado");
+        if (btnLado) btnLado.hidden = !dialogues.some((d, i) => i > 0 && d.start_time < dialogues[i - 1].end_time);
         
         if (dialogues.length === 0) {
             mostrarSemFala(scrollFeed, STATE.activeVideo, pedirTranscricao);
@@ -1143,6 +1150,49 @@ export class PanelsManager {
         if (this.assistantDrawer && !this.assistantDrawer.classList.contains("collapsed")) {
             this.loadDiarizationClues();
         }
+    }
+
+    /** Relê as falas do vídeo aberto e refaz a lista no lugar, sem perder a rolagem nem a faixa do Vocabulário. */
+    async _recarregarFalas(videoId) {
+        let fresco;
+        try {
+            fresco = await CapIAuAPI.fetchTranscript(videoId);
+        } catch (_) {
+            return; // a decisão já foi gravada; a lista antiga continua à vista
+        }
+        if (STATE.activeVideo?.id !== videoId) return;
+        const feed = document.getElementById("transcript-feed-scroll");
+        const rolagem = feed ? feed.scrollTop : 0;
+        STATE.activeTranscriptWords = fresco.words || [];
+        STATE.activeTranscriptVideoId = videoId;
+        this._manterVocabulario = true;
+        this._preserveInspectorOnNextRender = true;
+        try {
+            STATE.activeTranscript = fresco.dialogues || [];
+        } finally {
+            this._manterVocabulario = false;
+            this._preserveInspectorOnNextRender = false;
+        }
+        if (feed) feed.scrollTop = rolagem;
+        await window.libraryInstance?.refreshInspectorDialogue?.(videoId);
+    }
+
+    /** Falas simultâneas: uma embaixo da outra (padrão) ou lado a lado, A1 à esquerda e A2 à direita. */
+    initFalasLadoALado() {
+        const feed = document.getElementById("transcript-feed-scroll");
+        const btn = document.getElementById("btn-falas-lado-a-lado");
+        if (!feed || !btn) return;
+        const aplicar = (lado) => {
+            feed.classList.toggle("falas-lado-a-lado", lado);
+            btn.classList.toggle("toggle-on", lado);
+            btn.setAttribute("aria-pressed", String(lado));
+        };
+        aplicar(localStorage.getItem("capiau_falas_lado_a_lado") === "1");
+        btn.addEventListener("click", () => {
+            const lado = !feed.classList.contains("falas-lado-a-lado");
+            localStorage.setItem("capiau_falas_lado_a_lado", lado ? "1" : "0");
+            aplicar(lado);
+        });
     }
 
     _getSpeechInsertTooltip(mode = getSavedSpeechInsertMode()) {
@@ -1386,6 +1436,26 @@ export class PanelsManager {
                 }
             });
         }
+    }
+
+    /** Segurar uma fala, ou as palavras selecionadas, e arrastar para a timeline. */
+    initArrasteDeFalas() {
+        const feed = document.getElementById("transcript-feed-scroll");
+        ligarArrasteDeFalas(feed, (bubble, trecho) => {
+            const d = this.activeDialogues?.[Number(bubble.getAttribute("data-dialogue-index"))];
+            if (!d || !STATE.activeVideo) return null;
+            const hud = document.getElementById("transcript-selection-hud");
+            if (hud) hud.style.display = "none";
+            return midiaDeFala({
+                videoId: STATE.activeVideo.id,
+                inicio: trecho ? trecho.inicio : d.start_time,
+                fim: trecho ? trecho.fim : d.end_time,
+                texto: trecho ? trecho.texto : d.text,
+                falante: d.speaker_id,
+                pistaAudio: bubble.getAttribute("data-audio-track"),
+                simultanea: bubble.classList.contains("overlap-bubble")
+            });
+        });
     }
 
     /* ── MÉTODOS DO ASSISTENTE DE FALAS E INSPETOR DE DIARIZAÇÃO ── */

@@ -10,6 +10,7 @@ import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { amostrarClipVolume } from "./automacaoFaixa.js";
 import { nivelVolumeClipe } from "./audioCadeia.js";
 import { formatarNivelDb } from "./volumeClipe.js";
+import { FRESTA_PX } from "./arrasteTimeline.js";
 import { desenharFaixaVolume, desenharPilulaFaixaVolume } from "./timelineFaixa.js";
 
 // Paleta de cores para pistas de vídeo (V1 roxo/íris clássico NLE, V2 ciano B-roll, etc.)
@@ -295,6 +296,7 @@ export class CapiauTimelineRenderer {
         // Guias de interação e drop
         this.activeSnapFrame = null;
         this.dropIndicator = null;
+        this.previa = null; // posição animada do trecho arrastado (ver avancarPrevia)
         this.hoveredGap = null;
         this.bladeGuide = null; // { frame, track, allTracks }
         this.rollingGuide = null; // { frame, track }
@@ -365,7 +367,7 @@ export class CapiauTimelineRenderer {
         if (this._trechosMarcados) this.isDirty = true;
         if (this.isDirty) {
             this.draw();
-            this.isDirty = false;
+            this.isDirty = Boolean(this.previa?.animando); // a prévia do arraste pede o próximo quadro
         }
         requestAnimationFrame(() => this.renderLoop());
     }
@@ -384,6 +386,8 @@ export class CapiauTimelineRenderer {
         // Fila de overlays provisórios funcionais (pílulas dB, leituras de ferramentas)
         // renderizada ao final para sempre permanecer acima dos títulos e conteúdos da timeline.
         this._transientOverlays = [];
+
+        this.avancarPrevia();
 
         // Desenha trilhas de fundo
         this.drawTracksBackground();
@@ -556,6 +560,129 @@ export class CapiauTimelineRenderer {
     }
 
     /**
+     * Um passo da animação da prévia: o trecho desliza até o lugar e, em "Empurrar", os clipes
+     * depois da emenda se afastam. Sem arraste, a fresta se fecha.
+     */
+    avancarPrevia() {
+        const ind = this.dropIndicator?.type === "entrada" ? this.dropIndicator : null;
+        const p = this.previa;
+        if (!ind && !p) return;
+        const zoom = TIMELINE_STATE.zoom;
+        const empurra = ind?.modo === "empurrar";
+        const chave = ind ? `${ind.pistaVideo}|${ind.pistaAudio}|${ind.novaVideo}|${ind.novaAudio}` : null;
+        const alvo = {
+            x: ind ? ind.quadro : (p?.x ?? 0),
+            w: ind ? (empurra ? Math.min(FRESTA_PX, Math.max(18, ind.duracao * zoom)) : Math.max(3, ind.duracao * zoom)) : (p?.w ?? 0),
+            fresta: empurra ? Math.min(FRESTA_PX, Math.max(18, ind.duracao * zoom)) : 0
+        };
+        const win = this.canvas?.ownerDocument?.defaultView;
+        const parado = Boolean(win?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+        const nova = { ...alvo, chave, emenda: p?.emenda ?? null, pistas: p?.pistas ?? new Set(), animando: false };
+        if (empurra && (!p || p.emenda !== ind.quadro)) {
+            nova.emenda = ind.quadro;
+            nova.pistas = new Set([...TIMELINE_STATE.getSyncLockedTrackIds(), ind.pistaVideo, ind.pistaAudio]);
+        }
+        if (!parado) {
+            const rumo = (de, ate, folga) => {
+                const v = de + (ate - de) * 0.32;
+                if (Math.abs(ate - v) <= folga) return ate;
+                nova.animando = true;
+                return v;
+            };
+            nova.fresta = rumo(p && p.emenda === nova.emenda ? p.fresta : 0, alvo.fresta, 0.5);
+            if (p && ind && p.chave === chave) {
+                nova.x = rumo(p.x, alvo.x, 0.5 / zoom);
+                nova.w = rumo(p.w, alvo.w, 0.5);
+            }
+        }
+        this.previa = ind || nova.fresta > 0 ? nova : null;
+    }
+
+    /** Solto o trecho, os clipes já estão no lugar de verdade: a fresta da prévia some na hora. */
+    encerrarPrevia() {
+        this.previa = null;
+    }
+
+    /** Quanto a prévia de "Empurrar" afasta o que começa neste quadro (px). */
+    desvioPrevia(trackId, quadro) {
+        const p = this.previa;
+        return p && p.fresta && quadro >= p.emenda && p.pistas.has(trackId) ? p.fresta : 0;
+    }
+
+    /** Prévia do trecho arrastado da biblioteca, das falas ou da Busca, na pista e do jeito em que vai entrar. */
+    drawEntrada(ind) {
+        const ctx = this.ctx;
+        const p = this.previa;
+        if (!p) return;
+        const x = (p.x - TIMELINE_STATE.scrollLeftFrame) * TIMELINE_STATE.zoom;
+        const w = ind.modo === "empurrar" ? p.fresta : p.w;
+        const cor = {
+            empurrar: themeColor("drop-push", "#8b5cf6"),
+            sobrescrever: themeColor("drop-over", "#f59e0b"),
+            encaixar: themeColor("accent", "#06b6d4")
+        }[ind.modo];
+        const lanes = this.getTrackLanes();
+        const nova = 16; // altura da tira que anuncia uma pista nova
+        const lugar = (id, criar, tipo) => {
+            if (id) return lanes.find(l => l.track.id === id) || null;
+            if (!criar) return null;
+            const doTipo = lanes.filter(l => l.track.kind === tipo);
+            if (!doTipo.length) return null;
+            const ultima = doTipo[doTipo.length - 1];
+            return tipo === "video"
+                ? { top: Math.max(this.rulerHeight, doTipo[0].top - nova), height: nova }
+                : { top: Math.min(this.height - nova, ultima.top + ultima.height), height: nova };
+        };
+        const imagem = lugar(ind.pistaVideo, ind.novaVideo, "video");
+        const som = lugar(ind.pistaAudio, ind.novaAudio, "audio");
+        const principal = imagem || som;
+        if (!principal) return;
+
+        ctx.save();
+        for (const id of ind.somCoberto) {
+            const lane = lugar(id);
+            if (!lane) continue;
+            ctx.globalAlpha = 0.18;
+            ctx.fillStyle = cor;
+            ctx.fillRect(x, lane.top, w, lane.height);
+        }
+        for (const lane of [imagem, som]) {
+            if (!lane) continue;
+            ctx.globalAlpha = lane === principal ? 0.3 : 0.18;
+            ctx.fillStyle = cor;
+            ctx.fillRect(x, lane.top, w, lane.height);
+            ctx.globalAlpha = lane === principal ? 1 : 0.6;
+            ctx.fillRect(x, lane.top, w, 2);
+            ctx.fillRect(x, lane.top, 1.5, lane.height);
+            if (ind.modo !== "empurrar") ctx.fillRect(x + w - 1.5, lane.top, 1.5, lane.height);
+        }
+
+        // Etiqueta: o jeito de entrar e a duração. Fica à vista mesmo que o trecho comece fora da tela.
+        const segundos = (ind.duracao / (TIMELINE_STATE.fps || 24)).toFixed(1).replace(".", ",");
+        ctx.globalAlpha = 1;
+        ctx.font = "600 10px Outfit, sans-serif";
+        ctx.textBaseline = "middle";
+        const texto = `${ind.rotulo}  ${segundos} s`;
+        const largura = ctx.measureText(texto).width + 12;
+        const ex = Math.max(4, Math.min(this.width - largura - 4, x + 4));
+        const ey = Math.max(this.rulerHeight + 2, principal.height > 30 ? principal.top + 6 : principal.top);
+        ctx.fillStyle = cor;
+        ctx.fillRect(ex, ey, largura, 16);
+        ctx.fillStyle = "#0b0b0f";
+        ctx.fillText(texto, ex + 6, ey + 8.5);
+
+        if (ind.title && principal.height > 44 && w > 60) {
+            ctx.beginPath();
+            ctx.rect(x, principal.top, w - 4, principal.height);
+            ctx.clip();
+            ctx.font = "500 10px Outfit, sans-serif";
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(ind.title, Math.max(4, x) + 6, principal.top + 32);
+        }
+        ctx.restore();
+    }
+
+    /**
      * Desenha guias visuais verticais de Snapping e indicadores de Inserção (Ripple Drop) / Overwrite.
      */
     drawDropAndSnapGuides() {
@@ -714,6 +841,8 @@ export class CapiauTimelineRenderer {
 
                     ctx.restore();
                 }
+            } else if (type === "entrada") {
+                this.drawEntrada(this.dropIndicator);
             } else if (type === "replace") {
                 // Replace Edit (Task 9): realce do clipe alvo — a mídia arrastada com Alt
                 // substitui o conteúdo preservando duração, efeitos (Ken Burns) e cor.
@@ -1734,7 +1863,7 @@ export class CapiauTimelineRenderer {
             if (lane.track.hidden) return;
 
             const duration = cut.outFrame - cut.inFrame;
-            const startX = (cut.timelineStartFrame - scrollLeft) * zoom;
+            const startX = (cut.timelineStartFrame - scrollLeft) * zoom + this.desvioPrevia(cut.track, cut.timelineStartFrame);
             const width = duration * zoom;
 
             // Ignora se estiver fora do viewport visível
@@ -2765,7 +2894,7 @@ export class CapiauTimelineRenderer {
 
             const halfA = tr.halfAFrames !== undefined ? tr.halfAFrames : (tr.durationFrames / 2);
             const halfB = tr.halfBFrames !== undefined ? tr.halfBFrames : (tr.durationFrames / 2);
-            const cutX = (tr.cutFrame - scrollLeft) * zoom;
+            const cutX = (tr.cutFrame - scrollLeft) * zoom + this.desvioPrevia(tr.track, tr.cutFrame);
             const startX = cutX - halfA * zoom;
             const width = (halfA + halfB) * zoom;
 
