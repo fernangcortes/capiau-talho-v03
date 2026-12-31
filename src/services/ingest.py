@@ -263,7 +263,10 @@ class IngestService:
 
     @staticmethod
     def _generate_video_proxy_task(video_id: int, original_path: Path, duration: float) -> None:
-        """Tarefa executada em ThreadPool para processar o proxy de vídeo pelo FFmpeg."""
+        """Tarefa executada em ThreadPool para processar o proxy de vídeo pelo FFmpeg.
+
+        O proxy antigo só sai quando o novo está pronto (troca em `_gerar_proxy_com_cor`): os
+        originais podem estar num HD desligado, e aí ele é a única imagem que resta."""
         proxy_path = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
         
         # Callbacks para reportar ao TaskManager
@@ -274,20 +277,13 @@ class IngestService:
         def on_prog(percent: float) -> None:
             TASK_MANAGER.update_progress(str(video_id), percent, "running")
 
+        if not original_path.is_file():
+            IngestService._avisar_original_ausente(video_id, original_path, proxy_path)
+            return
+
         IngestService._registrar_natureza(video_id, original_path)
 
         try:
-            # Garante limpeza de qualquer arquivo temporário prévio
-            if proxy_path.exists():
-                try:
-                    proxy_path.unlink()
-                except Exception:
-                    time.sleep(0.5)
-                    try:
-                        proxy_path.unlink()
-                    except Exception:
-                        pass
-
             with get_db() as conn:
                 MediaRepository.update_video_status(conn, video_id, 'transcribing')
                 
@@ -300,18 +296,15 @@ class IngestService:
                     MediaRepository.update_video_status(conn, video_id, 'ingested')
                     TASK_MANAGER.update_progress(str(video_id), 100.0, "finished")
                     
-                    # Gera a miniatura principal da capa (thumb_{video_id}.jpg) e grava thumbnail_time inicial
+                    # Capa (thumb_{video_id}.jpg) no instante já escolhido, ou no inicial na primeira vez
                     try:
-                        thumb_main = CONFIG.THUMBNAILS_DIR / f"thumb_{video_id}.jpg"
-                        target_time = max(1.0, duration * 0.1)
-                        if not thumb_main.exists() or thumb_main.stat().st_size == 0:
-                            success_thumb = extract_frame(proxy_path, target_time, thumb_main)
-                            if not success_thumb or not thumb_main.exists():
-                                extract_frame(proxy_path, 0.0, thumb_main)
-                                target_time = 0.0
-                        MediaRepository.set_thumbnail_time(conn, video_id, round(target_time, 2))
+                        escolhido = (MediaRepository.get_video(conn, video_id) or {}).get("thumbnail_time")
+                        instante = IngestService._refazer_capa(video_id, proxy_path, duration, escolhido)
+                        if instante is not None:
+                            MediaRepository.set_thumbnail_time(conn, video_id, round(instante, 2))
                     except Exception as th_err:
                         print(f"[IngestService] Erro ao extrair thumbnail principal: {th_err}")
+                    IngestService._descartar_miniaturas(video_id)
 
                     # Dispara a geração de miniaturas progressivas em segundo plano
                     TASK_MANAGER.executor.submit(
@@ -353,6 +346,47 @@ class IngestService:
             TASK_MANAGER.update_progress(str(video_id), 0.0, "failed")
         finally:
             TASK_MANAGER.unregister_process(video_id)
+
+    @staticmethod
+    def _avisar_original_ausente(video_id: int, original_path: Path, proxy_path: Path) -> None:
+        """Encerra a tarefa sem tocar no proxy. Com proxy, a situação do vídeo também fica: 'error'
+        devolveria à fila da visão um vídeo que já foi analisado."""
+        tem_proxy = proxy_path.is_file() and proxy_path.stat().st_size > 0
+        mensagem = f"Arquivo original não encontrado: {original_path}. Ligue o HD do original e refaça. " + (
+            "A cópia de trabalho atual foi mantida." if tem_proxy else "Este vídeo está sem cópia de trabalho.")
+        with get_db() as conn:
+            anterior = (MediaRepository.get_video(conn, video_id) or {}).get("status")
+            MediaRepository.update_video_status(
+                conn, video_id, anterior if tem_proxy and anterior else 'error', error_message=mensagem)
+        TASK_MANAGER.update_progress(str(video_id), 0.0, "failed", log_message=mensagem)
+
+    @staticmethod
+    def _refazer_capa(video_id: int, proxy_path: Path, duration: float,
+                      escolhido: Optional[float] = None) -> Optional[float]:
+        """Extrai a capa do proxy e devolve o instante usado; None = não deu, e a capa antiga fica.
+
+        Extrai num arquivo à parte: além do fim do vídeo o ffmpeg não escreve nada e sai com
+        código 0, e a capa antiga passaria por nova."""
+        inicial = max(1.0, duration * 0.1)
+        nova = CONFIG.THUMBNAILS_DIR / f"thumb_{video_id}.nova.jpg"
+        try:
+            for instante in dict.fromkeys([inicial if escolhido is None else float(escolhido), inicial, 0.0]):
+                nova.unlink(missing_ok=True)
+                if extract_frame(proxy_path, instante, nova) and nova.stat().st_size > 0:
+                    os.replace(nova, CONFIG.THUMBNAILS_DIR / f"thumb_{video_id}.jpg")
+                    return instante
+            return None
+        finally:
+            nova.unlink(missing_ok=True)
+
+    @staticmethod
+    def _descartar_miniaturas(video_id: int) -> None:
+        """Apaga as miniaturas da timeline vindas do proxy antigo; quem gera pula as que já existem."""
+        for antiga in CONFIG.THUMBNAILS_DIR.glob(f"thumb_{video_id}_seq_*.jpg"):
+            try:
+                antiga.unlink()
+            except OSError as e:
+                print(f"[IngestService] Miniatura antiga não removida ({antiga.name}): {e}")
 
     @staticmethod
     def _gerar_proxy_com_cor(video_id: int, original_path: Path, proxy_path: Path,
@@ -450,12 +484,11 @@ class IngestService:
             if not ok:
                 TASK_MANAGER.update_progress(chave, 0.0, "failed", task_type="proxy_cor")
                 return
-            thumb_main = CONFIG.THUMBNAILS_DIR / f"thumb_{video_id}.jpg"
             try:
-                alvo = float(linha.get("thumbnail_time") or max(1.0, duracao * 0.1))
-                extract_frame(proxy_path, alvo, thumb_main)
+                IngestService._refazer_capa(video_id, proxy_path, duracao, linha.get("thumbnail_time"))
             except Exception as e:  # noqa: BLE001
                 print(f"[Cor] capa do video {video_id} nao refeita: {e}")
+            IngestService._descartar_miniaturas(video_id)
             TASK_MANAGER.executor.submit(
                 IngestService._generate_timeline_thumbnails_task, video_id, proxy_path, duracao)
             TASK_MANAGER.update_progress(chave, 100.0, "finished", task_type="proxy_cor")
