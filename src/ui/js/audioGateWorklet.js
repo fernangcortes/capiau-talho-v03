@@ -26,9 +26,16 @@ class CapIAuGateProcessor extends AudioWorkletProcessor {
     constructor() {
         super();
         this._ganho = 1.0; // começa aberto: nunca corta o começo do primeiro som
+        // Só o aviso explícito do descarte encerra o processador. Falta de sinal não serve
+        // de critério: um clipe pausado perderia o gate e voltaria mudo.
+        this._encerrado = false;
+        if (this.port) {
+            this.port.onmessage = (e) => { if (e.data === "encerrar") this._encerrado = true; };
+        }
     }
 
     process(inputs, outputs, params) {
+        if (this._encerrado) return false; // libera o nó: sem isto ele processa até a página fechar
         const output = outputs[0];
         const saida0 = output && output[0];
         if (!saida0) return true;

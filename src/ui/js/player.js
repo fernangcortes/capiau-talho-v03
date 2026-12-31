@@ -9,7 +9,7 @@ import { PlayerTextOverlayManager } from "./playerTextOverlay.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { themeColor } from "./themeTokens.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
-import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarCadeiaAoVivo, nivelVolumeClipe, carregarLimitador, criarLimitador, ligarSaidaMedidor, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
+import { CADEIA_AUDIO_VERSAO, LIMITES as AUDIO_CADEIA_LIMITES, normalizarCadeiaAoVivo, nivelVolumeClipe, carregarLimitador, criarLimitador, ligarSaidaMedidor, precisaGate, topologiaCadeia, criarNosCadeia, criarGate, encerrarGate, carregarGate, desconectarNosCadeia, aplicarParametros, ligarCadeia, criarBarramentoMedidor, lerNiveisMedidor, dbParaPercentualMedidor } from "./audioCadeia.js";
 import { amostrarClipVolume } from "./automacaoFaixa.js";
 
 // Foco global do teclado para players: "source" ou "program"
@@ -6292,6 +6292,7 @@ export class ProgramPlayer {
         est.ativos.delete(g);
         try {
             this._desconectarInterno(g);
+            encerrarGate(g.gate);
         } catch (err) {
             console.error("[player] falha ao desconectar grafo de áudio no descarte:", err);
         }

@@ -7902,7 +7902,7 @@ export class CapiauTimelineInteraction {
                     else chev.classList.remove("open");
                 }
                 section.querySelectorAll(".adjustments-row").forEach(row => {
-                    row.style.display = "";
+                    row.style.display = row.dataset.foraDeContexto === "1" ? "none" : "";
                     row.classList.remove("adj-search-match");
                 });
                 this._mostrarBlocosTratamento(section, () => true);
@@ -7934,6 +7934,11 @@ export class CapiauTimelineInteraction {
             let matchedRowsCount = 0;
             const rows = section.querySelectorAll(".adjustments-row");
             rows.forEach(row => {
+                if (row.dataset.foraDeContexto === "1") {
+                    row.style.display = "none";
+                    row.classList.remove("adj-search-match");
+                    return;
+                }
                 const ctrlId = row.dataset.controlId || row.id || "";
                 const rowLabel = row.querySelector("label") ? row.querySelector("label").textContent : "";
                 const nRowLabel = this._normalizeSearchText(rowLabel);
@@ -9460,10 +9465,11 @@ export class CapiauTimelineInteraction {
                         <div id="adj-ar-aviso-ia" class="adj-ar-aviso" style="display:none;">Este preset usa IA: o render pode levar vários minutos, não segundos. Vale começar pelo 'Prever 15 s' para ouvir o resultado antes de aplicar o trecho todo.</div>
                         ${(() => {
                             const catSemFala = this._categoriaAudioSemFala(alvoRender || clip);
-                            const mostrarForcarDenoise = Boolean(catSemFala && this._opcoesTemDenoise(opcoesIniciais, presetInicial));
-                            return `<div id="adj-ar-forcar-denoise-wrap" class="adjustments-row adj-ar-passo-row" data-control-id="ar_forcar_denoise" style="${mostrarForcarDenoise ? '' : 'display:none;'}">
+                            const forcarSalvo = this._estadoForcarDenoise((alvoRender || clip).id);
+                            const mostrarForcarDenoise = Boolean((catSemFala || forcarSalvo.revelado) && this._opcoesTemDenoise(opcoesIniciais, presetInicial));
+                            return `<div id="adj-ar-forcar-denoise-wrap" class="adjustments-row adj-ar-passo-row" data-control-id="ar_forcar_denoise" data-fora-de-contexto="${mostrarForcarDenoise ? '0' : '1'}" style="${mostrarForcarDenoise ? '' : 'display:none;'}">
                             <label class="adj-ar-check-label" title="Libera denoise manualmente em mídias marcadas como trilha, efeito, ambiente ou room_tone">
-                                <input id="adj-ar-forcar-denoise" type="checkbox" style="accent-color: var(--accent); margin:0; cursor:pointer;">
+                                <input id="adj-ar-forcar-denoise" type="checkbox" ${mostrarForcarDenoise && forcarSalvo.marcado ? "checked" : ""} style="accent-color: var(--accent); margin:0; cursor:pointer;">
                                 <span>Forçar denoise em mídia sem fala${catSemFala ? ` (${this._audioDiagEsc(catSemFala)})` : ''}</span>
                             </label>
                         </div>`;
@@ -10356,13 +10362,23 @@ export class CapiauTimelineInteraction {
         return txt.includes("forcar_denoise") || txt.includes("material sem fala");
     }
 
-    _revelarForcarDenoise(container) {
+    /** Marcação e revelação da caixa, por clipe: o painel é redesenhado a cada "Aplicar". */
+    _estadoForcarDenoise(alvoClipId) {
+        this._forcarDenoisePorClipe = this._forcarDenoisePorClipe || {};
+        const chave = String(alvoClipId);
+        if (!this._forcarDenoisePorClipe[chave]) this._forcarDenoisePorClipe[chave] = { marcado: false, revelado: false };
+        return this._forcarDenoisePorClipe[chave];
+    }
+
+    _revelarForcarDenoise(container, alvoClipId) {
+        this._estadoForcarDenoise(alvoClipId).revelado = true;
         const wrap = (container && typeof container.querySelector === "function"
             ? container.querySelector("#adj-ar-forcar-denoise-wrap")
             : null) || (this._getAdjustmentsDoc()?.getElementById("adj-ar-forcar-denoise-wrap") ?? null);
         if (wrap) {
             if (!wrap.dataset) wrap.dataset = {};
             wrap.dataset.reveladoPorErro = "1";
+            wrap.dataset.foraDeContexto = "0";
             if (wrap.style) wrap.style.display = "";
         }
     }
@@ -10757,7 +10773,7 @@ export class CapiauTimelineInteraction {
 
         if (falha || !data || data.ok !== true) {
             const msg = falha || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "Resposta inválida da rota de render.");
-            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container);
+            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container, alvoId);
             this._registrarErroRender(alvoId, msg);
             if (this._audioRenderGeracoes[alvoId] === geracao) this._gravarEfeitoAudioRender(alvoId, { status: "failed" });
             this._pintarResultado(alvoId);
@@ -10925,7 +10941,7 @@ export class CapiauTimelineInteraction {
 
         if (falha || !data || data.ok !== true) {
             const msg = falha || ((data && (data.erro || data.detail)) ? String(data.erro || data.detail) : "Resposta inválida da rota de render.");
-            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container);
+            if (this._erroExigeForcarDenoise(msg)) this._revelarForcarDenoise(container, alvoId);
             saidaViva.innerHTML = erroBox(msg);
             return;
         }
@@ -11479,11 +11495,13 @@ export class CapiauTimelineInteraction {
             if (forcarWrap) {
                 const alvoForcar = STATE.activeTimelineCuts.find(c => c.id === this._alvoAudioRenderId(clip)) || clip;
                 const catSemFala = this._categoriaAudioSemFala(alvoForcar);
-                const reveladoPorErro = Boolean(forcarWrap.dataset && forcarWrap.dataset.reveladoPorErro === "1");
+                const forcarSalvo = this._estadoForcarDenoise(alvoForcar.id);
                 const temDenoise = this._opcoesTemDenoise(this._lerOpcoesAudioRender(container), presetSel ? presetSel.value : null);
-                const mostrarForcar = reveladoPorErro || Boolean(catSemFala && temDenoise);
+                const mostrarForcar = Boolean((catSemFala || forcarSalvo.revelado) && temDenoise);
+                if (forcarWrap.dataset) forcarWrap.dataset.foraDeContexto = mostrarForcar ? "0" : "1";
                 if (forcarWrap.style) forcarWrap.style.display = mostrarForcar ? "" : "none";
                 if (!mostrarForcar && forcarCheck) forcarCheck.checked = false;
+                if (forcarCheck) forcarSalvo.marcado = forcarCheck.checked;
             }
         };
 
@@ -11529,6 +11547,8 @@ export class CapiauTimelineInteraction {
             recalcEstimativa();
         };
 
+        const forcarDenoiseCheck = container.querySelector("#adj-ar-forcar-denoise");
+        if (forcarDenoiseCheck) forcarDenoiseCheck.onchange = syncSlidersVisuais;
         ["adj-ar-reparo", "adj-ar-ia", "adj-ar-ia-sem-limite", "adj-ar-fala", "adj-ar-loudnorm", "adj-ar-limitador"].forEach((id) => {
             const el = container.querySelector(`#${id}`);
             if (el) el.onchange = marcarCustomOuPreset;

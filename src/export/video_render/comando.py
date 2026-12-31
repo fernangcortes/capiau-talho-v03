@@ -37,7 +37,6 @@ Decisoes registradas (plano de exportação de vídeo, não versionado, secoes 2
 import datetime
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 

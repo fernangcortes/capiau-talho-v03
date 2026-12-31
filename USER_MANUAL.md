@@ -755,7 +755,7 @@ Em **Ajustes da nuvem** você vê o que a medição decidiu campo a campo e pode
 - **Volume por pontos (keyframes).** A linha de volume da faixa aceita pontos (até 256 por faixa), com interpolação linear ou "hold". Ao arrastar a linha: `Ctrl` dá passo fino de 0,1 dB, `Shift` trava no eixo dominante (só dB ou só tempo) e `Alt` solta o encaixe.
 - **Papel da pista.** O cabeçalho de cada pista de áudio mostra o papel: **Voz**, **Música**, **SFX** ou **Automático**. Clique no selo para alternar; o botão direito abre a escolha direta.
 - **Auto-Ducking.** Marque a pista da fala como **Voz** e a da trilha como **Música**. Clique com o botão direito no clipe de música e escolha **Abaixar … sob …** (ou use **Abaixar sob a voz** no painel do clipe). O Talho cria pontos de volume que baixam a música 12 dB nos trechos de fala. Com transcrição, usa as palavras (preciso); sem ela, usa detecção de silêncio (aproximado, com aviso).
-- **Nivelar falas.** No painel do clipe, **Nivelar falas** cria uma curva que equilibra trechos altos e baixos de uma entrevista (modo baixar os altos ou subir os baixos, até +12 dB).
+- **Nivelar falas.** No painel do clipe, **Nivelar falas** cria uma curva que equilibra trechos altos e baixos de uma entrevista (ela só abaixa os trechos altos; para reforçar os baixos, aumente o volume do clipe).
 
 > **Atenção:** os pontos do ducking são volume normal da faixa; se você mudar a montagem da voz depois, o Talho avisa que o ducking ficou desatualizado. Gere de novo.
 
@@ -771,7 +771,7 @@ Na seção **Limpeza de ruído por IA** do painel de tratamento, o modelo DPDFNe
 | Remover limite | desligado | Libera o teto de 18 dB. Pode apagar a ambiência do lugar; use só em caso extremo |
 | Mistura (Original ↔ IA) | 100% | Devolve parte do som original para soar mais natural |
 
-O modelo precisa ser baixado uma vez (`python scripts/baixar_modelo_denoise.py`). Trilhas, efeitos, ambiente e room tone não recebem a limpeza automática. Use **Prever 15 s** antes de processar o clipe inteiro.
+O modelo precisa ser baixado uma vez (`python scripts/baixar_modelo_denoise.py`). Trilhas, efeitos, ambiente e room tone não recebem a limpeza de ruído, a não ser que você marque **Forçar denoise em mídia sem fala**. Use **Prever 15 s** antes de processar o clipe inteiro.
 
 ## 7. Carrossel de alternativas da IA
 
