@@ -29,6 +29,7 @@ import { TEXT_AI_ENGINE } from "./textAIEngine.js";
 import { destacarExata, pedeBuscaExata, resumoExata } from "./buscaExata.js";
 import { TITLES_TAB } from "./titlesTab.js";
 import { LEGENDAS_UI } from "./legendasUI.js";
+import { tempoCurto } from "./falasInspetor.js";
 import { carregarFontesDoProjeto } from "./fontManager.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { showPromptDialog, showConfirmModal } from "./dialogs.js";
@@ -666,7 +667,6 @@ function applyFiltersAndRenderCards() {
         let mediaType = r.payload.media_type || "interview";
         if (mediaType === "video") mediaType = "interview";
         card.className = `search-result-card type-${mediaType}`;
-        card.style.marginBottom = "10px";
         
         const isPhoto = mediaType === "photo";
         
@@ -679,7 +679,7 @@ function applyFiltersAndRenderCards() {
             scoreClass = "medium";
         }
         const explanationTooltip = r.explanation ? `data-tooltip="${escapeHtml(r.explanation)}"` : '';
-        const scoreBadge = SEARCH_STATE.exata ? "" : `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}% Match</span>`;
+        const scoreBadge = SEARCH_STATE.exata ? "" : `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}%</span>`;
         
         // Match highlights
         const highlightedText = destacarResultado(r.payload);
@@ -719,9 +719,9 @@ function applyFiltersAndRenderCards() {
             if (Array.isArray(r.other_occurrences) && r.other_occurrences.length > 0) {
                 const occWrapper = document.createElement("div");
                 occWrapper.className = "occurrences-toggle-wrapper";
-                occWrapper.style.marginTop = "8px";
+                occWrapper.style.marginTop = "2px";
                 occWrapper.style.borderTop = "1px dashed var(--t-line-weak, rgba(255,255,255,0.08))";
-                occWrapper.style.paddingTop = "6px";
+                occWrapper.style.paddingTop = "2px";
                 occWrapper.innerHTML = `
                     <button type="button" class="btn-toggle-occurrences" style="background: none; border: none; color: var(--accent); font-size: var(--fs-10); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; outline: none; font-weight: 600;">
                         <i class="fa-solid fa-chevron-down"></i> Ver mais ocorrências (${r.other_occurrences.length})
@@ -837,7 +837,8 @@ function applyFiltersAndRenderCards() {
             const icon = isInterview ? "fa-microphone" : "fa-video";
             const color = isInterview ? "var(--accent)" : "var(--color-violet)";
             const title = isInterview ? (r.payload.speaker_id || "Entrevistado") : "Bastidores B-Roll";
-            const timecode = formatTimecode(r.payload.start_time || 0);
+            const timecode = tempoCurto(formatTimecode(r.payload.start_time || 0));
+            const duracao = ((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1);
             const vidId = r.payload.video_id;
             
             let videoFilename = "Vídeo";
@@ -849,28 +850,18 @@ function applyFiltersAndRenderCards() {
             }
             
             card.innerHTML = `
-                <div class="bubble-meta" style="margin-bottom: var(--sp-4); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6);">
-                    <span class="speaker-name" style="color:${color}; font-weight:600; font-size:var(--fs-10); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:120px;" data-tooltip="${escapeHtml(title)}"><i class="fa-solid ${icon}"></i> ${title}</span>
-                    <div style="display:flex; align-items:center; gap:var(--sp-6); flex-shrink: 0;">
-                        <span style="font-weight:600; font-size:var(--fs-10); color:var(--accent); display:flex; align-items:center; gap:var(--sp-2);">
-                            <i class="fa-solid fa-circle-play"></i> ${timecode}
-                        </span>
+                <div class="resultado-topo">
+                    <span class="bubble-time">${timecode}</span>
+                    <span class="speaker-name" style="color:${color};" data-tooltip="${escapeHtml(title)}"><i class="fa-solid ${icon}"></i> ${escapeHtml(title)}</span>
+                    <span class="resultado-video" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${duracao}s)">${escapeHtml(videoDisplayTitle)}</span>
+                    <div class="resultado-acoes">
                         ${scoreBadge}
+                        <button class="btn-select-similar-item" data-tooltip="Selecionar para busca por similaridade" style="display:none;"><i class="fa-regular fa-square"></i></button>
+                        <button class="view-context-btn" data-tooltip="Ver no Contexto"><i class="fa-solid fa-eye"></i></button>
                     </div>
                 </div>
                 <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
                 ${r.payload.match_source === "mention" && r.explanation ? `<div class="resultado-porque" style="font-size:var(--fs-9); color:var(--accent); margin-top:var(--sp-2);">${escapeHtml(r.explanation)}</div>` : ""}
-                <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); display:flex; justify-content:space-between; align-items:center; width:100%; gap:var(--sp-6);">
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)">Vídeo: ${videoDisplayTitle} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)</span>
-                    <div style="display:flex; gap:var(--sp-2); align-items:center; flex-shrink:0;">
-                        <button class="btn-select-similar-item" data-tooltip="Selecionar para busca por similaridade" style="background:none; border:none; color:var(--text-muted); cursor:pointer; padding:var(--sp-2); font-size:var(--fs-10); display:none; align-items:center; justify-content:center; border-radius:50%; width:20px; height:20px;">
-                            <i class="fa-regular fa-square"></i>
-                        </button>
-                        <button class="view-context-btn" data-tooltip="Ver no Contexto" style="background:none; border:none; color:var(--accent); cursor:pointer; padding:var(--sp-2); font-size:var(--fs-11); display:flex; align-items:center; justify-content:center; border-radius:50%; width:20px; height:20px;">
-                            <i class="fa-solid fa-eye"></i>
-                        </button>
-                    </div>
-                </div>
             `;
             
             const selectBtn = card.querySelector(".btn-select-similar-item");
@@ -932,9 +923,9 @@ function applyFiltersAndRenderCards() {
             if (r.other_occurrences && r.other_occurrences.length > 0) {
                 const occWrapper = document.createElement("div");
                 occWrapper.className = "occurrences-toggle-wrapper";
-                occWrapper.style.marginTop = "8px";
+                occWrapper.style.marginTop = "2px";
                 occWrapper.style.borderTop = "1px dashed var(--t-line-weak, rgba(255,255,255,0.08))";
-                occWrapper.style.paddingTop = "6px";
+                occWrapper.style.paddingTop = "2px";
                 
                 occWrapper.innerHTML = `
                     <button class="btn-toggle-occurrences" style="background: none; border: none; color: var(--accent); font-size: var(--fs-10); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; outline: none; font-weight: 600;">

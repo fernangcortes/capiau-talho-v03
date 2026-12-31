@@ -5,7 +5,7 @@ import {
     aplicarRascunhoDeFala, casarRascunhosDeFala, coletarRascunhosDeFala, desfazerFala,
     falanteDoBloco, incluirFalantesNaLista, marcarFalaSalva, mudancaDaFala
 } from "./rascunhosFala.js";
-import { acaoDaTeclaNaFala, normalizarFala, palavrasDaFala, tempoDoCursorNaFala } from "./falasInspetor.js";
+import { acaoDaTeclaNaFala, normalizarFala, palavrasDaFala, tempoDoCursorNaFala, tempoCurto } from "./falasInspetor.js";
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
@@ -12548,12 +12548,15 @@ export class LibraryManager {
                             const item = document.createElement("div");
                             item.className = "timeline-chapter-item";
                             
-                            const timecode = formatTimecode(d.start_time).substring(3, 11);
                             item.innerHTML = `
-                                <span class="timeline-chapter-time" data-time="${d.start_time}">${timecode}</span>
-                                <div style="font-weight: 700; font-size: var(--fs-11); color: var(--accent); margin-bottom: var(--sp-2);">${d.speaker_id}</div>
-                                <div class="timeline-chapter-text">"${d.text.substring(0, 80)}${d.text.length > 80 ? '...' : ''}"</div>
+                                <span class="timeline-chapter-time" data-time="${d.start_time}"></span>
+                                <span class="timeline-chapter-speaker"></span>
+                                <div class="timeline-chapter-text"></div>
                             `;
+                            const [tempo, falante, texto] = item.children;
+                            tempo.textContent = tempoCurto(formatTimecode(d.start_time));
+                            falante.textContent = falante.title = d.speaker_id;
+                            texto.textContent = d.text;
                             
                             item.querySelector(".timeline-chapter-time").addEventListener("click", () => {
                                 window.player.sourcePlayer.seek(d.start_time);
@@ -12607,11 +12610,13 @@ export class LibraryManager {
                             frames.forEach(f => {
                                 const item = document.createElement("div");
                                 item.className = "timeline-chapter-item";
-                                const timecode = formatTimecode(f.timestamp).substring(3, 11);
                                 item.innerHTML = `
-                                    <span class="timeline-chapter-time" data-time="${f.timestamp}">${timecode}</span>
-                                    <div class="timeline-chapter-text">${f.description || "Descrição de cena"}</div>
+                                    <span class="timeline-chapter-time" data-time="${f.timestamp}"></span>
+                                    <div class="timeline-chapter-text is-cena"></div>
                                 `;
+                                const [tempo, texto] = item.children;
+                                tempo.textContent = tempoCurto(formatTimecode(f.timestamp));
+                                texto.textContent = f.description || "Descrição de cena";
                                 item.querySelector(".timeline-chapter-time").addEventListener("click", () => {
                                     window.player.sourcePlayer.seek(f.timestamp);
                                 });

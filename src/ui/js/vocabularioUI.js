@@ -125,6 +125,10 @@ export function _markupPropostaRegra(prop) {
     `;
 }
 
+// A faixa nasce recolhida para não empurrar as falas para fora da tela. Aberta pelo usuário,
+// continua aberta naquele vídeo, inclusive depois de cada decisão (que redesenha a faixa).
+let videoComFaixaAberta = null;
+
 /**
  * Renderiza a faixa compacta colapsável de vocabulário e nomes suspeitos para um vídeo.
  *
@@ -157,7 +161,7 @@ export async function renderVocabularioBar(containerEl, videoId, { onMutated, pr
     let propostaRegra = null;
 
     const pintar = () => {
-        const abertas = sugeridas.length > 0 || Boolean(propostaRegra);
+        const aberta = String(videoComFaixaAberta) === String(videoId) || Boolean(propostaRegra);
         const htmlSuspeitas = sugeridas.map((s, idx) => `
             <div class="vocab-item vocab-item-suspeita" data-idx="${idx}">
                 <div class="vocab-item-info">
@@ -168,8 +172,8 @@ export async function renderVocabularioBar(containerEl, videoId, { onMutated, pr
                     ${s.motivo ? `<span class="vocab-motivo">${_esc(s.motivo)}</span>` : ""}
                 </div>
                 <div class="vocab-actions">
-                    <button type="button" class="vocab-btn vocab-btn-primary vocab-act-decidir" data-acao="trocar_aqui" data-idx="${idx}" data-tooltip="Trocar apenas esta ocorrência no vídeo">Trocar aqui</button>
-                    <button type="button" class="vocab-btn vocab-act-decidir" data-acao="trocar_todas" data-idx="${idx}" data-tooltip="Trocar todas as ocorrências iguais no projeto">Trocar em todas</button>
+                    <button type="button" class="vocab-btn vocab-btn-primary vocab-act-decidir" data-acao="trocar_aqui" data-idx="${idx}" aria-label="Trocar aqui" data-tooltip="Trocar apenas esta ocorrência no vídeo">Aqui</button>
+                    <button type="button" class="vocab-btn vocab-act-decidir" data-acao="trocar_todas" data-idx="${idx}" aria-label="Trocar em todas" data-tooltip="Trocar todas as ocorrências iguais no projeto">Todas</button>
                     <button type="button" class="vocab-btn vocab-act-decidir" data-acao="manter" data-idx="${idx}" data-tooltip="Manter a grafia original apenas neste ponto">Manter</button>
                     <button type="button" class="vocab-btn vocab-btn-muted vocab-act-decidir" data-acao="nao_e_nome" data-idx="${idx}" data-tooltip="Ignorar esta palavra nas sugestões futuras (não é nome próprio)">Não é nome</button>
                 </div>
@@ -192,7 +196,7 @@ export async function renderVocabularioBar(containerEl, videoId, { onMutated, pr
         `).join("");
 
         containerEl.innerHTML = `
-            <details class="vocab-bar" ${abertas ? "open" : ""}>
+            <details class="vocab-bar" ${aberta ? "open" : ""}>
                 <summary class="vocab-bar-summary">
                     <span class="vocab-bar-title"><i class="fa-solid fa-spell-check"></i> Vocabulário</span>
                     <span class="vocab-bar-count">${_esc(resumo.texto)}</span>
@@ -205,6 +209,10 @@ export async function renderVocabularioBar(containerEl, videoId, { onMutated, pr
                 </div>
             </details>
         `;
+
+        containerEl.querySelector(".vocab-bar-summary").addEventListener("click", (e) => {
+            videoComFaixaAberta = e.currentTarget.parentElement.open ? null : videoId; // o clique ainda vai alternar
+        });
 
         containerEl.querySelectorAll(".vocab-act-decidir").forEach(btn => {
             btn.addEventListener("click", async () => {

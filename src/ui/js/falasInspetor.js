@@ -1,6 +1,11 @@
 // Edição por teclado das falas do Inspetor de Mídia (aba Legenda): decide o que cada tecla faz
 // e em que palavra a divisão cai. Só regra, sem tela nem rede, para poder ser testado no Node.
 
+/** Tempo para a coluna estreita das listas: "00:01:15:05" vira "01:15:05"; depois de 1 h fica inteiro. */
+export function tempoCurto(timecode) {
+    return timecode.startsWith("00:") ? timecode.slice(3) : timecode;
+}
+
 const PONTUACAO_COLADA = [".", ",", "!", "?", ";", ":"];
 
 /** Texto como o banco o devolve: um espaço entre palavras e pontuação solta colada na anterior. */
