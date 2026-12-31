@@ -471,6 +471,50 @@ mark.tr-sel { color: var(--fg-1); background: rgba(139, 92, 246, 0.34); border-r
 .tr-clip--a.tr-clip--new { background: rgba(26, 230, 128, 0.16) var(--rc-wave) repeat-x center / 48px 70%; border-color: var(--emerald); }
 .tr[data-anim] .tr-tl:not(.is-on) .tr-clip--new { opacity: 0; transform: translateY(-14px); }
 
+/* Falas em uma linha e arraste para a timeline */
+.af-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.af-modes .rc-pill { padding: 8px 6px; font-size: 0.8rem; }
+.af-list { display: grid; gap: 1px; margin-bottom: 14px; }
+.af-row {
+    display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: baseline; gap: 8px;
+    padding: 5px 8px; border-left: 2px solid transparent; border-radius: 4px;
+    font-size: 0.88rem; line-height: 1.35; color: var(--fg-1);
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+.af-row.is-hot { background: rgba(255, 255, 255, 0.07); border-left-color: #fff; }
+.af-tc { font: 500 0.66rem/1 var(--font-mono); color: var(--fg-3); }
+.af-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-say b { margin-right: 4px; font-size: 0.8rem; color: var(--cyan-soft); }
+.af-row--ze .af-say b { color: var(--violet-soft); }
+.af-lane { position: relative; height: 34px; overflow: hidden; border-radius: 5px; background: rgba(255, 255, 255, 0.025); }
+.af-clip {
+    position: absolute; top: 0; bottom: 0; display: flex; align-items: center; overflow: hidden;
+    padding: 0 7px; border-radius: 4px; border: 1px solid rgba(139, 92, 246, 0.45); background: rgba(139, 92, 246, 0.24);
+    font: 600 0.66rem/1 var(--font-body); color: var(--fg-2); white-space: nowrap;
+}
+.af-clip--a { border-color: rgba(26, 230, 128, 0.35); background: rgba(26, 230, 128, 0.12); }
+.af-clip--novo { color: #fff; border-color: var(--violet); background: rgba(139, 92, 246, 0.62); }
+.af-clip--novo.af-clip--a { border-color: var(--emerald); background: rgba(26, 230, 128, 0.18) var(--rc-wave) repeat-x center / 48px 70%; }
+.af-clip--previa { --pc: 255, 255, 255; border: 1px solid rgb(var(--pc)); background: rgba(var(--pc), 0.3); }
+.af-clip--previa.is-empurrar { --pc: 139, 92, 246; }
+.af-clip--previa.is-sobrescrever { --pc: 246, 174, 49; }
+.af-tag {
+    position: absolute; z-index: 2; padding: 4px 7px; border-radius: 3px; background: #e9e8ee;
+    font: 600 0.66rem/1 var(--font-body); color: #0a0910; white-space: nowrap; pointer-events: none;
+}
+.af-tag.is-empurrar { background: #a07bff; }
+.af-tag.is-sobrescrever { background: var(--amber); }
+.af-tl { position: relative; }
+.af-card, .af-cur { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; opacity: 0; }
+.af-card {
+    padding: 8px 10px; border-left: 2px solid #fff; border-radius: 3px; background: #1b1924; box-shadow: var(--shadow-2);
+    font: 600 0.74rem/1 var(--font-body); color: var(--fg-1); white-space: nowrap;
+}
+.af-card span { margin-left: 4px; font-weight: 400; color: var(--fg-3); }
+.af-cur { width: 22px; height: 22px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.af-desc { min-height: 3em; margin-top: 12px; font-size: 0.9rem; line-height: 1.5; color: var(--fg-2); }
+.af-desc strong { color: var(--fg-1); }
+
 /* ── 04 Timeline (interativa) ───────────────────────────────────────────── */
 .tl-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .tl-tool {
@@ -1074,7 +1118,8 @@ mark.tr-sel { color: var(--fg-1); background: rgba(139, 92, 246, 0.34); border-r
 /* ── Telas estreitas ────────────────────────────────────────────────────── */
 @media (max-width: 560px) {
     .rc-panel__body { padding: 12px; }
-    .tl-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tl-tools, .af-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .af-row { grid-template-columns: 54px minmax(0, 1fr); gap: 6px; padding: 5px 4px; font-size: 0.82rem; }
     .tl-keys th, .tl-keys td { padding: 8px 10px; }
     .au-top { grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; }
     .au-fl { grid-template-columns: 56px minmax(0, 1fr) 62px; gap: 8px; }

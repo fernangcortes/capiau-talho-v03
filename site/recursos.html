@@ -353,6 +353,63 @@
                         <figcaption class="rc-cap">Ilustração: a transcrição aparece separada por falante, as palavras acendem conforme são ditas, uma frase é selecionada e, com Shift+E, vira um clipe de vídeo e áudio na timeline.</figcaption>
                     </figure>
                 </div>
+
+                <!-- ─── Destaque: falas em uma linha e arraste para a timeline ─── -->
+                <div class="rc-idx-spot" id="arrastar-falas" aria-labelledby="arrastar-falas-titulo">
+                    <div class="split split--reverse rc-split rc-idx-grid">
+                        <div class="rc-idx-spot__copy">
+                            <p class="eyebrow eyebrow--rose" data-reveal>Falas em uma linha · da conversa para o corte</p>
+                            <h3 class="rc-idx-spot__title" id="arrastar-falas-titulo" data-reveal>Pegue a fala e solte na timeline: o lugar decide como ela entra</h3>
+                            <p class="rc-idx-spot__lead" data-reveal>As falas curtas ocupam uma linha só, então cabe muito mais conversa na tela. Achou a frase? Arraste para a pista. A prévia mostra o que vai acontecer antes de você soltar.</p>
+                            <ul class="rc-points" role="list" data-reveal-stagger="70">
+                                <li data-reveal><strong>Quatro jeitos, sem trocar de ferramenta:</strong> na emenda, empurra; no meio do clipe, sobrescreve; na parte de cima, vai por cima; numa pista de áudio, entra só o som.</li>
+                                <li data-reveal><strong>O som não cai sobre outro som:</strong> se a pista de áudio está ocupada, ele vai para uma livre, ou para uma nova.</li>
+                                <li data-reveal><strong>Não só falas:</strong> palavras selecionadas, resultados da Busca, clipes e fotos entram do mesmo jeito. Um <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz tudo.</li>
+                                <li data-reveal><strong>Correção no teclado:</strong> na aba Legenda, <kbd>Enter</kbd> salva e vai para a próxima fala, e <kbd>Ctrl</kbd>+<kbd>Enter</kbd> divide no cursor. Dividir muda o falante só daquela fala.</li>
+                                <li data-reveal><strong>Realinhar:</strong> um botão acerta o tempo das palavras com o som, de uma fala ou do vídeo inteiro, mesmo com o HD dos originais desligado.</li>
+                            </ul>
+                            <div class="cluster rc-idx-actions" data-reveal>
+                                <span class="chip chip--emerald"><span class="chip__dot"></span>Local · no navegador</span>
+                                <a class="link-arrow" href="https://github.com/fernangcortes/capiau-talho-v03/wiki/05.-Timeline-e-Edicao-Multipista">Guia completo na wiki<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                            </div>
+                        </div>
+
+                        <figure class="rc-demo" data-af data-reveal="left">
+                            <div class="af-modes" role="group" aria-label="Onde soltar a fala">
+                                <button type="button" class="rc-pill" data-af-modo="empurrar" aria-pressed="true">Na emenda</button>
+                                <button type="button" class="rc-pill" data-af-modo="sobrescrever" aria-pressed="false">No meio do clipe</button>
+                                <button type="button" class="rc-pill" data-af-modo="cima" aria-pressed="false">Na parte de cima</button>
+                                <button type="button" class="rc-pill" data-af-modo="som" aria-pressed="false">Na pista de áudio</button>
+                            </div>
+                            <div class="rc-panel af" data-af-palco aria-hidden="true">
+                                <div class="rc-panel__bar">
+                                    <span class="rc-panel__title"><span class="rc-led rc-led--rose"></span>Transcrição e falas</span>
+                                    <span class="rc-panel__meta">entrevista_02.MOV</span>
+                                </div>
+                                <div class="rc-panel__body">
+                                    <div class="af-list">
+                                        <p class="af-row af-row--ana"><span class="af-tc">00:51:58</span><span class="af-say"><b>Ana</b> E o primeiro corte, como foi?</span></p>
+                                        <p class="af-row af-row--ze"><span class="af-tc">00:52:01</span><span class="af-say"><b>Zé</b> Tinha três horas.</span></p>
+                                        <p class="af-row af-row--ana"><span class="af-tc">00:52:04</span><span class="af-say"><b>Ana</b> E como vocês acharam o filme?</span></p>
+                                        <p class="af-row af-row--ze" data-af-row><span class="af-tc">00:52:07</span><span class="af-say"><b data-af-pega>Zé</b> Estava escondido no meio das conversas.</span></p>
+                                        <p class="af-row af-row--ana"><span class="af-tc">00:52:12</span><span class="af-say"><b>Ana</b> E aí, recomeçaram do zero?</span></p>
+                                    </div>
+                                    <div class="tr-tl af-tl">
+                                        <div class="tr-ruler"></div>
+                                        <div class="tr-lane"><span class="tr-lane__n">V2</span><div class="af-lane" data-af-lane="V2"></div></div>
+                                        <div class="tr-lane"><span class="tr-lane__n">V1</span><div class="af-lane" data-af-lane="V1"></div></div>
+                                        <div class="tr-lane"><span class="tr-lane__n">A1</span><div class="af-lane" data-af-lane="A1"></div></div>
+                                        <div class="tr-lane"><span class="tr-lane__n">A2</span><div class="af-lane" data-af-lane="A2"></div></div>
+                                    </div>
+                                </div>
+                                <div class="af-card" data-af-card>Estava escondido no meio… <span>4,8 s</span></div>
+                                <svg class="af-cur" data-af-cur viewBox="0 0 24 24"><path d="M5 3v16l4.4-4.1 2.7 6.1 2.7-1.2-2.7-6H18z" fill="#fff" stroke="#0a0910" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                            </div>
+                            <p class="af-desc" data-af-desc><strong>Empurrar</strong> — abre espaço na emenda e leva os clipes seguintes para a frente, sem apagar nada.</p>
+                            <figcaption class="rc-cap">Ilustração: uma fala da lista é arrastada até a timeline. A etiqueta da prévia e as cores são as do programa; as falas são inventadas.</figcaption>
+                        </figure>
+                    </div>
+                </div>
             </div>
         </section>
 

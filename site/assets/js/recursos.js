@@ -385,6 +385,122 @@
         });
     }
 
+    /* ── 03 Falas em uma linha: arrastar para a timeline ──────────────── */
+    // As pistas são desenhadas a partir de posições em % da largura; a mesma função serve para a
+    // prévia (aberto = 0..1) e para o resultado já solto.
+    function initArrasteFalas() {
+        const root = $("[data-af]");
+        if (!root) return;
+        const palco = $("[data-af-palco]", root), linha = $("[data-af-row]", root), pega = $("[data-af-pega]", root);
+        const card = $("[data-af-card]", root), cur = $("[data-af-cur]", root), desc = $("[data-af-desc]", root), tl = $(".af-tl", root);
+        const btns = $$("[data-af-modo]", root), pistas = {};
+        $$("[data-af-lane]", root).forEach((el) => { pistas[el.dataset.afLane] = el; });
+        const DUR = 21, NOVO = "Zé · Estava escondido no meio das conversas";
+        // x: onde a fala começa; v/a: pistas que recebem imagem e som; mira: ponto do mouse (pista, x, altura)
+        const MODOS = {
+            empurrar: { x: 32, v: "V1", a: "A1", mira: ["V1", 32.5, 0.6], tag: "Empurrar", text: "<strong>Empurrar</strong> — abre espaço na emenda e leva os clipes seguintes para a frente, sem apagar nada." },
+            sobrescrever: { x: 41, v: "V1", a: "A1", mira: ["V1", 42, 0.7], tag: "Sobrescrever", text: "<strong>Sobrescrever</strong> — cobre aquele trecho, a imagem e o som. A duração do filme não muda." },
+            cima: { x: 41, v: "V2", a: "A2", mira: ["V1", 42, 0.15], tag: "Por cima: V2", text: "<strong>Por cima</strong> — vai para a pista de cima, e o som procura uma pista livre. O que estava embaixo fica inteiro." },
+            som: { x: 77, v: null, a: "A1", mira: ["A1", 78, 0.6], tag: "Encaixar, só o som", text: "<strong>Só o som</strong> — numa pista de áudio, entra a voz sem a imagem. Bom para cobrir com outras cenas." },
+        };
+        const ORDEM = Object.keys(MODOS);
+        const BASE = [["Abertura", 0, 32], ["Ensaio no galpão", 32, 72]];
+        let modo = "empurrar", auto = true;
+
+        const clip = (pista, nome, ini, fim, cls) => {
+            const el = document.createElement("span");
+            el.className = `af-clip ${cls || ""}${pista[0] === "A" ? " af-clip--a" : ""}`;
+            el.style.left = `${ini}%`;
+            el.style.width = `${Math.max(0, fim - ini)}%`;
+            el.textContent = pista[0] === "A" ? "" : nome;
+            pistas[pista].appendChild(el);
+        };
+        const tag = document.createElement("span");
+        tag.className = "af-tag";
+        tl.appendChild(tag);
+
+        let chave = "";
+        // fase: "antes" (nada), "previa" (com a fresta aberta em q) ou "solto"
+        function pintar(fase, q = 1) {
+            const nova = `${modo}|${fase}|${q.toFixed(3)}`;
+            if (nova === chave) return;
+            chave = nova;
+            const m = MODOS[modo], fim = m.x + DUR;
+            Object.values(pistas).forEach((p) => p.replaceChildren());
+            ["V1", "A1"].forEach((p) => BASE.forEach(([nome, a, b]) => {
+                if (fase !== "antes" && modo === "empurrar" && a >= m.x) clip(p, nome, a + DUR * q, b + DUR * q);
+                else if (fase === "solto" && modo === "sobrescrever" && a < m.x && b > fim) { clip(p, nome, a, m.x); clip(p, nome, fim, b); }
+                else clip(p, nome, a, b);
+            }));
+            if (fase !== "antes") {
+                const cls = fase === "solto" ? "af-clip--novo" : `af-clip--previa is-${modo}`;
+                const ate = modo === "empurrar" ? m.x + DUR * q : fim;
+                [m.v, m.a].forEach((p) => p && clip(p, fase === "solto" ? NOVO : "", m.x, ate, cls));
+            }
+            tag.hidden = fase !== "previa";
+            if (fase === "previa") {
+                const p = pistas[m.v || m.a], a = tl.getBoundingClientRect(), b = p.getBoundingClientRect();
+                tag.className = `af-tag is-${modo}`;
+                tag.textContent = `${m.tag}  4,8 s`;
+                const x = b.left - a.left + b.width * m.x / 100 + 4;
+                tag.style.left = `${Math.min(x, a.width - tag.offsetWidth - 8)}px`;
+                tag.style.top = `${b.top - a.top + 4}px`;
+            }
+        }
+
+        function setModo(id) {
+            modo = id;
+            desc.innerHTML = MODOS[id].text;
+            btns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.afModo === id)));
+        }
+        const ponto = (el, fx, fy) => {
+            const a = palco.getBoundingClientRect(), b = el.getBoundingClientRect();
+            return [b.left - a.left + b.width * fx, b.top - a.top + b.height * fy];
+        };
+        const por = (el, x, y, op) => { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; el.style.opacity = op.toFixed(2); };
+
+        const PEGA = 1.15, CHEGA = 2.5, SOLTA = 3.9, CICLO = 6.4;
+        const cena = scene(palco, {
+            cycle: CICLO,
+            cues: [],
+            reset(k) {
+                if (auto) setModo(ORDEM[k % ORDEM.length]);
+                chave = "";
+                pintar("antes");
+            },
+            final() {
+                por(cur, 0, 0, 0);
+                por(card, 0, 0, 0);
+                linha.classList.add("is-hot");
+                chave = "";
+                pintar("solto");
+            },
+            frame(t) {
+                const m = MODOS[modo];
+                const de = ponto(pega, 0.5, 0.5), ate = ponto(pistas[m.mira[0]], m.mira[1] / 100, m.mira[2]);
+                const longe = [de[0] + 90, de[1] + 60];
+                const vai = easeInOutCubic(clamp((t - 0.35) / 0.65, 0, 1)), leva = easeInOutCubic(clamp((t - PEGA - 0.2) / (CHEGA - PEGA - 0.2), 0, 1));
+                const x = lerp(lerp(longe[0], de[0], vai), ate[0], leva), y = lerp(lerp(longe[1], de[1], vai), ate[1], leva);
+                por(cur, x, y, clamp((t - 0.2) / 0.25, 0, 1) * (1 - clamp((t - SOLTA - 0.5) / 0.4, 0, 1)));
+                // o cartão segue o mouse até a timeline; dali em diante quem fala é a prévia
+                const sai = clamp((leva - 0.8) / 0.15, 0, 1), max = palco.clientWidth - card.offsetWidth - 8;
+                por(card, Math.min(x + 16, max), y + 14, clamp((t - PEGA) / 0.15, 0, 1) * (1 - sai));
+                linha.classList.toggle("is-hot", vai > 0.9 && t < SOLTA);
+                if (t < CHEGA - 0.1) pintar("antes");
+                else if (t < SOLTA) pintar("previa", easeInOutCubic(clamp((t - CHEGA + 0.1) / 0.35, 0, 1)));
+                else pintar("solto");
+            },
+        });
+        btns.forEach((b) => b.addEventListener("click", () => {
+            auto = false;
+            setModo(b.dataset.afModo);
+            cena.restart();
+            if (!motionOn()) cena.draw();
+        }));
+        setModo(modo);
+        pintar("antes");
+    }
+
     /* ── 04 Timeline (interativa, Canvas 2D) ──────────────────────────── */
     function initTimeline() {
         const root = $("[data-tl]");
@@ -1095,7 +1211,7 @@
         });
     }
 
-    [initReel, initDecupagem, initBusca, initTranscricao, initTimeline, initAgente, initTitulos, initRostos, initAudio, initRender, initExport,
+    [initReel, initDecupagem, initBusca, initTranscricao, initArrasteFalas, initTimeline, initAgente, initTitulos, initRostos, initAudio, initRender, initExport,
         () => playWhenVisible($("[data-if]"))].forEach((fn) => {
         try { fn(); } catch (err) { console.error(err); }
     });
