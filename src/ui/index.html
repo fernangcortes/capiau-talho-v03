@@ -832,7 +832,7 @@
                                     <i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar tempos
                                 </button>
                             </div>
-                            <div id="inspector-transcript-editor" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-12); padding-right: var(--sp-4); min-height: 0;">
+                            <div id="inspector-transcript-editor">
                                 <!-- Blocos editáveis dinâmicos por JS -->
                             </div>
                         </div>
@@ -2096,7 +2096,7 @@
     </div>
 
     <!-- Modal de Desambiguação de Rostos -->
-    <div id="face-disambiguation-modal" class="modal-overlay">
+    <div id="face-disambiguation-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content glassmorphism" style="max-width: 600px; width: 90%; padding: var(--sp-20); transition: all 0.3s ease;">
             <div class="modal-header" style="padding-bottom: var(--sp-10); border-bottom: 1px solid var(--border-glass);">
                 <div style="display: flex; align-items: center; gap: var(--sp-10);">
