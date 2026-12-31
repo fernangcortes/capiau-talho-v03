@@ -1,7 +1,14 @@
 """Repositório de acesso a dados para Mídias (Vídeos, Fotos e Reconhecimento Facial)."""
 import sqlite3
 import json
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
+
+# Enquanto o proxy é refeito o status é 'transcribing', o mesmo do ASR. Esta nota em
+# `error_message` diz o que o vídeo já era, para valer se a conversão for interrompida.
+NOTA_REFAZENDO_PROXY = {
+    "analyzed": "Refazendo a cópia de trabalho. A análise já feita continua valendo.",
+    "transcribed": "Refazendo a cópia de trabalho. A transcrição já feita continua valendo.",
+}
 
 class MediaRepository:
     @staticmethod
@@ -55,6 +62,20 @@ class MediaRepository:
     def update_video_status(conn: sqlite3.Connection, video_id: int, status: str, error_message: Optional[str] = None) -> None:
         """Atualiza o status de processamento e possíveis erros de conversão do vídeo."""
         conn.execute("UPDATE video SET status = ?, error_message = ? WHERE id = ?", (status, error_message, video_id))
+
+    @staticmethod
+    def situacao_ao_interromper(video: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+        """(status, mensagem) de um vídeo cuja tarefa parou no meio.
+
+        Conversão: volta ao que era antes dela, inclusive à falha já anotada. Análise ou ASR
+        interrompidos: 'ingested', de volta à fila."""
+        status, mensagem = video.get("status"), video.get("error_message")
+        if status in NOTA_REFAZENDO_PROXY or status == "error":
+            return status, mensagem
+        if status == "transcribing" and mensagem:
+            anterior = next((s for s, nota in NOTA_REFAZENDO_PROXY.items() if nota == mensagem), None)
+            return (anterior, None) if anterior else ("error", mensagem)
+        return "ingested", None
 
     @staticmethod
     def set_fala_resultado(conn: sqlite3.Connection, video_id: int, resultado: Optional[str], motivo: Optional[str] = None) -> None:
@@ -542,7 +563,11 @@ class MediaRepository:
     @staticmethod
     def reset_stuck_tasks(conn: sqlite3.Connection) -> None:
         """Reseta status temporários causados por interrupções do servidor."""
-        conn.execute("UPDATE video SET status = 'ingested' WHERE status IN ('transcribing', 'analyzing')")
+        for v in conn.execute("SELECT id, status, error_message FROM video "
+                              "WHERE status IN ('transcribing', 'analyzing')").fetchall():
+            status, mensagem = MediaRepository.situacao_ao_interromper(
+                {"status": v[1], "error_message": v[2]})
+            MediaRepository.update_video_status(conn, v[0], status, error_message=mensagem)
         conn.execute("UPDATE photo SET status = 'error' WHERE status = 'pending'")
 
     # ── PASTAS VIRTUAIS / BINS ─────────────────────────────────────────

@@ -1238,10 +1238,13 @@ async def get_all_conversions():
 @router.post("/api/video/{video_id}/cancel-conversion")
 def cancel_conversion(video_id: int):
     """Cancela o processo ativo de codificação ou análise visual de um vídeo."""
+    # Lida antes de parar: a tarefa morta também grava a situação ao sair
+    with get_db() as conn:
+        situacao, mensagem = MediaRepository.situacao_ao_interromper(MediaRepository.get_video(conn, video_id) or {})
     success = TASK_MANAGER.cancel_process(video_id)
     TASK_MANAGER.cancel_task(str(video_id))
     with get_db() as conn:
-        MediaRepository.update_video_status(conn, video_id, 'ingested')
+        MediaRepository.update_video_status(conn, video_id, situacao, error_message=mensagem)
     return {"status": "success", "message": f"Tarefa do vídeo ID {video_id} cancelada com sucesso."}
 
 class OverrideStatusRequest(BaseModel):

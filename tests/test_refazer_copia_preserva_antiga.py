@@ -2,6 +2,7 @@
 
 Os originais do acervo ficam num HD externo quase sempre desligado; perder a cópia é ficar sem
 imagem até religar o HD. Vídeos reais gerados pelo ffmpeg, banco e pastas temporários."""
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -34,15 +35,23 @@ class _NaHora:
         fn(*a, **k)
 
 
+@pytest.fixture(scope="module")
+def moldes(tmp_path_factory):
+    """Banco vazio e cópia vermelha feitos uma vez; cada teste recebe os seus."""
+    pasta = tmp_path_factory.mktemp("moldes")
+    init_db(pasta / "copia.db")
+    return pasta / "copia.db", _video(pasta / "vermelho.mp4", "red")
+
+
 @pytest.fixture
-def cena(tmp_path, monkeypatch):
+def cena(tmp_path, monkeypatch, moldes):
     """Vídeo 1 com falha marcada, cópia vermelha pronta, capa e miniaturas antigas. Original ausente."""
     for nome in ("PROXIES_DIR", "CACHE_DIR", "THUMBNAILS_DIR"):
         pasta = tmp_path / nome.lower()
         pasta.mkdir()
         monkeypatch.setattr(CONFIG, nome, pasta)
     monkeypatch.setattr(CONFIG, "DB_PATH", tmp_path / "copia.db")
-    init_db(tmp_path / "copia.db")
+    shutil.copyfile(moldes[0], tmp_path / "copia.db")
     monkeypatch.setattr(TASK_MANAGER, "executor", _NaHora())
     monkeypatch.setattr(IngestService, "_generate_waveform_task", staticmethod(lambda *a: None))
     with get_db() as conn:
@@ -51,7 +60,7 @@ def cena(tmp_path, monkeypatch):
                      "VALUES (1, 1, 'a.mp4', ?, 'h1', ?, 'broll', 'cena', 'error')",
                      (str(tmp_path / "hd" / "a.mp4"), DURACAO))
         conn.commit()
-    _video(_copia(), "red")
+    shutil.copyfile(moldes[1], _copia())
     for nome in ("thumb_1.jpg", "thumb_1_seq_0001.jpg", "thumb_1_seq_0002_hq.jpg", "thumb_12_seq_0001.jpg"):
         (CONFIG.THUMBNAILS_DIR / nome).write_bytes(b"antiga")
     yield tmp_path
@@ -226,3 +235,65 @@ def test_falha_do_ffmpeg_nao_devolve_video_analisado_a_fila(cena):
     _analise("analyzed", [(3.0, "Porta")])
     IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
     assert _linha()["status"] == "analyzed" and "FFmpeg" in _linha()["error_message"]
+
+
+def _cancelar():
+    assert TestClient(app).post("/api/video/1/cancel-conversion", headers=auth_headers()).status_code == 200
+
+
+def _reiniciar():
+    with get_db() as conn:
+        MediaRepository.reset_stuck_tasks(conn)
+
+
+INTEIRA, PARCIAL = [(3.0, "Porta")], [(1.5, "Mesa")]
+
+
+@pytest.mark.parametrize("interromper", [_cancelar, _reiniciar])
+@pytest.mark.parametrize("status, quadros, final", [
+    ("analyzed", INTEIRA, "analyzed"),
+    ("transcribed", INTEIRA, "transcribed"),
+    ("analyzed", PARCIAL, "ingested"),
+    ("error", INTEIRA, "error"),        # a falha anotada continua valendo, com o texto dela
+])
+def test_conversao_interrompida_volta_ao_que_era(cena, monkeypatch, interromper, status, quadros, final):
+    _video(_original(cena), "blue")
+    _analise(status, quadros)
+    if status == "error":
+        with get_db() as conn:
+            MediaRepository.update_video_status(conn, 1, status, error_message="Marcado à mão")
+    vista = []
+
+    def gerar(*a, **k):
+        assert _linha()["status"] == "transcribing"     # é o que mostra o botão de cancelar
+        interromper()
+        vista.append((_linha()["status"], _linha()["error_message"]))
+        TASK_MANAGER.update_progress("1", 0.0, "cancelled")
+        return False
+
+    monkeypatch.setattr(mod, "generate_video_proxy", gerar)
+    IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
+    TASK_MANAGER.cancelled_tasks.discard("1")
+
+    assert vista == [(final, "Marcado à mão" if status == "error" else None)]
+    assert _linha()["status"] == final
+    assert _copia().exists()
+
+
+@pytest.mark.parametrize("interromper", [_cancelar, _reiniciar])
+@pytest.mark.parametrize("status", ["analyzing", "transcribing"])
+def test_analise_ou_fala_interrompida_volta_para_a_fila(cena, interromper, status):
+    _analise(status, INTEIRA)
+    interromper()
+    TASK_MANAGER.cancelled_tasks.discard("1")
+    assert _linha()["status"] == "ingested"
+
+
+def test_refazer_de_novo_no_meio_da_conversao_nao_perde_a_analise(cena):
+    from src.db.repositories.media import NOTA_REFAZENDO_PROXY
+    _video(_original(cena), "blue")
+    _analise("analyzed", INTEIRA)
+    with get_db() as conn:
+        MediaRepository.update_video_status(conn, 1, "transcribing", error_message=NOTA_REFAZENDO_PROXY["analyzed"])
+    IngestService._generate_video_proxy_task(1, _original(cena), DURACAO)
+    assert _linha()["status"] == "analyzed" and not _linha()["error_message"]

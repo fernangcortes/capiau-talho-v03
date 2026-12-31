@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List, Tuple, Union
 
 from src.config import CONFIG
 from src.db.connection import get_db
-from src.db.repositories.media import MediaRepository
+from src.db.repositories.media import NOTA_REFAZENDO_PROXY, MediaRepository
 from src.core.tasks import TASK_MANAGER
 from src.core.exceptions import IngestError
 from src.media import proxy_cortado
@@ -287,7 +287,11 @@ class IngestService:
         try:
             with get_db() as conn:
                 analisado = IngestService._situacao_da_analise(conn, video_id, duration)
-                MediaRepository.update_video_status(conn, video_id, 'transcribing')
+                anterior, falha = MediaRepository.situacao_ao_interromper(
+                    MediaRepository.get_video(conn, video_id) or {})
+                MediaRepository.update_video_status(
+                    conn, video_id, 'transcribing',
+                    error_message=NOTA_REFAZENDO_PROXY.get(analisado) or (falha if anterior == 'error' else None))
                 
             success = IngestService._gerar_proxy_com_cor(
                 video_id, original_path, proxy_path, duration,
@@ -370,15 +374,16 @@ class IngestService:
         (feitos sobre um proxy cortado). A conta sai dos quadros gravados, não do aviso em
         `error_message`, que qualquer tentativa seguinte apaga."""
         video = MediaRepository.get_video(conn, video_id) or {}
-        if video.get("status") not in ("analyzed", "transcribed"):
+        status, _ = MediaRepository.situacao_ao_interromper(video)
+        if status not in NOTA_REFAZENDO_PROXY:
             return None
         if video.get("natureza") == NATUREZA_AUDIO:
-            return video["status"]
+            return status
         fim, falhos = conn.execute(
             "SELECT MAX(end_time), SUM(COALESCE(descricao, '') = '' OR descricao LIKE 'Análise falhou%' "
             "OR descricao LIKE 'Análise indispon%') FROM video_keyframe WHERE video_id = ?", (video_id,)).fetchone()
         inteira = fim is not None and not falhos and fim >= duration - proxy_cortado.TOLERANCIA_S
-        return video["status"] if inteira else None
+        return status if inteira else None
 
     @staticmethod
     def _refazer_capa(video_id: int, proxy_path: Path, duration: float,
