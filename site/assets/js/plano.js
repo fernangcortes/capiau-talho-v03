@@ -358,6 +358,16 @@
             delivered: "Confirmados verdes sem alteração: test_ordem_analises.py + test_taxonomia_categorias.py (101/101, já corrigidos em 88b8d17), test_mcp_3a.py (11/11) e test_render_in_out_proxies_matte.py (6/6). Corrigidos em c115524 (72 passed, 3 subtests passed): criações manuais de timeline sem kind em test_render_recursos_editor.py e test_f11_export.py trocadas por SCHEMA_SQL; mock de NarrativeRepository.get_overlapping_utterances_by_project em test_cor_transformacao_entrada.py; e asserção de docstring do Tier 0 em test_bloco_0c_higiene_seguranca.py alinhada a a3bf820 (YuNet + SFace 128-d). Atualizados GRANDE_PLANO_UNIFICADO_2026-11.md e DEFEITOS_DO_TALHO_2026-12-25.md.",
             changed: "A anotação de duplicate column embedding (18/12) já estava resolvida desde 88b8d17 (22/12). Em test_cor_transformacao_entrada.py, o erro atual não era proxy vs original, e sim AttributeError com conn=None após a adição da busca de falas sobrepostas (4C-idx) em list_videos. Ficam fora deste lote os itens de ambiente/tempo/UI (test_modelos_locais.py, test_navegador_lancador.py, test_render_titulos_regressao.py, test_f0_otio_export.py, 3point_editing, tema_tokens e timeline_io).",
         },
+        {
+            id: "5N-234",
+            title: "Estágio 5N (itens 2, 3 e 4) — Amostra espalhada, sem tema, centroide limpo e matching por modalidade (30–31/12/2026)",
+            status: "wip",
+            statusLabel: "🟡 Parcial na main (itens 2–4)",
+            commits: "537ae90 · 1d61574",
+            planned: "Corrigir no motor de temas (sem alterar o schema do banco) a amostragem viciada nos 6 primeiros trechos, permitir que a IA marque grupos como 'sem assunto em comum' e impedir que nome repetido some conteúdos incompatíveis.",
+            delivered: "Amostra espalhada por mídia e posição (NAMING_SAMPLE_SIZE = 8); suporte a sem_tema sem retry e sem vazar para existing_titles; bloqueio de soma/fusão só por nome repetido; separação de cascas puramente automáticas (empty_shells) para não herdar centroide poluído; média ponderada exata em run_theme_clustering_v2, merge_similar_themes e juntar_temas; centroid_merge_threshold em 0.90 restrito à mesma modalidade; regras por modalidade (visual/interview/set_speech); rótulo de origem e rigor para falas curtas de set no prompt; filtro de casca vazia em merge_similar_themes (120 passed). Chave antiga limpa de app_setting['api.openrouter_key'] e recálculo real do Making of Monstro concluído com backup ($0.0403): 17 → 33 temas, 5.827 → 4.699 segmentos, 14/70 sem_tema, ID 25 limpo (383 imagens, 0 falas) e 64/64 falas antigas fora dele.",
+            changed: "A auditoria em cópia revelou o centroide poluído de theme.id = 25 (sobrescrito por cid=66), o efeito 'ralo' do atalho antigo 0.75 (20 → 0 capturas com título diferente), a separação visual × entrevista pelo estilo no MiniLM e uma casca vazia fundida em merge_similar_themes. Itens 1 (imagem junto da fala) e 5 (nomes fora do embedding após 5M.3) seguem pendentes.",
+        },
     ];
 
     const STAGES = [
@@ -1329,6 +1339,33 @@
             },
             files: ["src/search/semantic.py", "scripts/reindexar_docs.py", "src/ui/js/main.js"],
             journey: "Implementado e funcional na main em 06c2873 (30/12/2026): offsets exatos (para_idx, part_idx, char_start, char_end) no índice Qdrant, Ver mais ocorrências em documentos na busca, GET /api/docs/{doc_id} com offsets de cenas, scripts/reindexar_docs.py (622 trechos reindexados no projeto 2) e nova aba acoplável Leitor (docreader, índice de cenas com auto-recolhimento em painéis estreitos, Ctrl+F e copiar trecho) conectada à Busca, Docs e Chat. Evidências verificadas em evidencias/2026-12-30_4g-4f-5j/ (207/207 pytest, 15/16 Node — única falha pré-existente em player.js:837, prints reais e timeline ID 73), MAS FALTA A REVISÃO CRUZADA T4 NO CLAUDE CODE.",
+        },
+        {
+            id: "5N", stage: 5, track: "a2", status: "wip", statusLabel: "🟡 Em andamento (itens 2–4 na main)",
+            meta: "Commits 537ae90 · 1d61574 (30–31/12/2026)",
+            origin: "Pedido do usuário (26/12/2026) · GRANDE_PLANO_UNIFICADO_2026-11.md, Estágio 5N",
+            title: "Tema decidido por fala e imagem",
+            deps: [], unlocks: [],
+            whyOrder: "Os itens 2, 3 e 4 não mexem no banco e entraram antes; o item 1 cruza fala com quadros do instante e o item 5 melhora após o 5M.3.",
+            whatBreaks: "Antes, 64 falas soltas de set entraram em 'Maquiagem e Caracterização': a IA via só os 6 primeiros trechos, o nome repetido somava ignorando similaridade 0,23 e o centroide do tema era sobrescrito pelo último cluster.",
+            metaphor: "Em vez de dar nome ao álbum olhando só as 6 primeiras figurinhas e enfiar tudo numa pasta com o mesmo nome, o assistente espalha a amostra, pode dizer 'sem assunto em comum' e confere se o conteúdo combina antes de juntar.",
+            practical: "Amostra espalhada por mídia/posição (8 trechos), opção 'sem assunto em comum', centroide limpo/ponderado, fim do efeito ralo (0.90 na mesma modalidade) e união imagem + entrevista com mesmo título. No Making of Monstro real (31/12): 17 → 33 temas, 5.827 → 4.699 segmentos, ID 25 limpo (383 imagens, 0 falas) e 64/64 falas antigas fora dele.",
+            importance: "Evita que temas úteis virem balaiões com falas desconexas e preserva o que foi curado à mão.",
+            diagram: [
+                { t: "Amostra espalhada (8)", s: "mídia + posição + origem", c: "cyan" },
+                { t: "IA com sem_tema", s: "rigor em falas curtas", c: "amber" },
+                { t: "Matching por modalidade", s: "centroide limpo + 0.90", c: "emerald" },
+            ],
+            code: {
+                lang: "Python", label: "Matching por modalidade e centroide limpo sem alterar o schema",
+                lines: [
+                    "theme_id = _match_existing_theme(centroid, title, active_existing, project_id, {{modality=cluster_mod::visual, interview ou set_speech; corta o efeito ralo em 0.90 na mesma modalidade.}})",
+                    "if theme_id is None and norm_title in empty_shells:",
+                    "    shell = empty_shells.pop(norm_title)  # {{reaproveita ID com centroide limpo::não herda vetor antigo poluído de tema puramente automático.}}",
+                ],
+            },
+            files: ["src/nlp/theme_engine.py", "src/db/repositories/theme_links.py", "src/nlp/prompt_registry.py", "src/services/settings_registry.py", "tests/test_temas_5n_amostra_sem_tema_merge.py"],
+            journey: "Itens 2, 3 e 4 na main (537ae90 e 1d61574, 120 passed): amostra espalhada, sem_tema, centroide limpo (empty_shells) + média ponderada, centroid_merge_threshold em 0.90 restrito à mesma modalidade, matching por modalidade e filtro de casca vazia em merge_similar_themes. Validado em duas rodadas pagas na cópia ($0.0474 e $0.0222) e recalculado no projeto real com backup (evidencias/2026-12-31_5n-recalculo-real/capiau.db.pre_5n.bak, $0.0403): 17 → 33 temas, 5.827 → 4.699 segmentos, 14/70 sem_tema, ID 25 limpo e 64/64 falas antigas fora dele. Pendentes: item 1 (imagem junto da fala) e item 5 (nomes fora do embedding após 5M.3).",
         },
         {
             id: "6A", stage: 6, track: "a2", status: "plan", statusLabel: "⏳ Planejado",

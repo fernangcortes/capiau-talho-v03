@@ -851,7 +851,7 @@ Gerado de `src/services/settings_registry.py` por `scripts/gerar_docs_configurac
 | `themes.max_clusters_broll_speech` | Temas: vagas para grupos de fala de B-roll | `10` | 0 a 200 | pro | both |  | Quantos grupos da conversa gravada nos B-rolls viram tema a cada recálculo (ficam os maiores). 0 = essa fala não cria temas. |
 | `themes.naming_batch_size` | Temas: grupos por chamada de nomeação | `18` | 4 a 60 | pro | both |  | Quantos grupos são nomeados pela IA por chamada. Maior = menos chamadas e mais custo por chamada. |
 | `themes.title_merge_threshold` | Temas: fusão por título | `0.82` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre títulos para dois temas serem fundidos. |
-| `themes.centroid_merge_threshold` | Temas: fusão por conteúdo | `0.86` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre conteúdos para dois temas serem fundidos. |
+| `themes.centroid_merge_threshold` | Temas: fusão por conteúdo | `0.9` | 0.5 a 0.99 | pro | both |  | Semelhança mínima entre conteúdos para dois temas serem fundidos. |
 | `themes.naming_temperature` | Temas: criatividade da nomeação | `0.3` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao dar títulos e descrições aos temas. |
 | `themes.naming_timeout` | Temas: timeout da nomeação (s) | `90` | 10 a 300 | pro | both |  | Tempo máximo de espera por lote de nomeação de temas. |
 | `enrichment.temperature` | Enriquecimento: temperature | `0.1` | 0.0 a 2.0 | pro | both |  | Criatividade da IA ao reescrever descrições com nomes reais. Baixo = mais fiel ao original. |
