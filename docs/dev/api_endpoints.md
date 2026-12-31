@@ -686,7 +686,7 @@ Total: 240 rotas em 16 grupos. A documentação interativa completa (parâmetros
 | GET | `/api/video/{video_id}/diarization-clues` | Calcula e retorna pistas de diarização baseadas em silêncios, perguntas e rostos. |
 | POST | `/api/video/{video_id}/edit-dialogue` | Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant. |
 | POST | `/api/video/{video_id}/rename-speaker` | Renomeia um falante local ou globalmente e atualiza o índice semântico. |
-| POST | `/api/video/{video_id}/split-transcript` | Divide a fala em um timestamp específico e atualiza falantes subsequentes. |
+| POST | `/api/video/{video_id}/split-transcript` | Divide a fala em um timestamp específico; com ``aplicar_seguintes``, troca também as próximas do mesmo falante. |
 | GET | `/api/video/{video_id}/transcript` | Retorna a transcrição interativa agrupada por blocos de diálogos e palavras individuais. |
 | POST | `/api/video/{video_id}/transcript/realign` | Realinha timestamps das palavras de um trecho ou do vídeo inteiro usando alinhamento forçado. |
 | GET | `/api/video/{video_id}/vision` | Retorna descrições de frames de B-roll enriquecidas com rostos/objetos do banco de dados (tolerância 5.0s). |

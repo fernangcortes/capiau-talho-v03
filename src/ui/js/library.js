@@ -5,7 +5,7 @@ import { aplicarRascunhoDeFala, casarRascunhosDeFala, coletarRascunhosDeFala } f
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
-import { showConfirmPopover, showConfirmModal, showPromptDialog } from "./dialogs.js";
+import { showConfirmPopover, showConfirmModal, showPromptDialog, pedirDivisaoDeFala } from "./dialogs.js";
 import { abrirPreparoDeNomes, conferirNomesAntes, textoDosNomes } from "./elencoPainel.js";
 
 // Armazena o estado das pastas expandidas/recolhidas (persistido por projeto)
@@ -12350,19 +12350,18 @@ export class LibraryManager {
                                 return;
                             }
                             const splitBtn = block.querySelector(".btn-dialogue-split");
-                            const newSpk = await showPromptDialog({
-                                title: "Dividir Fala",
+                            const divisao = await pedirDivisaoDeFala({
                                 message: "Digite o nome/ID do novo falante a partir deste ponto:",
                                 defaultValue: d.speaker_id + "_2",
                                 targetEl: splitBtn
                             });
-                            if (newSpk && newSpk.trim()) {
+                            if (divisao) {
                                 try {
-                                    await CapIAuAPI.splitTranscript(video.id, currentTime, newSpk.trim());
+                                    await CapIAuAPI.splitTranscript(video.id, currentTime, divisao.falante, divisao.aplicarSeguintes);
                                     alert("Fala dividida com sucesso!");
                                     await this.refreshInspectorDialogue(video.id);
                                 } catch(e) {
-                                    alert("Erro ao dividir fala: " + e.message);
+                                    alert("Erro ao dividir fala: " + extractApiErrorDetail(e));
                                 }
                             }
                         });

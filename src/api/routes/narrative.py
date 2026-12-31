@@ -923,9 +923,11 @@ async def import_timeline(
 
 @router.post("/api/video/{video_id}/split-transcript", dependencies=[Depends(require_local_auth)])
 def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlite3.Connection = Depends(get_db_conn)):
-    """Divide a fala em um timestamp específico e atualiza falantes subsequentes."""
+    """Divide a fala em um timestamp específico; com ``aplicar_seguintes``, troca também as próximas do mesmo falante."""
     try:
-        actual_time = NarrativeRepository.split_transcript(conn, video_id, payload.start_time, payload.new_speaker_id)
+        actual_time = NarrativeRepository.split_transcript(
+            conn, video_id, payload.start_time, payload.new_speaker_id, aplicar_seguintes=payload.aplicar_seguintes
+        )
         conn.commit()
         
         # Re-indexa o diálogo no Qdrant
@@ -939,6 +941,8 @@ def split_transcript(video_id: int, payload: SplitTranscriptPayload, conn: sqlit
             search_engine.index_transcript_chunks(proj_id, video_id, palavras, v_type)
             
         return {"status": "success", "message": f"Transcrição dividida em {actual_time}s. Novo falante: {payload.new_speaker_id}"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

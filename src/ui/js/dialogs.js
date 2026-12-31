@@ -412,7 +412,9 @@ export function showConfirmModal(options = {}) {
  * @param {string} [options.placeholder=""] - Placeholder
  * @param {string} [options.confirmText="Salvar"] - Texto de confirmação
  * @param {string} [options.cancelText="Cancelar"] - Texto de cancelamento
- * @returns {Promise<string|null>} Retorna a string digitada ou null se cancelado
+ * @param {{label: string, checked?: boolean}} [options.checkbox] - Opção de marcar abaixo do campo
+ * @returns {Promise<string|{value: string, checked: boolean}|null>} A string digitada (com
+ *   `checkbox`, um objeto com ela e a opção) ou null se cancelado
  */
 export function showPromptDialog(options = {}) {
     return new Promise((resolve) => {
@@ -456,6 +458,10 @@ export function showPromptDialog(options = {}) {
             <div class="nle-popover-input-row" style="padding: var(--sp-8, 8px) 0;">
                 <input type="text" class="nle-prompt-input" value="${escapeHtml(defaultValue)}" placeholder="${escapeHtml(placeholder)}" style="width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass, rgba(255,255,255,0.15)); border-radius: 4px; padding: 6px 10px; color: #f8fafc; font-size: var(--fs-12, 12px); font-family: var(--font-body); outline: none;">
             </div>
+            ${options.checkbox ? `<label class="nle-prompt-check-row" style="display: flex; align-items: center; gap: var(--sp-8, 8px); padding-bottom: var(--sp-8, 8px); font-size: var(--fs-12, 12px); cursor: pointer;">
+                <input type="checkbox" class="nle-prompt-check"${options.checkbox.checked ? " checked" : ""}>
+                <span>${escapeHtml(options.checkbox.label)}</span>
+            </label>` : ""}
             <div class="nle-popover-actions">
                 <button type="button" class="nle-btn-popover nle-btn-cancel">${escapeHtml(cancelText)}</button>
                 <button type="button" class="nle-btn-popover nle-btn-confirm primary">${escapeHtml(confirmText)}</button>
@@ -512,6 +518,11 @@ export function showPromptDialog(options = {}) {
         updatePosition();
 
         const inputEl = popover.querySelector(".nle-prompt-input");
+        const checkEl = popover.querySelector(".nle-prompt-check");
+        const resposta = () => {
+            const value = inputEl ? inputEl.value : "";
+            return checkEl ? { value, checked: checkEl.checked } : value;
+        };
         let isClosed = false;
 
         const cleanup = (val) => {
@@ -542,7 +553,7 @@ export function showPromptDialog(options = {}) {
             } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 e.stopPropagation();
-                cleanup(inputEl ? inputEl.value : "");
+                cleanup(resposta());
             }
         };
 
@@ -558,7 +569,7 @@ export function showPromptDialog(options = {}) {
         const btnCancel = popover.querySelector(".nle-btn-cancel");
         const btnClose = popover.querySelector(".nle-popover-btn-close");
 
-        if (btnConfirm) btnConfirm.addEventListener("click", () => cleanup(inputEl ? inputEl.value : ""));
+        if (btnConfirm) btnConfirm.addEventListener("click", () => cleanup(resposta()));
         if (btnCancel) btnCancel.addEventListener("click", () => cleanup(null));
         if (btnClose) btnClose.addEventListener("click", () => cleanup(null));
 
@@ -574,6 +585,23 @@ export function showPromptDialog(options = {}) {
             }
         });
     });
+}
+
+/**
+ * Pergunta o novo falante ao dividir uma fala. A divisão muda só a fala dividida, a não ser
+ * que a pessoa marque a opção de aplicar também às seguintes.
+ *
+ * @param {Object} options - As mesmas de `showPromptDialog` (title, message, defaultValue, targetEl)
+ * @returns {Promise<{falante: string, aplicarSeguintes: boolean}|null>} null se cancelado ou vazio
+ */
+export async function pedirDivisaoDeFala(options = {}) {
+    const r = await showPromptDialog({
+        title: "Dividir Fala",
+        ...options,
+        checkbox: { label: "Aplicar também às falas seguintes deste falante", checked: false }
+    });
+    const falante = r ? r.value.trim() : "";
+    return falante ? { falante, aplicarSeguintes: r.checked } : null;
 }
 
 /**
