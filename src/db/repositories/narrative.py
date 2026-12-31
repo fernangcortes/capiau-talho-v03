@@ -454,6 +454,17 @@ class NarrativeRepository:
             placeholders = ",".join("?" for _ in ids_apagar)
             cursor.execute(f"DELETE FROM transcript WHERE id IN ({placeholders})", ids_apagar)
 
+        # Até onde o áudio pode corrigir as bordas: a palavra vizinha de cada lado (as desta
+        # fala já saíram). Vizinha que se sobrepõe à fala não deixa folga nenhuma.
+        fala_ini = min([float(start_time)] + [float(r["start_time"]) for r in antigas])
+        fala_fim = max([float(end_time)] + [float(r["end_time"]) for r in antigas])
+        limite_ini = cursor.execute(
+            "SELECT MAX(end_time) FROM transcript WHERE video_id = ? AND start_time < ?", (video_id, fala_ini)
+        ).fetchone()[0]
+        limite_fim = cursor.execute(
+            "SELECT MIN(start_time) FROM transcript WHERE video_id = ? AND end_time > ?", (video_id, fala_fim)
+        ).fetchone()[0]
+
         alinhadas, modo = realinhar_trecho(
             audio_path=audio_path,
             palavras_antigas=antigas,
@@ -462,6 +473,8 @@ class NarrativeRepository:
             end_time=end_time,
             speaker_id=speaker_id,
             usar_neural=usar_neural,
+            limite_ini=0.0 if limite_ini is None else limite_ini,
+            limite_fim=float("inf") if limite_fim is None else limite_fim,
         )
         if alinhadas:
             cursor.executemany("""

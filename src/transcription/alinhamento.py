@@ -28,6 +28,7 @@ _ctc_modelos: Dict[str, Tuple[Any, Any]] = {}
 _ctc_trava = threading.Lock()
 _CTC_MAX_DURACAO_S = 120.0
 _CTC_MAX_CELULAS = 50_000_000
+_MIN_PALAVRA_S = 0.08  # tempo mínimo que uma palavra digitada tenta conseguir
 
 
 def _norm_palavra(texto: str) -> str:
@@ -131,6 +132,67 @@ def refinar_bordas_por_energia(
     return saida
 
 
+def _repartir(palavras: List[Dict[str, Any]], a: int, b: int, t0: float, t1: float) -> None:
+    """Divide ``[t0, t1]`` entre ``palavras[a:b]`` conforme o tamanho de cada uma."""
+    pesos = [_peso_palavra(p["word"]) for p in palavras[a:b]]
+    soma = sum(pesos)
+    acumulado = 0.0
+    for p, peso in zip(palavras[a:b], pesos):
+        p["start_time"] = round(t0 + (t1 - t0) * acumulado / soma, 3)
+        acumulado += peso
+        p["end_time"] = round(t0 + (t1 - t0) * acumulado / soma, 3)
+
+
+def _encaixar_na_janela(palavras: List[Dict[str, Any]], ini: float, fim: float) -> None:
+    """Traz para dentro de ``[ini, fim]`` as palavras das pontas que ficaram fora (altera a lista).
+
+    Fora da janela pode estar a fala de outra pessoa: uma palavra ali parte aquela fala em
+    duas. O tempo sai da folga e, se faltar, das vizinhas da própria fala, uma a uma, até
+    cada palavra ter ``_MIN_PALAVRA_S``. Numa fala curta demais, todas dividem o que houver.
+    """
+    n = len(palavras)
+    if not n or fim <= ini:
+        return
+
+    antes = [i for i, p in enumerate(palavras) if float(p["start_time"]) < ini - 1e-6]
+    if antes:
+        k = antes[-1]
+        while True:
+            precisa = _MIN_PALAVRA_S * (k + 1)
+            t1 = min(fim, float(palavras[k]["end_time"]))
+            if t1 - ini < precisa - 1e-6:
+                teto = float(palavras[k + 1]["start_time"]) if k + 1 < n else fim
+                t1 = max(t1, min(teto, ini + precisa))
+            if t1 - ini >= precisa - 1e-6 or k == n - 1:
+                break
+            k += 1
+        _repartir(palavras, 0, k + 1, ini, t1)
+
+    depois = [i for i, p in enumerate(palavras) if float(p["end_time"]) > fim + 1e-6]
+    if depois:
+        k = depois[0]
+        while True:
+            precisa = _MIN_PALAVRA_S * (n - k)
+            t0 = max(ini, float(palavras[k]["start_time"]))
+            if fim - t0 < precisa - 1e-6:
+                piso = float(palavras[k - 1]["end_time"]) if k > 0 else ini
+                t0 = min(t0, max(piso, fim - precisa))
+            if fim - t0 >= precisa - 1e-6 or k == 0:
+                break
+            k -= 1
+        _repartir(palavras, k, n, t0, fim)
+
+
+def _janela_da_fala(
+    palavras_antigas: Sequence[Dict[str, Any]], inicio: float, fim: float
+) -> Tuple[float, float]:
+    """Trecho que já pertence à fala: o pedido, mais as palavras dela que passem da borda."""
+    return (
+        min([inicio] + [float(p["start_time"]) for p in palavras_antigas]),
+        max([fim] + [float(p["end_time"]) for p in palavras_antigas]),
+    )
+
+
 def alinhar_edicao_lcs(
     palavras_antigas: Sequence[Dict[str, Any]],
     novo_texto: str,
@@ -140,14 +202,29 @@ def alinhar_edicao_lcs(
     amostras: Optional[np.ndarray] = None,
     taxa: int = 16000,
     offset_audio_s: float = 0.0,
+    limite_ini: Optional[float] = None,
+    limite_fim: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
-    """Realinha edição manual preservando âncoras via LCS e refinando bordas por energia."""
+    """Realinha edição manual preservando âncoras via LCS e refinando bordas por energia.
+
+    As palavras novas cabem no trecho da fala. ``limite_ini``/``limite_fim`` dizem até onde
+    o refino por energia pode ir além dele (silêncio até a fala vizinha); sem eles, não vai.
+    """
     novas = [w.strip() for w in str(novo_texto or "").split() if w.strip()]
     if not novas:
         return []
 
     t_inicio = float(start_time)
     t_fim = float(end_time) if float(end_time) > t_inicio else t_inicio + max(0.5, 0.25 * len(novas))
+    jan_ini, jan_fim = _janela_da_fala(palavras_antigas, t_inicio, t_fim)
+    lim_ini = jan_ini if limite_ini is None else min(jan_ini, float(limite_ini))
+    lim_fim = jan_fim if limite_fim is None else max(jan_fim, float(limite_fim))
+
+    def _segurar_nos_limites(pals: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        for p in pals:
+            p["start_time"] = round(max(lim_ini, float(p["start_time"])), 3)
+            p["end_time"] = round(min(lim_fim, float(p["end_time"])), 3)
+        return pals
 
     if not palavras_antigas:
         pesos = [_peso_palavra(w) for w in novas]
@@ -166,7 +243,9 @@ def alinhar_edicao_lcs(
             })
             cursor += fatia
         if amostras is not None and len(amostras) > 0:
-            return refinar_bordas_por_energia(res_sem_ref, amostras, taxa=taxa, offset_audio_s=offset_audio_s)
+            return _segurar_nos_limites(
+                refinar_bordas_por_energia(res_sem_ref, amostras, taxa=taxa, offset_audio_s=offset_audio_s)
+            )
         return res_sem_ref
 
     antigas = list(palavras_antigas)
@@ -220,6 +299,15 @@ def alinhar_edicao_lcs(
             else:
                 w_dir = t_fim
 
+        # Palavras a mais numa das pontas, sem tempo livre: ficam provisoriamente fora da fala
+        # e ``_encaixar_na_janela`` as traz para dentro, com tempo das vizinhas.
+        falta = _MIN_PALAVRA_S * (j2 - j1) - (w_dir - w_esq)
+        if j2 - j1 > i2 - i1 and falta > 0:
+            if j1 > 0 and not tem_ancora_dir:
+                w_dir += falta
+            elif j1 == 0 and tem_ancora_dir:
+                w_esq -= falta
+
         fatia_novas = novas[j1:j2]
         if w_dir <= w_esq:
             if tem_ancora_dir:
@@ -250,6 +338,12 @@ def alinhar_edicao_lcs(
             cursor += dt
 
     final = [r for r in resultado if r is not None]
+    tempos_antes = [(p["start_time"], p["end_time"]) for p in final]
+    _encaixar_na_janela(final, jan_ini, jan_fim)
+    # Palavra que cedeu tempo deixa de ser âncora: o refino pode achar a borda nova dela.
+    ancoras_indices = {
+        j for j in ancoras_indices if (final[j]["start_time"], final[j]["end_time"]) == tempos_antes[j]
+    }
     if amostras is not None and len(amostras) > 0:
         final = refinar_bordas_por_energia(
             final, amostras, taxa=taxa, janela_s=0.08, offset_audio_s=offset_audio_s, indices_fixos=ancoras_indices
@@ -259,9 +353,10 @@ def alinhar_edicao_lcs(
     piso = 0.0
     for p in final:
         p["start_time"] = round(max(piso, float(p["start_time"])), 3)
-        p["end_time"] = round(max(p["start_time"] + 0.01, float(p["end_time"])), 3)
+        if float(p["end_time"]) <= p["start_time"]:
+            p["end_time"] = round(p["start_time"] + 0.01, 3)
         piso = p["start_time"]
-    return final
+    return _segurar_nos_limites(final)
 
 
 def viterbi_ctc_align(
@@ -533,8 +628,14 @@ def realinhar_trecho(
     end_time: float,
     speaker_id: str,
     usar_neural: bool = False,
+    limite_ini: Optional[float] = None,
+    limite_fim: Optional[float] = None,
 ) -> Tuple[List[Dict[str, Any]], str]:
-    """Fachada única de realinhamento: tenta Nível 2 se pedido/disponível, senão Nível 1."""
+    """Fachada única de realinhamento: tenta Nível 2 se pedido/disponível, senão Nível 1.
+
+    ``limite_ini``/``limite_fim``: fim da palavra anterior e início da seguinte no vídeo. O
+    áudio pode corrigir as bordas da fala até ali, nunca além; sem eles, vale o trecho.
+    """
     if usar_neural and audio_path is not None and Path(audio_path).is_file():
         try:
             from src.services.modelos_locais import CATALOGO, baixado
@@ -545,6 +646,12 @@ def realinhar_trecho(
                     inicio_s=max(0.0, float(start_time) - 0.2),
                     fim_s=float(end_time) + 0.2,
                     speaker_id=speaker_id,
+                )
+                jan_ini, jan_fim = _janela_da_fala(palavras_antigas, float(start_time), float(end_time))
+                _encaixar_na_janela(
+                    pals,
+                    jan_ini if limite_ini is None else min(jan_ini, float(limite_ini)),
+                    jan_fim if limite_fim is None else max(jan_fim, float(limite_fim)),
                 )
                 _herdar_confianca(palavras_antigas, pals)
                 return pals, "ctc_ptbr"
@@ -572,5 +679,7 @@ def realinhar_trecho(
         amostras=amostras,
         taxa=16000,
         offset_audio_s=offset_s,
+        limite_ini=limite_ini,
+        limite_fim=limite_fim,
     )
     return pals, modo
