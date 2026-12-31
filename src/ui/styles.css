@@ -3201,52 +3201,51 @@ button {
     margin-left: 10px;
 }
 
+/* Capítulos do Inspetor de Mídia (aba Índice): uma linha por item. */
 .timeline-chapter-item {
-    position: relative;
-    padding-bottom: 20px;
-    padding-left: 25px;
+    display: grid;
+    grid-template-columns: minmax(50px, max-content) 84px minmax(0, 1fr);
+    column-gap: var(--sp-6);
+    padding: var(--sp-2) var(--sp-4);
+    border-radius: 4px;
+    line-height: 1.4;
 }
-
-.timeline-chapter-item::before {
-    content: "";
-    position: absolute;
-    left: -6px;
-    top: 4px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.15);
-    border: 2px solid var(--background-deep);
-    transition: all 0.2s ease;
+.timeline-chapter-item:hover {
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.025));
 }
-
-.timeline-chapter-item:hover::before {
-    background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
+.timeline-chapter-time,
+.timeline-chapter-speaker {
+    padding-top: 1px;
+    font-size: var(--fs-10);
 }
-
 .timeline-chapter-time {
     font-family: monospace;
-    font-size: var(--fs-11);
-    font-weight: 700;
-    color: var(--accent);
+    color: var(--text-muted);
     cursor: pointer;
-    background: var(--t-tint-2, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 8%, transparent));
-    padding: 2px 6px;
-    border-radius: 4px;
-    display: inline-block;
-    margin-bottom: 4px;
-    transition: background 0.2s;
 }
-
 .timeline-chapter-time:hover {
-    background: var(--t-tint-3, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 20%, transparent));
+    color: var(--accent);
 }
-
+.timeline-chapter-speaker {
+    color: var(--color-violet);
+    font-family: var(--font-heading);
+    font-weight: 700;
+}
 .timeline-chapter-text {
-    font-size: var(--fs-13);
+    font-size: var(--fs-11);
     color: var(--text-secondary);
-    line-height: 1.4;
+}
+.timeline-chapter-speaker,
+.timeline-chapter-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* Descrição de cena não aparece em outra lista: fica inteira. */
+.timeline-chapter-text.is-cena {
+    grid-column: 2 / -1;
+    white-space: normal;
 }
 
 .interview-theme-card {
@@ -5886,20 +5885,115 @@ mark.search-highlight {
 .search-result-card {
     display: flex;
     flex-direction: column;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border-glass);
-    border-radius: 6px;
-    padding: 8px 10px;
-    gap: 4px;
+    margin-bottom: var(--sp-4);
+    padding: var(--sp-2) var(--sp-6);
+    border-left: 2px solid transparent;
+    border-radius: 0 4px 4px 0;
     cursor: pointer;
-    transition: var(--transition-smooth);
     position: relative;
 }
 .search-result-card:hover {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: var(--border-glass-glow);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.04));
+}
+/* Fala ou cena: tempo, falante, vídeo e ações numa linha; o texto vem embaixo. */
+.resultado-topo {
+    display: flex;
+    gap: var(--sp-6);
+    align-items: center;
+    font-size: var(--fs-10);
+}
+.resultado-topo .speaker-name,
+.resultado-video {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.resultado-topo .speaker-name {
+    max-width: 110px;
+    font-weight: 600;
+}
+.resultado-video {
+    flex: 1;
+    color: var(--text-muted);
+    font-size: var(--fs-9);
+}
+.resultado-acoes {
+    display: flex;
+    margin-left: auto;
+    align-items: center;
+    gap: var(--sp-2);
+}
+.resultado-acoes button {
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--sp-2);
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--fs-10);
+    cursor: pointer;
+}
+.resultado-acoes .view-context-btn {
+    color: var(--accent);
+}
+/* O que o usuário escolheu não ver nos resultados. */
+.sem-porcentagem .match-badge,
+.sem-falante .resultado-topo .speaker-name,
+.sem-titulo :is(.resultado-video, .resultado-arquivo) {
+    display: none;
+}
+/* Sem falante nem título, a fala começa na mesma linha do tempo. */
+.sem-falante.sem-titulo .resultado-fala {
+    display: block;
+    font-size: var(--fs-11);
+    line-height: 1.3;
+}
+.sem-falante.sem-titulo .resultado-fala > :is(.resultado-topo, .bubble-text) {
+    display: inline;
+}
+.sem-falante.sem-titulo .resultado-topo .bubble-time {
+    margin-right: var(--sp-4);
+}
+.sem-falante.sem-titulo .resultado-acoes {
+    float: right;
+    margin-left: var(--sp-6);
+}
+.busca-exibir-toggle {
+    padding: var(--sp-2);
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--fs-11);
+    cursor: pointer;
+}
+.busca-exibir-toggle:is(:hover, [aria-expanded="true"]) {
+    color: var(--accent);
+}
+.busca-exibir {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    padding: 0 var(--sp-12) var(--sp-6);
+    color: var(--text-muted);
+    font-size: var(--fs-10);
+}
+.busca-exibir[hidden] {
+    display: none;
+}
+.busca-exibir button {
+    padding: var(--sp-1) var(--sp-6);
+    border: 1px solid var(--border-glass);
+    border-radius: 4px;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--fs-10);
+    text-decoration: line-through;
+    cursor: pointer;
+}
+.busca-exibir button[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+    text-decoration: none;
 }
 .search-results-list {
     scrollbar-width: none; /* Firefox */
@@ -5910,16 +6004,16 @@ mark.search-highlight {
 }
 
 .search-result-card.type-interview {
-    border-left: 4px solid var(--accent);
+    border-left-color: var(--accent);
 }
 .search-result-card.type-broll {
-    border-left: 4px solid var(--color-violet);
+    border-left-color: var(--color-violet);
 }
 .search-result-card.type-photo {
-    border-left: 4px solid #f59e0b; /* Laranja/Amber para Fotos */
+    border-left-color: #f59e0b; /* Laranja/Amber para Fotos */
 }
 .search-result-card.type-doc {
-    border-left: 4px solid var(--text-muted);
+    border-left-color: var(--text-muted);
     cursor: default; /* documento não toca */
 }
 
@@ -6016,15 +6110,188 @@ mark.search-highlight {
     background: var(--t-tint-3, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 25%, transparent)) !important;
 }
 
-/* Overlap bubbles layout */
-.overlap-row {
-    margin-bottom: 12px;
-}
-
-.overlap-bubble {
+.face-box.overlap-bubble {
     border-style: dashed !important;
     border-color: rgba(138, 92, 246, 0.8) !important;
     background: var(--t-tint-3, rgba(138, 92, 246, 0.15)) !important;
+}
+
+/* Falas da aba Falas: uma linha por fala (tempo, falante e texto, ações), sem caixa em volta.
+   A coluna das ações é reservada: elas aparecem sob o mouse ou no foco sem cobrir o texto. */
+#transcript-feed-scroll {
+    container-type: inline-size;
+}
+.transcript-bubble.fala-linha {
+    display: grid;
+    grid-template-columns: minmax(50px, max-content) minmax(0, 1fr) auto;
+    gap: 0 var(--sp-6);
+    align-items: start;
+    padding: var(--sp-2) var(--sp-4);
+    border: none;
+    border-left: 2px solid transparent;
+    border-radius: 4px;
+    background: none;
+    font-size: var(--fs-11);
+    line-height: 1.4;
+}
+.transcript-bubble.fala-linha:hover,
+.transcript-bubble.fala-linha:focus-within {
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.025));
+    border-left-color: var(--accent);
+}
+.fala-linha .bubble-time {
+    padding-top: 1px;
+    font-size: var(--fs-10);
+}
+.fala-linha .speaker-name {
+    margin-right: var(--sp-2);
+    font-family: var(--font-heading);
+    font-size: var(--fs-10);
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none; /* o nome corre no texto, mas não entra na seleção de palavras */
+}
+.fala-linha .speaker-name:hover {
+    text-decoration: underline;
+}
+.fala-linha .bubble-text {
+    display: inline;
+    font-size: inherit;
+    line-height: inherit;
+}
+.fala-linha .track-badge {
+    display: inline-block;
+    margin-left: var(--sp-4);
+    padding: 0 var(--sp-4);
+    border-radius: 3px;
+    background: var(--t-tint-3, rgba(6, 182, 212, 0.15));
+    color: var(--accent);
+    font-size: var(--fs-9);
+}
+.bubble-acoes {
+    display: flex;
+    opacity: 0;
+}
+.fala-linha:is(:hover, :focus-within, .scissors-active) .bubble-acoes {
+    opacity: 1;
+}
+.fala-linha .bubble-acoes button {
+    margin: 0;
+    padding: var(--sp-2) var(--sp-4);
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--fs-10);
+    line-height: 1;
+    cursor: pointer;
+}
+.fala-linha .bubble-acoes button:hover {
+    color: var(--accent);
+}
+/* Falas simultâneas: uma embaixo da outra, unidas pela barra tracejada. */
+.overlap-row {
+    margin: var(--sp-2) 0;
+    padding-left: var(--sp-2);
+    border-left: 2px dashed var(--accent);
+}
+#btn-falas-lado-a-lado[hidden] {
+    display: none;
+}
+/* Lado a lado: A1 à esquerda, A2 à direita, cada fala com o tempo em cima do texto. */
+.falas-lado-a-lado .overlap-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: dense;
+    align-items: start;
+}
+.falas-lado-a-lado .overlap-bubble {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+.falas-lado-a-lado .overlap-bubble[data-audio-track="A2"] {
+    grid-column: 2;
+    border-left: 1px solid var(--border-glass);
+}
+.falas-lado-a-lado .overlap-bubble .bubble-fala {
+    display: block;
+    grid-area: 2 / 1 / auto / -1;
+}
+.falas-lado-a-lado .overlap-bubble :is(.bubble-text, .speaker-name) {
+    display: inline;
+}
+/* Fala na mão, pronta para ir à timeline. */
+.fala-linha .bubble-time,
+.fala-linha .insert-timeline-btn {
+    cursor: grab;
+}
+.transcript-bubble.fala-linha.na-mao {
+    border-left-color: var(--accent);
+    background: var(--t-tint-2, rgba(255, 255, 255, 0.06));
+    cursor: grabbing;
+}
+/* O trecho que acompanha o mouse. Sobre a timeline ele sai de cena: a prévia aparece na própria pista. */
+.trecho-na-mao {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+    max-width: 240px;
+    padding: var(--sp-4) var(--sp-8);
+    border-left: 2px solid var(--accent);
+    border-radius: 4px;
+    background: var(--t-surface-2, rgba(18, 18, 24, 0.95));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    color: var(--text-light);
+    font-size: var(--fs-11);
+    pointer-events: none;
+    transform-origin: 0 0;
+    transition: opacity 0.14s ease;
+}
+.trecho-na-mao:is(.na-timeline, .fora) {
+    opacity: 0;
+}
+.trecho-na-mao img {
+    width: 34px;
+    height: 20px;
+    border-radius: 2px;
+    object-fit: cover;
+}
+.trecho-texto {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trecho-tempo {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--fs-10);
+}
+
+/* Painel estreito: o clique no nome inspeciona e o botão direito divide, então só o inserir fica na linha. */
+@container (max-width: 430px) {
+    .fala-linha .inspect-btn,
+    .fala-linha:not(.scissors-active) .split-btn {
+        display: none;
+    }
+}
+@container (min-width: 430.02px) {
+    .fala-linha .bubble-fala {
+        display: grid;
+        grid-template-columns: 84px minmax(0, 1fr);
+        column-gap: var(--sp-6);
+    }
+    .fala-linha .speaker-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding-top: 1px;
+    }
+    .fala-linha .bubble-text {
+        display: block;
+    }
 }
 
 /* Face bounding boxes overlays */
@@ -10220,83 +10487,142 @@ body:has(> #library-sort-dropdown.show) #library-scroll-index-tooltip {
 }
 
 /* ── STYLES FOR THE NEW MEDIA INSPECTOR PANEL ── */
-.inspector-dialogue-block {
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border-glass);
-    border-radius: 6px;
-    padding: 10px;
+/* Falas da aba Legenda: uma linha por fala (tempo, falante, texto, ações), sem caixa em volta.
+   A coluna das ações é reservada: elas aparecem na linha em edição ou sob o mouse sem cobrir o texto. */
+#inspector-transcript-editor {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    transition: border-color 0.2s, background-color 0.2s;
+    padding-right: var(--sp-4);
+    container-type: inline-size;
+}
+.inspector-dialogue-block {
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: 50px 84px minmax(0, 1fr) 62px;
+    column-gap: var(--sp-6);
+    align-items: start;
+    padding: var(--sp-2) var(--sp-4);
+    border-left: 2px solid transparent;
+    border-radius: 4px;
+    font-size: var(--fs-11);
+    line-height: 1.4;
 }
 .inspector-dialogue-block:hover {
-    border-color: var(--t-line-strong, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 30%, transparent));
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--t-tint-1, rgba(255, 255, 255, 0.025));
 }
-.inspector-dialogue-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    border-bottom: 1px dashed var(--t-line-weak, rgba(255, 255, 255, 0.05));
-    padding-bottom: 6px;
+.inspector-dialogue-block:focus-within {
+    background: var(--t-tint-2, rgba(255, 255, 255, 0.05));
+    border-left-color: var(--accent);
 }
+.inspector-dialogue-block.nao-salva {
+    border-left-color: var(--color-amber, #f59e0b);
+}
+.inspector-dialogue-time,
 .inspector-dialogue-speaker {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-.inspector-dialogue-speaker input {
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid var(--border-glass);
-    border-radius: 4px;
-    color: #fff;
-    font-size: var(--fs-10);
-    font-weight: bold;
-    padding: 2px 6px;
-    outline: none;
-    width: 100px;
-}
-.inspector-dialogue-speaker input:focus {
-    border-color: var(--accent);
+    padding-top: 1px;
+    line-height: inherit;
 }
 .inspector-dialogue-time {
     font-size: var(--fs-10);
     font-family: monospace;
     color: var(--text-muted);
+    white-space: nowrap;
     cursor: pointer;
-    background: rgba(255, 255, 255, 0.03);
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: 1px solid var(--border-glass);
-    transition: color 0.2s, border-color 0.2s;
 }
 .inspector-dialogue-time:hover {
     color: var(--accent);
-    border-color: var(--t-line-strong, color-mix(in srgb, var(--t-accent, rgb(6, 182, 212)) 30%, transparent));
+}
+.inspector-dialogue-speaker {
+    min-width: 0;
+}
+/* O seletor continua sendo um seletor, mas com cara de nome (mesma cor da aba Falas). */
+.inspector-dialogue-block .sel-dialogue-speaker {
+    display: block;
+    width: 100%;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--color-violet) !important;
+    font-size: var(--fs-10) !important;
+    font-weight: 700 !important;
+    line-height: inherit;
+    text-overflow: ellipsis;
+}
+.inspector-dialogue-block .sel-dialogue-speaker:is(:hover, :focus-visible) {
+    text-decoration: underline;
+}
+.inspector-dialogue-speaker .input-new-speaker {
+    width: 100%;
+    padding: 0 var(--sp-2);
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--accent);
+    color: var(--color-violet);
+    font-family: var(--font-heading);
+    font-size: var(--fs-10);
+    font-weight: 700;
+    outline: none;
 }
 .inspector-dialogue-text-area {
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid var(--border-glass);
-    border-radius: 4px;
-    color: #fff;
-    font-size: var(--fs-11);
-    font-family: var(--font-body);
-    padding: 6px;
+    display: block;
     width: 100%;
-    resize: vertical;
-    outline: none;
+    padding: 0 var(--sp-2);
     box-sizing: border-box;
-    min-height: 40px;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: var(--fs-11);
+    line-height: inherit;
+    resize: none;
+    overflow: hidden;
+    field-sizing: content; /* a altura acompanha o texto */
 }
-.inspector-dialogue-text-area:focus {
-    border-color: var(--accent);
+@supports not (field-sizing: content) {
+    .inspector-dialogue-text-area {
+        min-height: 3em;
+        overflow: auto;
+        resize: vertical;
+    }
 }
 .inspector-dialogue-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    align-items: center;
+    visibility: hidden;
+}
+.inspector-dialogue-block:is(:hover, :focus-within) .inspector-dialogue-actions,
+.inspector-dialogue-block:is(.nao-salva, .salvando) .btn-dialogue-save,
+.inspector-dialogue-actions [data-realign-busy] {
+    visibility: visible;
+}
+.inspector-dialogue-actions .btn-flat-action {
+    padding: var(--sp-2) var(--sp-4);
+}
+.inspector-dialogue-block.nao-salva .btn-dialogue-save {
+    color: var(--color-amber, #f59e0b);
+}
+.inspector-dialogue-block.salvando .btn-dialogue-save {
+    animation: inspector-fala-salvando 0.8s ease-in-out infinite alternate;
+}
+@keyframes inspector-fala-salvando {
+    to { opacity: 0.3; }
+}
+/* Painel estreito: tempo, falante e ações em cima, texto na largura toda. */
+@container (max-width: 430px) {
+    .inspector-dialogue-block {
+        grid-template-columns: 50px minmax(0, 1fr) 62px;
+        padding-block: var(--sp-4);
+    }
+    .inspector-dialogue-block .inspector-dialogue-text-area {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        padding: 0;
+    }
 }
 
 .inspector-theme-card {
@@ -19399,6 +19725,14 @@ body.studio #program-player-panel .player-controls {
 .vocab-btn-undo { border-color: rgba(251, 113, 133, 0.45); color: #fb7185; }
 .vocab-btn-muted { color: var(--text-secondary); }
 .vocab-rule-prompt { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); flex-wrap: wrap; margin-top: var(--sp-6); padding: 6px 8px; border: 1px solid var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--fs-10); }
+/* Na aba Falas: uma linha por nome; o que não couber desce para a linha de baixo, sem cortar. */
+.vocab-bar .vocab-bar-body { padding-inline: var(--sp-4); }
+.vocab-bar .vocab-group { gap: 0; }
+.vocab-bar .vocab-item { gap: 0 var(--sp-4); padding: 0 0 0 var(--sp-4); border-width: 0 0 0 2px; border-radius: 0; background: none; }
+.vocab-bar .vocab-item:hover { background: var(--t-tint-1, rgba(255, 255, 255, 0.04)); }
+.vocab-bar .vocab-item-info { gap: 0 var(--sp-4); }
+.vocab-bar .vocab-item .vocab-actions { gap: 0; margin-left: auto; }
+.vocab-bar .vocab-item .vocab-btn { height: 20px; padding: 0 var(--sp-4); border: none; }
 .vocab-empty { font-size: var(--fs-10); color: var(--text-muted); }
 .vocab-modal-box { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; padding: var(--sp-6) var(--sp-8); border: 1px solid var(--border-glass); border-radius: 4px; background: rgba(0, 0, 0, 0.16); }
 .vocab-estilo-box { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-6) var(--sp-8); border: 1px solid var(--border-glass); border-radius: 4px; background: rgba(0, 0, 0, 0.14); }

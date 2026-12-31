@@ -20,7 +20,9 @@ import { WaveformManager } from "./waveformManager.js";
 import { abrirPainelTimelines } from "./abrirTimeline.js";
 import { abrirImportacao } from "./importarTimeline.js";
 import { mostrarSemFala } from "./situacaoFala.js";
+import { tempoCurto } from "./falasInspetor.js";
 import { renderVocabularioBar } from "./vocabularioUI.js";
+import { ligarArrasteDeFalas, midiaDeFala } from "./arrasteTimeline.js";
 import { KEYMAP_SERVICE, COMMANDS_CATALOG, COMMAND_CATEGORIES, PRESET_NAMES } from "./keymapService.js";
 
 // O botão do painel vazio usa o mesmo caminho de "Transcrever Vídeo Atual" (confere os nomes antes)
@@ -88,6 +90,8 @@ export class PanelsManager {
         STATE.on("activeVideoChanged", (video) => this.onVideoChanged(video));
         STATE.on("transcriptUpdated", (dialogues) => this.renderTranscript(dialogues));
         this.initTranscriptTextSelection();
+        this.initFalasLadoALado();
+        this.initArrasteDeFalas();
         STATE.on("visionFramesUpdated", (frames) => this.renderVision(frames));
         STATE.on("timelineCutsUpdated", (cuts) => {
             this.renderTimeline(cuts);
@@ -850,7 +854,7 @@ export class PanelsManager {
 
     createBubbleDOM(d, idx, dialogues) {
         const bubble = document.createElement("div");
-        bubble.className = "transcript-bubble";
+        bubble.className = "transcript-bubble fala-linha";
         bubble.setAttribute("data-dialogue-index", idx);
         
         // Determina as palavras do bloco
@@ -870,58 +874,47 @@ export class PanelsManager {
             }));
         }
         
-        const metaDiv = document.createElement("div");
-        metaDiv.className = "bubble-meta";
-        
+        // Uma linha por fala: tempo | falante e texto | ações. No painel estreito o nome corre junto
+        // do texto; no largo ganha coluna própria (styles.css, "Falas da aba Falas").
+        const timeSpan = document.createElement("span");
+        timeSpan.className = "bubble-time";
+        timeSpan.textContent = tempoCurto(formatTimecode(d.start_time));
+
+        const falaDiv = document.createElement("div");
+        falaDiv.className = "bubble-fala";
+
         const speakerSpan = document.createElement("span");
         speakerSpan.className = "speaker-name";
         speakerSpan.textContent = d.speaker_id;
-        speakerSpan.style.cursor = "pointer";
-        speakerSpan.title = "Clique para Inspecionar / Renomear Falante";
-        
+        speakerSpan.title = `${d.speaker_id}: inspecionar ou renomear falante`;
         speakerSpan.addEventListener("click", (e) => {
             e.stopPropagation();
             this.openBubbleInspector(d, bubble);
         });
-        
-        const timeSpan = document.createElement("span");
-        timeSpan.className = "bubble-time";
-        timeSpan.textContent = formatTimecode(d.start_time);
-        
-        metaDiv.appendChild(speakerSpan);
-        metaDiv.appendChild(timeSpan);
-        
-        // Botão de inspeção/detalhes
+
+        const acoesDiv = document.createElement("div");
+        acoesDiv.className = "bubble-acoes";
+
         const inspectBtn = document.createElement("button");
         inspectBtn.className = "btn-card-action inspect-btn";
         inspectBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>';
         inspectBtn.title = "Ajustar / Inspecionar Falas";
-        inspectBtn.style.marginLeft = "auto";
-        inspectBtn.style.color = "var(--text-muted)";
-        inspectBtn.style.cursor = "pointer";
-        inspectBtn.style.background = "transparent";
-        inspectBtn.style.border = "none";
-        
         inspectBtn.addEventListener("click", (e) => {
             e.stopPropagation();
             this.openBubbleInspector(d, bubble);
         });
-        
+
         // Botão de tesoura individual para divisão de bloco
         const splitBtn = document.createElement("button");
         splitBtn.className = "btn-card-action split-btn";
         splitBtn.innerHTML = '<i class="fa-solid fa-scissors"></i>';
         splitBtn.title = "Dividir falas (Tesoura)";
-        splitBtn.style.marginLeft = "10px";
-        splitBtn.style.color = "var(--text-muted)";
-        splitBtn.style.cursor = "pointer";
-        splitBtn.style.background = "transparent";
-        splitBtn.style.border = "none";
-        
+
         // Botão de inserção direta na timeline (Text-based editing)
         const insertBtn = document.createElement("button");
         insertBtn.className = "btn-card-action insert-timeline-btn";
-        insertBtn.innerHTML = '<i class="fa-solid fa-arrow-down-to-bracket"></i>';
+        insertBtn.innerHTML = '<i class="fa-solid fa-file-import"></i>';
+        insertBtn.setAttribute("aria-label", "Inserir fala na timeline");
         const savedInsertMode = getSavedSpeechInsertMode();
         insertBtn.setAttribute("data-mode", savedInsertMode);
         insertBtn.setAttribute("data-tooltip", this._getSpeechInsertTooltip(savedInsertMode));
@@ -942,11 +935,8 @@ export class PanelsManager {
             }
         });
 
-        metaDiv.appendChild(inspectBtn);
-        metaDiv.appendChild(splitBtn);
-        metaDiv.appendChild(insertBtn);
-        bubble.appendChild(metaDiv);
-        
+        acoesDiv.append(inspectBtn, splitBtn, insertBtn);
+
         const textDiv = document.createElement("div");
         textDiv.className = "bubble-text";
         
@@ -991,7 +981,8 @@ export class PanelsManager {
             textDiv.appendChild(span);
         });
         
-        bubble.appendChild(textDiv);
+        falaDiv.append(speakerSpan, " ", textDiv);
+        bubble.append(timeSpan, falaDiv, acoesDiv);
         
         // Lógica de toggle/execução do modo tesoura
         splitBtn.addEventListener("click", async (e) => {
@@ -1000,7 +991,7 @@ export class PanelsManager {
                 document.querySelectorAll(".transcript-bubble.scissors-active").forEach(el => {
                     el.classList.remove("scissors-active");
                     const bBtn = el.querySelector(".split-btn");
-                    if (bBtn) bBtn.style.color = "var(--text-muted)";
+                    if (bBtn) bBtn.style.color = "";
                 });
                 
                 bubble.classList.add("scissors-active");
@@ -1026,7 +1017,7 @@ export class PanelsManager {
                     alert("Selecione uma palavra clicando nela primeiro!");
                 }
                 bubble.classList.remove("scissors-active");
-                splitBtn.style.color = "var(--text-muted)";
+                splitBtn.style.color = "";
                 bubble.querySelectorAll(".word-span.to-split").forEach(el => el.classList.remove("to-split"));
             }
         });
@@ -1073,21 +1064,25 @@ export class PanelsManager {
         this.activeDialogues = dialogues;
         const scrollFeed = document.getElementById("transcript-feed-scroll");
         if (!scrollFeed) return;
+        // Depois de uma decisão no Vocabulário a faixa fica onde está: ela mesma se redesenha
+        // (e pode estar propondo uma regra); só as falas são refeitas.
+        const faixaMantida = this._manterVocabulario ? document.getElementById("transcript-vocabulario-bar") : null;
         scrollFeed.innerHTML = "";
-        if (STATE.activeVideo?.id && typeof renderVocabularioBar === "function") {
+        if (faixaMantida) {
+            scrollFeed.appendChild(faixaMantida);
+        } else if (STATE.activeVideo?.id && typeof renderVocabularioBar === "function") {
             const vocabSlot = document.createElement("div");
+            const videoDaFaixa = STATE.activeVideo.id;
             vocabSlot.id = "transcript-vocabulario-bar";
             scrollFeed.appendChild(vocabSlot);
             renderVocabularioBar(vocabSlot, STATE.activeVideo.id, {
                 projectId: STATE.currentProjectId,
-                onMutated: async () => {
-                    try {
-                        const fresh = await CapIAuAPI.fetchTranscript(STATE.activeVideo.id);
-                        if (Array.isArray(fresh)) STATE.emit("transcriptUpdated", fresh);
-                    } catch (_) {}
-                }
+                onMutated: () => this._recarregarFalas(videoDaFaixa)
             });
         }
+
+        const btnLado = document.getElementById("btn-falas-lado-a-lado");
+        if (btnLado) btnLado.hidden = !dialogues.some((d, i) => i > 0 && d.start_time < dialogues[i - 1].end_time);
         
         if (dialogues.length === 0) {
             mostrarSemFala(scrollFeed, STATE.activeVideo, pedirTranscricao);
@@ -1123,16 +1118,9 @@ export class PanelsManager {
             } else {
                 const overlapContainer = document.createElement("div");
                 overlapContainer.className = "overlap-row";
-                overlapContainer.style.display = "flex";
-                overlapContainer.style.flexDirection = "row";
-                overlapContainer.style.gap = "10px";
-                overlapContainer.style.width = "100%";
-                overlapContainer.style.marginBottom = "10px";
                 
                 group.forEach((item, itemIdx) => {
                     const bubble = this.createBubbleDOM(item.dialogue, item.originalIndex, dialogues);
-                    bubble.style.flex = "1";
-                    bubble.style.marginBottom = "0px";
                     bubble.classList.add("overlap-bubble");
                     bubble.setAttribute("data-is-concurrent", "true");
                     bubble.setAttribute("data-speaker-order", (itemIdx + 1).toString());
@@ -1142,8 +1130,8 @@ export class PanelsManager {
                     if (speakerSpan) {
                         const trackBadge = document.createElement("span");
                         trackBadge.className = "track-badge";
-                        trackBadge.style.cssText = "font-size: var(--fs-9); padding: 1px 4px; border-radius: 3px; margin-left: 6px; background: var(--t-tint-3, rgba(6, 182, 212, 0.15)); color: var(--accent);";
-                        trackBadge.textContent = itemIdx === 0 ? "Pista A1" : "Pista A2 (Fala Concorrente)";
+                        trackBadge.textContent = itemIdx === 0 ? "A1" : "A2";
+                        trackBadge.title = itemIdx === 0 ? "Entra na pista A1" : "Fala simultânea: entra na pista A2";
                         speakerSpan.appendChild(trackBadge);
                     }
                     overlapContainer.appendChild(bubble);
@@ -1162,6 +1150,49 @@ export class PanelsManager {
         if (this.assistantDrawer && !this.assistantDrawer.classList.contains("collapsed")) {
             this.loadDiarizationClues();
         }
+    }
+
+    /** Relê as falas do vídeo aberto e refaz a lista no lugar, sem perder a rolagem nem a faixa do Vocabulário. */
+    async _recarregarFalas(videoId) {
+        let fresco;
+        try {
+            fresco = await CapIAuAPI.fetchTranscript(videoId);
+        } catch (_) {
+            return; // a decisão já foi gravada; a lista antiga continua à vista
+        }
+        if (STATE.activeVideo?.id !== videoId) return;
+        const feed = document.getElementById("transcript-feed-scroll");
+        const rolagem = feed ? feed.scrollTop : 0;
+        STATE.activeTranscriptWords = fresco.words || [];
+        STATE.activeTranscriptVideoId = videoId;
+        this._manterVocabulario = true;
+        this._preserveInspectorOnNextRender = true;
+        try {
+            STATE.activeTranscript = fresco.dialogues || [];
+        } finally {
+            this._manterVocabulario = false;
+            this._preserveInspectorOnNextRender = false;
+        }
+        if (feed) feed.scrollTop = rolagem;
+        await window.libraryInstance?.refreshInspectorDialogue?.(videoId);
+    }
+
+    /** Falas simultâneas: uma embaixo da outra (padrão) ou lado a lado, A1 à esquerda e A2 à direita. */
+    initFalasLadoALado() {
+        const feed = document.getElementById("transcript-feed-scroll");
+        const btn = document.getElementById("btn-falas-lado-a-lado");
+        if (!feed || !btn) return;
+        const aplicar = (lado) => {
+            feed.classList.toggle("falas-lado-a-lado", lado);
+            btn.classList.toggle("toggle-on", lado);
+            btn.setAttribute("aria-pressed", String(lado));
+        };
+        aplicar(localStorage.getItem("capiau_falas_lado_a_lado") === "1");
+        btn.addEventListener("click", () => {
+            const lado = !feed.classList.contains("falas-lado-a-lado");
+            localStorage.setItem("capiau_falas_lado_a_lado", lado ? "1" : "0");
+            aplicar(lado);
+        });
     }
 
     _getSpeechInsertTooltip(mode = getSavedSpeechInsertMode()) {
@@ -1268,7 +1299,7 @@ export class PanelsManager {
                 <span class="hud-track-badge">A1</span>
                 <div class="hud-insert-actions">
                     <button type="button" class="hud-insert-btn btn-insert-selection" data-mode="ripple" data-tooltip="Inserir na agulha (empurrar / Ripple com Sync Lock)">
-                        <i class="fa-solid fa-arrow-down-to-bracket"></i>
+                        <i class="fa-solid fa-file-import"></i>
                         <span>Na agulha</span>
                     </button>
                     <button type="button" class="hud-insert-btn btn-insert-selection-overwrite" data-mode="overwrite" data-tooltip="Inserir na agulha (sobrescrever / Overwrite)">
@@ -1405,6 +1436,26 @@ export class PanelsManager {
                 }
             });
         }
+    }
+
+    /** Segurar uma fala, ou as palavras selecionadas, e arrastar para a timeline. */
+    initArrasteDeFalas() {
+        const feed = document.getElementById("transcript-feed-scroll");
+        ligarArrasteDeFalas(feed, (bubble, trecho) => {
+            const d = this.activeDialogues?.[Number(bubble.getAttribute("data-dialogue-index"))];
+            if (!d || !STATE.activeVideo) return null;
+            const hud = document.getElementById("transcript-selection-hud");
+            if (hud) hud.style.display = "none";
+            return midiaDeFala({
+                videoId: STATE.activeVideo.id,
+                inicio: trecho ? trecho.inicio : d.start_time,
+                fim: trecho ? trecho.fim : d.end_time,
+                texto: trecho ? trecho.texto : d.text,
+                falante: d.speaker_id,
+                pistaAudio: bubble.getAttribute("data-audio-track"),
+                simultanea: bubble.classList.contains("overlap-bubble")
+            });
+        });
     }
 
     /* ── MÉTODOS DO ASSISTENTE DE FALAS E INSPETOR DE DIARIZAÇÃO ── */
@@ -2213,7 +2264,7 @@ export class PanelsManager {
             <div class="menu-item" id="ctx-inspect"><i class="fa-solid fa-magnifying-glass"></i> Inspecionar diálogo</div>
             <div class="menu-item" id="ctx-realign-bubble"><i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar tempos desta fala</div>
             <div class="menu-separator"></div>
-            <div class="menu-item${savedMode === "ripple" ? " active-default" : ""}" id="ctx-insert-ripple" data-mode="ripple"><i class="fa-solid fa-arrow-down-to-bracket"></i><span class="menu-item-text">Inserir na agulha (empurrar)</span></div>
+            <div class="menu-item${savedMode === "ripple" ? " active-default" : ""}" id="ctx-insert-ripple" data-mode="ripple"><i class="fa-solid fa-file-import"></i><span class="menu-item-text">Inserir na agulha (empurrar)</span></div>
             <div class="menu-item${savedMode === "overwrite" ? " active-default" : ""}" id="ctx-insert-overwrite" data-mode="overwrite"><i class="fa-solid fa-file-arrow-down"></i><span class="menu-item-text">Inserir na agulha (sobrescrever)</span></div>
             <div class="menu-item${savedMode === "end" ? " active-default" : ""}" id="ctx-insert-end" data-mode="end"><i class="fa-solid fa-forward-step"></i><span class="menu-item-text">Inserir no fim</span></div>
         `;

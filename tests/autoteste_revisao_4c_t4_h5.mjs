@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
 
-const { coletarRascunhosDeFala, casarRascunhosDeFala, aplicarRascunhoDeFala } = await import("../src/ui/js/rascunhosFala.js");
+const { coletarRascunhosDeFala, casarRascunhosDeFala, aplicarRascunhoDeFala, marcarFalaSalva } = await import("../src/ui/js/rascunhosFala.js");
 
 console.log("=== INICIANDO AUTOTESTE: REVISÃO T4 4C (H5 / REALIGN / FORCED ALIGNER) ===");
 
@@ -171,7 +171,9 @@ try {
             ".sel-dialogue-speaker": { value: falante, style: {}, options: ["A", "B", "_new_"].map(value => ({ value })) },
             ".input-new-speaker": { value: "", style: {} }
         };
-        return { _fala: fala, dataset: salvo ? { salvo: "1" } : {}, querySelector: sel => el[sel], el };
+        const block = { _fala: fala, querySelector: sel => el[sel], el };
+        if (salvo) marcarFalaSalva(block, { ...fala, text: texto });
+        return block;
     };
     const editor = blocos => ({ querySelectorAll: () => blocos });
     const f = (text, start_time, speaker_id = "A") => ({ text, start_time, speaker_id });

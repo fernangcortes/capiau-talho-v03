@@ -29,12 +29,14 @@ import { TEXT_AI_ENGINE } from "./textAIEngine.js";
 import { destacarExata, pedeBuscaExata, resumoExata } from "./buscaExata.js";
 import { TITLES_TAB } from "./titlesTab.js";
 import { LEGENDAS_UI } from "./legendasUI.js";
+import { tempoCurto } from "./falasInspetor.js";
 import { carregarFontesDoProjeto } from "./fontManager.js";
 import { RENDER_CACHE_MANAGER } from "./renderCache.js";
 import { showPromptDialog, showConfirmModal } from "./dialogs.js";
 import { initSequenceIndex } from "./sequenceIndex.js";
 import { DOC_READER, initDocReader } from "./docReader.js";
 import { initWebMCP } from "./webmcp.js";
+import { arrastavelParaTimeline, midiaDeFala, instalarTrechoNaMao } from "./arrasteTimeline.js";
 
 // Função para destacar os termos da busca com <mark>
 function highlightTerms(text, query) {
@@ -666,7 +668,6 @@ function applyFiltersAndRenderCards() {
         let mediaType = r.payload.media_type || "interview";
         if (mediaType === "video") mediaType = "interview";
         card.className = `search-result-card type-${mediaType}`;
-        card.style.marginBottom = "10px";
         
         const isPhoto = mediaType === "photo";
         
@@ -679,7 +680,7 @@ function applyFiltersAndRenderCards() {
             scoreClass = "medium";
         }
         const explanationTooltip = r.explanation ? `data-tooltip="${escapeHtml(r.explanation)}"` : '';
-        const scoreBadge = SEARCH_STATE.exata ? "" : `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}% Match</span>`;
+        const scoreBadge = SEARCH_STATE.exata ? "" : `<span class="match-badge ${scoreClass}" ${explanationTooltip}><i class="fa-solid fa-fire"></i> ${scorePercent}%</span>`;
         
         // Match highlights
         const highlightedText = destacarResultado(r.payload);
@@ -719,9 +720,9 @@ function applyFiltersAndRenderCards() {
             if (Array.isArray(r.other_occurrences) && r.other_occurrences.length > 0) {
                 const occWrapper = document.createElement("div");
                 occWrapper.className = "occurrences-toggle-wrapper";
-                occWrapper.style.marginTop = "8px";
+                occWrapper.style.marginTop = "2px";
                 occWrapper.style.borderTop = "1px dashed var(--t-line-weak, rgba(255,255,255,0.08))";
-                occWrapper.style.paddingTop = "6px";
+                occWrapper.style.paddingTop = "2px";
                 occWrapper.innerHTML = `
                     <button type="button" class="btn-toggle-occurrences" style="background: none; border: none; color: var(--accent); font-size: var(--fs-10); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; outline: none; font-weight: 600;">
                         <i class="fa-solid fa-chevron-down"></i> Ver mais ocorrências (${r.other_occurrences.length})
@@ -786,10 +787,14 @@ function applyFiltersAndRenderCards() {
                             ${scoreBadge}
                         </div>
                         <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
-                        <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Arquivo: ${escapeHtml(filename)}">Arquivo: ${filename}</div>
+                        <div class="resultado-arquivo" style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-tooltip="Arquivo: ${escapeHtml(filename)}">Arquivo: ${filename}</div>
                     </div>
                 </div>
             `;
+            arrastavelParaTimeline(card, () => ({
+                type: "photo", id: photoId, title: filename, filename,
+                duration: 5, inTime: 0, outTime: 5, effectiveDuration: 5
+            }));
             
             const selectBtn = card.querySelector(".btn-select-similar-item");
             if (selectBtn) {
@@ -837,7 +842,8 @@ function applyFiltersAndRenderCards() {
             const icon = isInterview ? "fa-microphone" : "fa-video";
             const color = isInterview ? "var(--accent)" : "var(--color-violet)";
             const title = isInterview ? (r.payload.speaker_id || "Entrevistado") : "Bastidores B-Roll";
-            const timecode = formatTimecode(r.payload.start_time || 0);
+            const timecode = tempoCurto(formatTimecode(r.payload.start_time || 0));
+            const duracao = ((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1);
             const vidId = r.payload.video_id;
             
             let videoFilename = "Vídeo";
@@ -848,29 +854,24 @@ function applyFiltersAndRenderCards() {
                 videoDisplayTitle = foundVid.title || foundVid.filename;
             }
             
+            card.classList.add("resultado-fala");
+            arrastavelParaTimeline(card, () => midiaDeFala({
+                videoId: vidId, inicio: r.payload.start_time || 0, fim: r.payload.end_time || 0,
+                texto: isInterview ? r.payload.text : videoDisplayTitle, falante: isInterview ? r.payload.speaker_id : null
+            }));
             card.innerHTML = `
-                <div class="bubble-meta" style="margin-bottom: var(--sp-4); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6);">
-                    <span class="speaker-name" style="color:${color}; font-weight:600; font-size:var(--fs-10); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:120px;" data-tooltip="${escapeHtml(title)}"><i class="fa-solid ${icon}"></i> ${title}</span>
-                    <div style="display:flex; align-items:center; gap:var(--sp-6); flex-shrink: 0;">
-                        <span style="font-weight:600; font-size:var(--fs-10); color:var(--accent); display:flex; align-items:center; gap:var(--sp-2);">
-                            <i class="fa-solid fa-circle-play"></i> ${timecode}
-                        </span>
+                <div class="resultado-topo">
+                    <span class="bubble-time">${timecode}</span>
+                    <span class="speaker-name" style="color:${color};" data-tooltip="${escapeHtml(title)}"><i class="fa-solid ${icon}"></i> ${escapeHtml(title)}</span>
+                    <span class="resultado-video" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${duracao}s)">${escapeHtml(videoDisplayTitle)}</span>
+                    <div class="resultado-acoes">
                         ${scoreBadge}
+                        <button class="btn-select-similar-item" data-tooltip="Selecionar para busca por similaridade" style="display:none;"><i class="fa-regular fa-square"></i></button>
+                        <button class="view-context-btn" data-tooltip="Ver no Contexto"><i class="fa-solid fa-eye"></i></button>
                     </div>
                 </div>
                 <div class="bubble-text" style="font-size:var(--fs-11); line-height:1.3;">${highlightedText}</div>
                 ${r.payload.match_source === "mention" && r.explanation ? `<div class="resultado-porque" style="font-size:var(--fs-9); color:var(--accent); margin-top:var(--sp-2);">${escapeHtml(r.explanation)}</div>` : ""}
-                <div style="font-size:var(--fs-9); color:var(--text-muted); margin-top:var(--sp-2); display:flex; justify-content:space-between; align-items:center; width:100%; gap:var(--sp-6);">
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" data-tooltip="Vídeo: ${escapeHtml(videoDisplayTitle)} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)">Vídeo: ${videoDisplayTitle} (${((r.payload.end_time || 0) - (r.payload.start_time || 0)).toFixed(1)}s)</span>
-                    <div style="display:flex; gap:var(--sp-2); align-items:center; flex-shrink:0;">
-                        <button class="btn-select-similar-item" data-tooltip="Selecionar para busca por similaridade" style="background:none; border:none; color:var(--text-muted); cursor:pointer; padding:var(--sp-2); font-size:var(--fs-10); display:none; align-items:center; justify-content:center; border-radius:50%; width:20px; height:20px;">
-                            <i class="fa-regular fa-square"></i>
-                        </button>
-                        <button class="view-context-btn" data-tooltip="Ver no Contexto" style="background:none; border:none; color:var(--accent); cursor:pointer; padding:var(--sp-2); font-size:var(--fs-11); display:flex; align-items:center; justify-content:center; border-radius:50%; width:20px; height:20px;">
-                            <i class="fa-solid fa-eye"></i>
-                        </button>
-                    </div>
-                </div>
             `;
             
             const selectBtn = card.querySelector(".btn-select-similar-item");
@@ -932,9 +933,9 @@ function applyFiltersAndRenderCards() {
             if (r.other_occurrences && r.other_occurrences.length > 0) {
                 const occWrapper = document.createElement("div");
                 occWrapper.className = "occurrences-toggle-wrapper";
-                occWrapper.style.marginTop = "8px";
+                occWrapper.style.marginTop = "2px";
                 occWrapper.style.borderTop = "1px dashed var(--t-line-weak, rgba(255,255,255,0.08))";
-                occWrapper.style.paddingTop = "6px";
+                occWrapper.style.paddingTop = "2px";
                 
                 occWrapper.innerHTML = `
                     <button class="btn-toggle-occurrences" style="background: none; border: none; color: var(--accent); font-size: var(--fs-10); cursor: pointer; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; outline: none; font-weight: 600;">
@@ -993,6 +994,11 @@ function applyFiltersAndRenderCards() {
                     `;
                     
                     // Adicionar à playlist
+                    arrastavelParaTimeline(subCard, () => midiaDeFala({
+                        videoId: vidId, inicio: occ.start_time || 0, fim: occ.end_time || 0,
+                        texto: isInterview ? occ.text : videoDisplayTitle, falante: isInterview ? r.payload.speaker_id : null
+                    }));
+
                     const subPlaylistItem = {
                         id: occ.id,
                         media_type: mediaType,
@@ -1131,6 +1137,42 @@ function handleSearchInfiniteScroll(scrollEl) {
     }
 }
 
+/** O que cada resultado da Busca pode mostrar além do tempo e do texto. */
+const BUSCA_EXIBIR = { porcentagem: "Porcentagem", falante: "Falante", titulo: "Título" };
+const CHAVE_BUSCA_EXIBIR = "capiau_busca_esconder";
+
+function lerBuscaEscondidos() {
+    return (localStorage.getItem(CHAVE_BUSCA_EXIBIR) || "").split(",").filter(c => c in BUSCA_EXIBIR);
+}
+
+function aplicarBuscaExibir(searchContainer) {
+    const escondidos = lerBuscaEscondidos();
+    const lista = searchContainer.querySelector(".search-results-list");
+    for (const chave of Object.keys(BUSCA_EXIBIR)) {
+        const esconder = escondidos.includes(chave);
+        lista?.classList.toggle(`sem-${chave}`, esconder);
+        searchContainer.querySelector(`[data-exibir="${chave}"]`)?.setAttribute("aria-pressed", String(!esconder));
+    }
+}
+
+function ligarBuscaExibir(searchContainer) {
+    const olho = searchContainer.querySelector(".busca-exibir-toggle");
+    const faixa = searchContainer.querySelector(".busca-exibir");
+    olho.addEventListener("click", () => {
+        faixa.hidden = !faixa.hidden;
+        olho.setAttribute("aria-expanded", String(!faixa.hidden));
+    });
+    faixa.addEventListener("click", (e) => {
+        const chave = e.target.closest("[data-exibir]")?.dataset.exibir;
+        if (!chave) return;
+        const escondidos = new Set(lerBuscaEscondidos());
+        if (!escondidos.delete(chave)) escondidos.add(chave);
+        localStorage.setItem(CHAVE_BUSCA_EXIBIR, [...escondidos].join(","));
+        aplicarBuscaExibir(searchContainer);
+    });
+    aplicarBuscaExibir(searchContainer);
+}
+
 function renderSearchResults(query) {
     const searchContainer = getActiveElement("search-container");
     if (!searchContainer) return;
@@ -1175,7 +1217,13 @@ function renderSearchResults(query) {
                         <span>Abrir fotos</span>
                     </label>
                 </div>
+                <button type="button" class="busca-exibir-toggle" aria-expanded="false" aria-label="Escolher o que cada resultado mostra" data-tooltip="Escolher o que cada resultado mostra"><i class="fa-solid fa-sliders"></i></button>
             </div>
+        </div>
+
+        <div class="busca-exibir" role="group" aria-label="Mostrar em cada resultado" hidden>
+            <span>Mostrar</span>
+            ${Object.entries(BUSCA_EXIBIR).map(([chave, nome]) => `<button type="button" data-exibir="${chave}">${nome}</button>`).join("")}
         </div>
 
         <div class="context-filters-container">
@@ -1188,6 +1236,8 @@ function renderSearchResults(query) {
             <i class="fa-solid fa-spinner fa-spin"></i> Carregando mais resultados...
         </div>
     `;
+
+    ligarBuscaExibir(searchContainer);
 
     const btnPrev = searchContainer.querySelector("#btn-search-prev");
     const btnNext = searchContainer.querySelector("#btn-search-next");
@@ -2064,6 +2114,7 @@ window.addEventListener("DOMContentLoaded", () => {
     window.LEGENDAS_UI = LEGENDAS_UI;
     LEGENDAS_UI.init();
     initSequenceIndex();
+    instalarTrechoNaMao();
     initDocReader();
     window.openDocumentInReader = (docId, opts) => DOC_READER.openDocument(docId, opts);
     initWebMCP();

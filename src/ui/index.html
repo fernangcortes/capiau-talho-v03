@@ -775,7 +775,7 @@
                                 <button id="btn-inspector-mark-analyzed" class="btn-secondary" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--sp-6); height: 28px; font-size: var(--fs-11); font-weight: 600; cursor: pointer; border-radius: 4px; border: 1px solid var(--t-line-strong, rgba(16, 185, 129, 0.4)); background: var(--t-tint-2, rgba(16, 185, 129, 0.08)); color: var(--color-emerald);" title="Marcar como analisado e remover da lista de reanálise"><i class="fa-solid fa-circle-check"></i> Ignorar Falha</button>
                             </div>
                             <div style="font-size: var(--fs-9); font-weight: 700; color: var(--accent); text-transform: uppercase; margin-top: var(--sp-6); letter-spacing: 0.5px;">Navegação por Capítulos</div>
-                            <div class="timeline-vertical" id="inspector-chapters-list" style="position: relative; padding-left: var(--sp-14); display: flex; flex-direction: column; gap: var(--sp-10);">
+                            <div id="inspector-chapters-list">
                                 <!-- Índice gerado por JS -->
                             </div>
                             <!-- Temas e Rostos deste clipe (eram abas; na Biblioteca ficam os do projeto) -->
@@ -832,7 +832,7 @@
                                     <i class="fa-solid fa-arrows-left-right-to-line"></i> Realinhar tempos
                                 </button>
                             </div>
-                            <div id="inspector-transcript-editor" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-12); padding-right: var(--sp-4); min-height: 0;">
+                            <div id="inspector-transcript-editor">
                                 <!-- Blocos editáveis dinâmicos por JS -->
                             </div>
                         </div>
@@ -1548,6 +1548,9 @@
                                     <button id="btn-realign-transcript" class="flat-sub-btn cyan-btn" data-tooltip="Realinhar tempos das palavras do clipe atual (usa o modo definido em Configurações > Alinhamento forçado)">
                                         <i class="fa-solid fa-arrows-left-right-to-line"></i> <span class="btn-text">Realinhar</span>
                                     </button>
+                                    <button id="btn-falas-lado-a-lado" class="flat-sub-btn" aria-pressed="false" aria-label="Falas simultâneas lado a lado" data-tooltip="Falas simultâneas lado a lado" hidden>
+                                        <i class="fa-solid fa-table-columns"></i>
+                                    </button>
                                 </div>
                             </div>
                             <!-- Gaveta de Pistas Globais (Assistente de Falas) -->
@@ -2096,7 +2099,7 @@
     </div>
 
     <!-- Modal de Desambiguação de Rostos -->
-    <div id="face-disambiguation-modal" class="modal-overlay">
+    <div id="face-disambiguation-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content glassmorphism" style="max-width: 600px; width: 90%; padding: var(--sp-20); transition: all 0.3s ease;">
             <div class="modal-header" style="padding-bottom: var(--sp-10); border-bottom: 1px solid var(--border-glass);">
                 <div style="display: flex; align-items: center; gap: var(--sp-10);">

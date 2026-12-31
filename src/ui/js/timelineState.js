@@ -6526,6 +6526,51 @@ export class CapiauTimelineState {
     }
 
     /**
+     * Entra só com o som de um vídeo, numa pista de áudio (soltar a mídia sobre A1, A2...).
+     * Sem `ripple`, quem chama já garantiu que o intervalo está livre.
+     */
+    addSoundCut(videoId, inSec, outSec, trackId, timelineStartFrame, { ripple = false, fala = null, subclipe = null } = {}) {
+        if (this.trackKindOf(trackId) !== "audio" || this.isTrackLocked(trackId)) return null;
+        const inFrame = secondsToFrames(inSec, this.fps);
+        const outFrame = Math.max(inFrame + 1, secondsToFrames(outSec, this.fps));
+        const inicio = Math.max(0, Math.round(timelineStartFrame));
+        const novo = {
+            id: `cut_${Date.now()}_${Math.floor(Math.random() * 1000)}_a`,
+            type: "video",
+            video_id: videoId,
+            inFrame,
+            outFrame,
+            in: inSec,
+            out: outSec,
+            track: trackId,
+            timelineStartFrame: inicio,
+            timeline_start: inicio / this.fps,
+            link_id: null,
+            ...(fala ? { is_speech_cut: true, crossfadeFrames: 2, ...fala } : {}),
+            ...(subclipe ? {
+                is_subclip: true,
+                parent_video_id: videoId,
+                subclip_in_frame: inFrame,
+                subclip_out_frame: outFrame,
+                subclip_in: inSec,
+                subclip_out: outSec,
+                ...subclipe
+            } : {})
+        };
+        const estavaVazia = (this._getCuts() || []).length === 0;
+        this.history.record(() => {
+            let cortes = this.conformCuts(this._getCuts() || []);
+            if (ripple) cortes = this.rippleInsertEmPistasSincronizadas([trackId], inicio, outFrame - inFrame, [], cortes, new Map());
+            this._setCuts([...cortes, novo]);
+            this.selectedClipId = novo.id;
+            this.selectedClipIds = new Set([novo.id]);
+            this.selectedTrack = trackId;
+        });
+        if (estavaVazia) this.zoomToFit();
+        return novo;
+    }
+
+    /**
      * Insere um corte de fala a partir de seleção textual na timeline.
      * Suporta roteamento cirúrgico para pistas dedicadas de áudio concorrente:
      * Locutor 1 -> Pista A1, Locutor 2 (concorrente/secundário) -> Pista A2.

@@ -50,6 +50,7 @@ import { pesoTitulo, estiloTitulo } from "./tituloRender.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
 import { amostrar, normalizar } from "./automacaoFaixa.js";
 import { NIVEL_MAXIMO_CLIPE, nivelVolumeClipe, reforcoDoClipe } from "./audioCadeia.js";
+import { decidirEntrada, rotuloEntrada } from "./arrasteTimeline.js";
 import { nivelParaCurso, cursoParaNivel, somarDb, formatarNivelDb, dicaVolume } from "./volumeClipe.js";
 import { criarControladorFaixaTimeline, duckingEstaDesatualizado, resumoFontesDucking } from "./timelineFaixa.js";
 
@@ -330,22 +331,7 @@ export class CapiauTimelineInteraction {
             }
             e.preventDefault();
             if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-            const { x, y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
-            const isInsert = e.ctrlKey || e.metaKey;
-
-            let durationSec = 5.0;
-            let mediaType = "video";
-            let title = "";
-
-            if (dragMedia) {
-                durationSec = dragMedia.effectiveDuration || dragMedia.duration || 5.0;
-                mediaType = dragMedia.type || "video";
-                title = dragMedia.title || dragMedia.filename || "";
-            }
-
-            const fps = (TIMELINE_STATE && TIMELINE_STATE.fps) ? TIMELINE_STATE.fps : 24;
-            const durationFrames = Math.max(1, secondsToFrames(durationSec, fps));
-            const targetTrackId = this.resolveDropTrack(track, y, mediaType);
+            const { y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
 
             // Replace Edit com Alt (Task 9): realce do clipe alvo sob o cursor em vez
             // do fantasma de inserção — a mídia arrastada substitui o conteúdo do clipe
@@ -353,34 +339,29 @@ export class CapiauTimelineInteraction {
             if (e.altKey) {
                 const replaceHit = this.findClipAt(Math.max(0, frame), track, y);
                 if (replaceHit && replaceHit.type === "clip") {
+                    this.entradaPrevia = null;
                     this.renderReplaceDragIndicator(replaceHit.data);
                     return;
                 }
             }
 
-            const isSnapDisabled = !TIMELINE_STATE.snappingEnabled || e.altKey;
-            let snapped = Math.max(0, frame);
-            let snapGuideFrame = null;
-            if (!isSnapDisabled) {
-                const snapRes = this.snapClip(Math.max(0, frame), durationFrames, 8);
-                snapped = snapRes.snappedStart;
-                snapGuideFrame = snapRes.snapGuideFrame;
-            }
-
+            const fps = (TIMELINE_STATE && TIMELINE_STATE.fps) ? TIMELINE_STATE.fps : 24;
+            const durationSec = dragMedia?.effectiveDuration || dragMedia?.duration || 5.0;
+            const entrada = this.calcularEntrada(e, dragMedia || {}, Math.max(1, secondsToFrames(durationSec, fps)));
+            this.entradaPrevia = entrada;
             if (this.renderer) {
-                this.renderer.activeSnapFrame = snapGuideFrame;
-                this.renderer.dropIndicator = {
-                    type: isInsert ? "insert" : "overwrite",
-                    frame: snapped,
-                    trackId: targetTrackId,
-                    durationFrames: durationFrames,
-                    title: title,
-                    mediaType: mediaType
+                this.renderer.activeSnapFrame = entrada ? entrada.guia : null;
+                this.renderer.dropIndicator = entrada && {
+                    ...entrada,
+                    type: "entrada",
+                    rotulo: rotuloEntrada(entrada),
+                    title: dragMedia?.title || dragMedia?.name || dragMedia?.filename || ""
                 };
                 this.renderer.requestRedraw();
             }
         };
         this.boundDragLeave = () => {
+            this.entradaPrevia = null;
             if (this.renderer) {
                 this.renderer.activeSnapFrame = null;
                 this.renderer.dropIndicator = null;
@@ -389,6 +370,7 @@ export class CapiauTimelineInteraction {
         };
         this.boundWindowDragEnd = () => {
             STATE.activeDragMedia = null;
+            this.entradaPrevia = null;
             if (this.renderer) {
                 this.renderer.activeSnapFrame = null;
                 this.renderer.dropIndicator = null;
@@ -457,6 +439,44 @@ export class CapiauTimelineInteraction {
         }
 
         return defaultVideoTrack.id;
+    }
+
+    /**
+     * Como a mídia arrastada entra se for solta aqui (ver decidirEntrada). null = nenhuma pista a recebe.
+     * A prévia e a soltura chamam este mesmo método.
+     */
+    calcularEntrada(e, midia, duracao) {
+        const { y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
+        const tipo = midia.type || "video";
+        const temSom = tipo === "video" && midia.kind !== "color_matte" && midia.kind !== "adjustment";
+        const pistaSob = track ? TIMELINE_STATE.getTrack(track) : null;
+        const soSom = tipo === "audio" || (temSom && pistaSob?.kind === "audio" && !pistaSob.locked);
+        const pista = this.resolveDropTrack(track, y, soSom ? "audio" : tipo);
+        if (!pista || TIMELINE_STATE.isTrackLocked(pista)) return null;
+
+        const lane = this.renderer?.getLane?.(pista);
+        const comIma = TIMELINE_STATE.snappingEnabled && !e.altKey;
+        const modoBarra = { ripple: "empurrar", overwrite: "sobrescrever" }[TIMELINE_STATE.dragCollisionMode] || null;
+        const forcado = e.shiftKey ? "sobrescrever" : ((e.ctrlKey || e.metaKey) ? "empurrar" : modoBarra);
+        const pistaDaFala = midia.pistaAudio && TIMELINE_STATE.getTrack(midia.pistaAudio);
+
+        const entrada = decidirEntrada({
+            quadro: frame,
+            duracao,
+            yRel: lane ? (y - lane.top) / lane.height : 0.5,
+            pista,
+            soSom,
+            temSom,
+            pistaSom: pistaDaFala && !pistaDaFala.locked ? pistaDaFala.id : TIMELINE_STATE.pairedAudioTrackId(pista),
+            cortes: STATE.activeTimelineCuts || [],
+            pistas: TIMELINE_STATE.tracks || [],
+            zoom: TIMELINE_STATE.zoom || 0.5,
+            forcado,
+            iman: comIma ? (q) => this.snapClip(q, duracao, 8).snappedStart : undefined,
+            anterior: this.entradaPrevia
+        });
+        const guia = comIma ? this.snapClip(entrada.quadro, duracao, 1).snapGuideFrame : null;
+        return { ...entrada, forcado: Boolean(forcado), guia };
     }
 
     /**
@@ -5490,23 +5510,28 @@ export class CapiauTimelineInteraction {
                 subclip_id: dragMedia.subclip_id,
                 parent_video_id: dragMedia.parent_video_id,
                 hard_boundaries: dragMedia.hard_boundaries,
-                name: dragMedia.title || dragMedia.name
+                name: dragMedia.title || dragMedia.name,
+                fala: !!dragMedia.fala,
+                falante: dragMedia.falante,
+                pistaAudio: dragMedia.pistaAudio,
+                simultanea: dragMedia.simultanea
             };
         }
 
         if (!payload || payload.id === undefined || payload.id === null) return;
 
-        const { x, y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
+        const { y, frame, track } = this.getCoordinates(e.clientX, e.clientY);
         const mediaType = payload.type || dragMedia?.type || "video";
-        const targetTrack = this.resolveDropTrack(track, y, mediaType);
+        const pistaDestino = this.resolveDropTrack(track, y, mediaType);
         const dropFrame = Math.max(0, frame);
 
         if (this.renderer) {
             this.renderer.activeSnapFrame = null;
             this.renderer.dropIndicator = null;
+            this.renderer.encerrarPrevia?.();
         }
 
-        if (!targetTrack || (TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(targetTrack))) {
+        if (!pistaDestino || (TIMELINE_STATE.isTrackLocked && TIMELINE_STATE.isTrackLocked(pistaDestino))) {
             STATE.activeDragMedia = null;
             if (typeof window !== "undefined" && typeof window.showToast === "function") {
                 window.showToast("Pista travada com cadeado: destrave para inserir mídias.", "warning");
@@ -5591,129 +5616,146 @@ export class CapiauTimelineInteraction {
         }
         itemRot = ((Math.round(Number(itemRot) || 0) % 360) + 360) % 360;
 
-        const isSnapDisabled = !TIMELINE_STATE.snappingEnabled || e.altKey;
-        let snappedFrame = dropFrame;
-        if (!isSnapDisabled) {
-            const snapRes = this.snapClip(dropFrame, effDurFrames, 8);
-            snappedFrame = snapRes.snappedStart;
-        }
+        const entrada = this.calcularEntrada(e, payload, effDurFrames);
+        this.entradaPrevia = null;
+        if (!entrada) return;
+        const snappedFrame = entrada.quadro;
+        const isInsert = entrada.modo === "empurrar";
 
-        let mode = TIMELINE_STATE.dragCollisionMode || "clamp";
-        if (e.shiftKey) mode = "overwrite";
-        else if (e.ctrlKey || e.metaKey) mode = "ripple";
+        // Pista nova, espaço aberto ou trecho coberto e o clipe em si: um único passo de Ctrl+Z.
+        TIMELINE_HISTORY.record(() => {
+            const targetTrack = entrada.novaVideo ? TIMELINE_STATE.addVideoTrack().id : entrada.pistaVideo;
+            const targetAudioTrack = entrada.novaAudio ? TIMELINE_STATE.addAudioTrack().id : entrada.pistaAudio;
+            if (entrada.modo === "sobrescrever") {
+                const partidos = new Map(); // imagem e som cortados ao meio continuam vinculados
+                STATE.activeTimelineCuts = [targetTrack, targetAudioTrack, ...entrada.somCoberto].filter(Boolean).reduce(
+                    (cortes, id) => TIMELINE_STATE.overwriteTimeRange(id, snappedFrame, effDurFrames, [], cortes, partidos),
+                    TIMELINE_STATE.conformCuts(STATE.activeTimelineCuts || [])
+                );
+            }
 
-        if (mode === "clamp") {
-            snappedFrame = this.calculateClampedStart(targetTrack, snappedFrame, effDurFrames, []);
-        } else if (mode === "overwrite") {
-            const cuts = TIMELINE_STATE.overwriteTimeRange(targetTrack, snappedFrame, effDurFrames, []);
-            STATE.activeTimelineCuts = cuts;
-        }
-
-        const isInsert = mode === "ripple";
-        if (isInsert) {
-            const effectsList = itemRot ? [{ type: "transform", rotation: itemRot, scale: 1, x: 0, y: 0 }] : [];
-            if (payload.kind === "color_matte" || payload.type === "color_matte") {
-                TIMELINE_STATE.insertClipWithRipple({
-                    type: "video",
-                    kind: "color_matte",
-                    color: payload.color || "#000000",
-                    color_name: payload.color_name || "Cor Sólida",
-                    name: payload.name || payload.color_name || "Cor Sólida",
-                    video_id: null,
-                    photo_id: null,
-                    link_id: null,
-                    inFrame: 0,
-                    outFrame: effDurFrames,
-                    in: 0,
-                    out: effDur,
-                    rotation: 0,
-                    effects: [
-                        { type: "fit", mode: "fill" },
-                        { type: "transform", opacity: 1.0, scale: 1.0, x: 0, y: 0, rotation: 0, disabled: false }
-                    ]
-                }, snappedFrame, targetTrack);
-            } else if (payload.kind === "adjustment") {
-                TIMELINE_STATE.insertClipWithRipple({
-                    type: "video",
-                    kind: "adjustment",
-                    name: payload.name || "Camada de Ajuste",
-                    video_id: null,
-                    photo_id: null,
-                    link_id: null,
-                    inFrame: 0,
-                    outFrame: effDurFrames,
-                    in: 0,
-                    out: effDur,
-                    effects: payload.effects || []
-                }, snappedFrame, targetTrack);
-            } else if (payload.type === "photo") {
-                TIMELINE_STATE.insertClipWithRipple({
-                    type: "photo",
-                    photo_id: payload.id,
-                    video_id: null,
-                    inFrame: 0,
-                    outFrame: secondsToFrames(effDur, fps),
-                    in: 0,
-                    out: effDur,
-                    rotation: itemRot,
-                    effects: [{ type: "fit", mode: "fit" }, ...effectsList]
-                }, snappedFrame, targetTrack);
+            if (entrada.soSom) {
+                TIMELINE_STATE.addSoundCut(realVideoId, inTime, outTime, targetAudioTrack, snappedFrame, {
+                    ripple: isInsert,
+                    fala: payload.fala ? { speaker_id: payload.falante, is_concurrent: !!payload.simultanea } : null,
+                    subclipe: isSub ? { subclip_id: subId, name: subName, hard_boundaries: hardBounds } : null
+                });
+            } else if (payload.fala) {
+                TIMELINE_STATE.insertSpeechCut(realVideoId, inTime, outTime, {
+                    mode: isInsert ? "ripple" : null,
+                    timelineStartFrame: snappedFrame,
+                    videoTrackId: targetTrack,
+                    audioTrackId: targetAudioTrack,
+                    speakerId: payload.falante,
+                    isConcurrent: !!payload.simultanea
+                });
+            } else if (isInsert) {
+                const effectsList = itemRot ? [{ type: "transform", rotation: itemRot, scale: 1, x: 0, y: 0 }] : [];
+                if (payload.kind === "color_matte" || payload.type === "color_matte") {
+                    TIMELINE_STATE.insertClipWithRipple({
+                        type: "video",
+                        kind: "color_matte",
+                        color: payload.color || "#000000",
+                        color_name: payload.color_name || "Cor Sólida",
+                        name: payload.name || payload.color_name || "Cor Sólida",
+                        video_id: null,
+                        photo_id: null,
+                        link_id: null,
+                        inFrame: 0,
+                        outFrame: effDurFrames,
+                        in: 0,
+                        out: effDur,
+                        rotation: 0,
+                        effects: [
+                            { type: "fit", mode: "fill" },
+                            { type: "transform", opacity: 1.0, scale: 1.0, x: 0, y: 0, rotation: 0, disabled: false }
+                        ]
+                    }, snappedFrame, targetTrack);
+                } else if (payload.kind === "adjustment") {
+                    TIMELINE_STATE.insertClipWithRipple({
+                        type: "video",
+                        kind: "adjustment",
+                        name: payload.name || "Camada de Ajuste",
+                        video_id: null,
+                        photo_id: null,
+                        link_id: null,
+                        inFrame: 0,
+                        outFrame: effDurFrames,
+                        in: 0,
+                        out: effDur,
+                        effects: payload.effects || []
+                    }, snappedFrame, targetTrack);
+                } else if (payload.type === "photo") {
+                    TIMELINE_STATE.insertClipWithRipple({
+                        type: "photo",
+                        photo_id: payload.id,
+                        video_id: null,
+                        inFrame: 0,
+                        outFrame: secondsToFrames(effDur, fps),
+                        in: 0,
+                        out: effDur,
+                        rotation: itemRot,
+                        effects: [{ type: "fit", mode: "fit" }, ...effectsList]
+                    }, snappedFrame, targetTrack);
+                } else {
+                    TIMELINE_STATE.insertClipWithRipple({
+                        type: "video",
+                        video_id: realVideoId,
+                        photo_id: null,
+                        inFrame: inFrame,
+                        outFrame: outFrame,
+                        in: inTime,
+                        out: outTime,
+                        rotation: itemRot,
+                        effects: effectsList,
+                        ...(isSub ? {
+                            is_subclip: true,
+                            subclip_id: subId,
+                            name: subName,
+                            hard_boundaries: hardBounds,
+                            subclip_in_frame: inFrame,
+                            subclip_out_frame: outFrame,
+                            subclip_in: inTime,
+                            subclip_out: outTime
+                        } : {})
+                    }, snappedFrame, targetTrack);
+                }
             } else {
-                TIMELINE_STATE.insertClipWithRipple({
-                    type: "video",
-                    video_id: realVideoId,
-                    photo_id: null,
-                    inFrame: inFrame,
-                    outFrame: outFrame,
-                    in: inTime,
-                    out: outTime,
-                    rotation: itemRot,
-                    effects: effectsList,
-                    ...(isSub ? {
+                if (payload.kind === "color_matte" || payload.type === "color_matte") {
+                    TIMELINE_STATE.addColorMatteCut({
+                        color: payload.color || "#000000",
+                        color_name: payload.color_name || "Cor Sólida",
+                        name: payload.name || payload.color_name || "Cor Sólida",
+                        durationSec: effDur,
+                        track: targetTrack,
+                        timelineStartFrame: snappedFrame
+                    });
+                } else if (payload.kind === "adjustment") {
+                    TIMELINE_STATE.addAdjustmentCut({
+                        name: payload.name || "Camada de Ajuste",
+                        durationSec: effDur,
+                        track: targetTrack,
+                        timelineStartFrame: snappedFrame,
+                        effects: payload.effects
+                    });
+                } else if (payload.type === "photo") {
+                    TIMELINE_STATE.addPhotoCut(payload.id, { track: targetTrack, timelineStartFrame: snappedFrame });
+                } else {
+                    TIMELINE_STATE.addCut(realVideoId, inTime, outTime, targetTrack, snappedFrame, isSub ? {
+                        audioTrackId: targetAudioTrack,
                         is_subclip: true,
                         subclip_id: subId,
                         name: subName,
                         hard_boundaries: hardBounds,
-                        subclip_in_frame: inFrame,
-                        subclip_out_frame: outFrame,
-                        subclip_in: inTime,
-                        subclip_out: outTime
-                    } : {})
-                }, snappedFrame, targetTrack);
+                        inFrame,
+                        outFrame,
+                        inSec: inTime,
+                        outSec: outTime
+                    } : { audioTrackId: targetAudioTrack });
+                }
             }
-        } else {
-            if (payload.kind === "color_matte" || payload.type === "color_matte") {
-                TIMELINE_STATE.addColorMatteCut({
-                    color: payload.color || "#000000",
-                    color_name: payload.color_name || "Cor Sólida",
-                    name: payload.name || payload.color_name || "Cor Sólida",
-                    durationSec: effDur,
-                    track: targetTrack,
-                    timelineStartFrame: snappedFrame
-                });
-            } else if (payload.kind === "adjustment") {
-                TIMELINE_STATE.addAdjustmentCut({
-                    name: payload.name || "Camada de Ajuste",
-                    durationSec: effDur,
-                    track: targetTrack,
-                    timelineStartFrame: snappedFrame,
-                    effects: payload.effects
-                });
-            } else if (payload.type === "photo") {
-                TIMELINE_STATE.addPhotoCut(payload.id, { track: targetTrack, timelineStartFrame: snappedFrame });
-            } else {
-                TIMELINE_STATE.addCut(realVideoId, inTime, outTime, targetTrack, snappedFrame, isSub ? {
-                    is_subclip: true,
-                    subclip_id: subId,
-                    name: subName,
-                    hard_boundaries: hardBounds,
-                    inFrame,
-                    outFrame,
-                    inSec: inTime,
-                    outSec: outTime
-                } : {});
-            }
-        }
+        });
+        STATE.emit("statusChanged", { text: `${rotuloEntrada(entrada)}: ${payload.name || "trecho"}`, active: true });
 
         STATE.activeDragMedia = null;
         if (this.renderer) this.renderer.requestRedraw();
