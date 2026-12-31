@@ -98,7 +98,7 @@
 
                     <aside class="pl-board" aria-label="Resumo do andamento atual" data-reveal="right" style="--d: 180ms">
                         <div class="pl-board__head">
-                            <span class="pl-board__eyebrow">Status da obra · main @ 1d61574 (H3 v4 · 4G, 4F mini, 5J · 5N itens 2–4)</span>
+                            <span class="pl-board__eyebrow">Status da obra · main @ 909d568 (H3 v4 · 4G, 4F mini, 5J · 5N itens 2–4 · falas e arraste)</span>
                             <span class="pl-board__ref">E0–E1 ✅ · E2 4/5 · E3 1/4 · E4 4/10* · E5 1/11*</span>
                         </div>
                         <div class="pl-stats">
@@ -128,7 +128,7 @@
                             <div class="pl-stagebar__segments" aria-label="Linha de progresso dos 8 estágios">
                                 <div class="pl-seg pl-seg--done" title="Estágio 0 (0A, 0B, 0C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E0</span></div>
                                 <div class="pl-seg pl-seg--done" title="Estágio 1 (1A, 1B, 1C): 100% concluído"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E1</span></div>
-                                <div class="pl-seg pl-seg--wip" style="--seg-p: 80%" title="Estágio 2 (4/5 na main): 2A ✅, 2B + IA Local DPDFNet ✅ (T4 backend a6b92eb · H1/H2 liberados pós-4B), 2C ✅, 2D ✅ (abas + clone isolado; T4 integrada); opcional: 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
+                                <div class="pl-seg pl-seg--wip" style="--seg-p: 80%" title="Estágio 2 (4/5 na main): 2A ✅, 2B + IA Local DPDFNet ✅ (T4 backend a6b92eb · H1/H2 em revisão), 2C ✅, 2D ✅ (abas + clone isolado; T4 integrada); opcional: 2E"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E2</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 25%" title="Estágio 3 (1/4): 3A + 3A-web MCP/WebMCP ✅; próximos: 3B–3D"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E3</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 40%" title="Estágio 4 (4/10 na main): 4A Cor Técnica ✅ (56115a8), 4B Legendas Profissionais, Karaokê, 8 formatos, MCP e 4B-idx ✅ (9785ae5, T4 lotes 1–4 OK), 4C Parakeet + alinhamento PT-BR ✅ (ea752a2 · rev. T4 8f76089 · M5/M9 6df44f0 · H4 narrative.py 0808d66 · H5 pendente), 4G Vocabulário do Projeto ✅ (06c2873, rev. T4 pendente no Claude Code); em andamento: 4F mini-item (06c2873, rev. T4 pendente; Roteiro de Papel em Fase 0); planejadas: 4D–4E e 4H–4J (4H decisões UX ✅)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E4</span></div>
                                 <div class="pl-seg pl-seg--wip" style="--seg-p: 14%" title="Estágio 5 (1/11 concluída + 1 em andamento): 5J Leitor de Documentos ✅ (06c2873, rev. T4 pendente no Claude Code); 5N Tema decidido por fala e imagem 🟡 (itens 2–4 + centroide/modalidade na main: 537ae90, 1d61574; faltam itens 1 e 5); planejadas: Busca, OCR, Capítulos, Visualizações, Campos de Catálogo (5F), Catálogo CSV + PBCore (5G), Planos-sequência (5H) e Motores de Embedding (5I)"><span class="pl-seg__bar"><span class="pl-seg__fill"></span></span><span class="pl-seg__name">E5</span></div>
@@ -188,7 +188,7 @@
                         <p class="pl-pillar__tag text-cyan">Estágios 2 &amp; 3 · Edição &amp; MCP</p>
                         <h3 class="card__title">Suíte NLE + 6 IAs sem lock</h3>
                         <p class="card__text">Entrega Índice de Sequência, VU Meter, Borracha de Volume, Auto-Ducking, <strong>Recuperação de Áudio com IA Local (DPDFNet 48 kHz + sliders e explicações liga/desliga)</strong>, 3+ pistas e Abas — e já conecta 6 IAs externas via <code class="inline">/mcp</code> + WebMCP (<code class="inline">3A ✅</code>) sem travar o Qdrant.</p>
-                        <p class="pl-pillar__meta">Status: 2A ✅ · 2B + IA Local ✅ (T4 backend a6b92eb · H1/H2 liberados pós-4B) · 2C ✅ · 3A ✅ · 2D ✅ (T4 integrada) · próximos: 2E, 3B–3D</p>
+                        <p class="pl-pillar__meta">Status: 2A ✅ · 2B + IA Local ✅ (T4 backend a6b92eb · H1/H2 em revisão) · 2C ✅ · 3A ✅ · 2D ✅ (T4 integrada) · próximos: 2E, 3B–3D</p>
                     </article>
 
                     <article class="card pl-pillar" data-reveal data-glow>
@@ -301,7 +301,7 @@
                 <header class="section-head">
                     <p class="eyebrow eyebrow--emerald" data-reveal>03 — Diário de obra (0A–4G, 5J)</p>
                     <h2 class="section-title" id="diario-titulo" data-reveal>O que já foi entregue — e <span class="text-gradient">o que mudou no caminho</span></h2>
-                    <p class="lead" data-reveal>Planos mudam quando encontram o código real. Aqui registramos cada bloco já executado até hoje (<code class="inline">0A–2D</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A–4C</code> e <code class="inline">06c2873</code>: Gate <code class="inline">H3 v4</code>, <code class="inline">4G</code>, mini-item <code class="inline">4F</code> e <code class="inline">5J</code> — funcionais com evidências, rev. <code class="inline">T4</code> pendente no Claude Code).</p>
+                    <p class="lead" data-reveal>Planos mudam quando encontram o código real. Aqui registramos cada bloco já executado até hoje (<code class="inline">0A–2D</code>, <code class="inline">3A + 3A-web</code>, <code class="inline">4A–4C</code> e <code class="inline">06c2873</code>: Gate <code class="inline">H3 v4</code>, <code class="inline">4G</code>, mini-item <code class="inline">4F</code> e <code class="inline">5J</code> — funcionais com evidências, rev. <code class="inline">T4</code> pendente no Claude Code). Os mais recentes são as <strong>falas em uma linha</strong> e o <strong>arraste para a timeline</strong>: <a class="inline-link" href="recursos.html#arrastar-falas">veja a animação</a>.</p>
                 </header>
 
                 <div class="pl-diary-grid" id="pl-diary-grid">
