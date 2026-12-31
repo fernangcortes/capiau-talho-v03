@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List, Tuple, Union
 
 from src.config import CONFIG
 from src.db.connection import get_db
-from src.db.repositories.media import NOTA_REFAZENDO_PROXY, MediaRepository
+from src.db.repositories.media import AVISO_ORIGINAL_AUSENTE, NOTA_REFAZENDO_PROXY, MediaRepository
 from src.core.tasks import TASK_MANAGER
 from src.core.exceptions import IngestError
 from src.media import proxy_cortado
@@ -358,7 +358,7 @@ class IngestService:
         """Encerra a tarefa sem tocar no proxy. Com proxy, a situação do vídeo também fica: 'error'
         devolveria à fila da visão um vídeo que já foi analisado."""
         tem_proxy = proxy_path.is_file() and proxy_path.stat().st_size > 0
-        mensagem = f"Arquivo original não encontrado: {original_path}. Ligue o HD do original e refaça. " + (
+        mensagem = f"{AVISO_ORIGINAL_AUSENTE}: {original_path}. Ligue o HD do original e refaça. " + (
             "A cópia de trabalho atual foi mantida." if tem_proxy else "Este vídeo está sem cópia de trabalho.")
         with get_db() as conn:
             anterior = (MediaRepository.get_video(conn, video_id) or {}).get("status")

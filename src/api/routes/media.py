@@ -3120,10 +3120,7 @@ def relink_video_file(
     if not row:
         raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
 
-    cursor.execute(
-        "UPDATE video SET filepath = ?, status = 'ingested', error_message = NULL WHERE id = ?",
-        (str(new_path), video_id)
-    )
+    MediaRepository.religar(conn, "video", video_id, str(new_path))
 
     # Invalida o cache de waveform para regenerar do novo arquivo
     from src.media.audio_waveform import get_waveform_cache_path
@@ -3167,10 +3164,7 @@ def relink_project_media(
             fn = (v["filename"] or "").lower()
             if fn in found_files:
                 new_fpath = str(found_files[fn])
-                cursor.execute(
-                    "UPDATE video SET filepath = ?, status = 'ingested', error_message = NULL WHERE id = ?",
-                    (new_fpath, v["id"])
-                )
+                MediaRepository.religar(conn, "video", v["id"], new_fpath)
                 relinked_videos.append({"id": v["id"], "filename": v["filename"], "new_filepath": new_fpath})
                 from src.media.audio_waveform import get_waveform_cache_path
                 cw = get_waveform_cache_path(v["id"])
@@ -3186,10 +3180,7 @@ def relink_project_media(
             fn = (p["filename"] or "").lower()
             if fn in found_files:
                 new_fpath = str(found_files[fn])
-                cursor.execute(
-                    "UPDATE photo SET filepath = ?, status = 'ingested', error_message = NULL WHERE id = ?",
-                    (new_fpath, p["id"])
-                )
+                MediaRepository.religar(conn, "photo", p["id"], new_fpath)
                 relinked_photos.append({"id": p["id"], "filename": p["filename"], "new_filepath": new_fpath})
 
     return {

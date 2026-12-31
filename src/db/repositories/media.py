@@ -1,6 +1,7 @@
 """Repositório de acesso a dados para Mídias (Vídeos, Fotos e Reconhecimento Facial)."""
 import sqlite3
 import json
+from pathlib import Path, PureWindowsPath
 from typing import List, Dict, Any, Optional, Tuple
 
 # Enquanto o proxy é refeito o status é 'transcribing', o mesmo do ASR. Esta nota em
@@ -9,6 +10,7 @@ NOTA_REFAZENDO_PROXY = {
     "analyzed": "Refazendo a cópia de trabalho. A análise já feita continua valendo.",
     "transcribed": "Refazendo a cópia de trabalho. A transcrição já feita continua valendo.",
 }
+AVISO_ORIGINAL_AUSENTE = "Arquivo original não encontrado"
 
 class MediaRepository:
     @staticmethod
@@ -740,10 +742,39 @@ class MediaRepository:
 
     # ── RELINK INTELIGENTE RECURSIVO ──────────────────────────────────
     @staticmethod
+    def religar(conn: sqlite3.Connection, tabela: str, media_id: int, novo: str) -> None:
+        """Aponta um vídeo ou foto para o original no novo lugar.
+
+        Se é o mesmo arquivo, o que já foi analisado continua valendo; senão, volta à fila."""
+        assert tabela in ("video", "photo")
+        m = conn.execute(f"SELECT filepath, hash, status FROM {tabela} WHERE id = ?", (media_id,)).fetchone()
+        conn.execute(f"UPDATE {tabela} SET filepath = ? WHERE id = ?", (novo, media_id))
+        if m[2] in NOTA_REFAZENDO_PROXY and MediaRepository._mesmo_arquivo(m[0], m[1], novo):
+            if tabela == "video":
+                conn.execute("UPDATE video SET error_message = NULL WHERE id = ? AND error_message LIKE ?",
+                             (media_id, AVISO_ORIGINAL_AUSENTE + "%"))
+        elif tabela == "video":
+            MediaRepository.update_video_status(conn, media_id, "ingested")
+        else:
+            conn.execute("UPDATE photo SET status = 'ingested' WHERE id = ?", (media_id,))
+
+    @staticmethod
+    def _mesmo_arquivo(antigo: str, hash_gravado: str, novo: str) -> bool:
+        """Só a letra do HD mudou, ou o conteúdo é o mesmo. A letra vem primeiro porque o hash lê
+        10 MB por arquivo, o que leva minutos num HD externo com milhares de mídias."""
+        a, n = PureWindowsPath(antigo or ""), PureWindowsPath(novo)
+        if a.drive and n.drive and a.relative_to(a.anchor) == n.relative_to(n.anchor):
+            return True
+        from src.services import ingest
+        try:
+            return ingest.compute_hash(Path(novo)) == hash_gravado
+        except OSError:
+            return False
+
+    @staticmethod
     def relink_media_files_recursive(conn: sqlite3.Connection, project_id: int, search_folder: str) -> Dict[str, Any]:
         """Varre uma pasta no disco recursivamente para relincar mídias ausentes por nome e hash."""
         import os
-        from pathlib import Path
         search_path = Path(search_folder)
         if not search_path.exists():
             return {"status": "error", "message": f"Pasta não encontrada: {search_folder}", "relinked_count": 0}
@@ -784,14 +815,13 @@ class MediaRepository:
 
                 if f_lower in missing_videos:
                     v_item = missing_videos[f_lower]
-                    cursor.execute("UPDATE video SET filepath = ?, status = 'ingested', error_message = NULL WHERE id = ?", (full_str, v_item['id']))
+                    MediaRepository.religar(conn, "video", v_item['id'], full_str)
                     relinked_videos += 1
                     del missing_videos[f_lower]
 
                 elif f_lower in missing_photos:
                     p_item = missing_photos[f_lower]
-                    # photo nao possui coluna error_message
-                    cursor.execute("UPDATE photo SET filepath = ?, status = 'ingested' WHERE id = ?", (full_str, p_item['id']))
+                    MediaRepository.religar(conn, "photo", p_item['id'], full_str)
                     relinked_photos += 1
                     del missing_photos[f_lower]
 
