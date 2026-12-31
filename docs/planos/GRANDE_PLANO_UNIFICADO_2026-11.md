@@ -247,6 +247,7 @@
      * `src/ui/js/sequenceIndex.js` + `tests/autoteste_sequence_index.mjs` (`H5`): `detectOverlappingSpeech` priorizar `cut.in`/`cut.out` (clipes com `speed != 1.0`) e renderizar `b.tooltip` no badge `FALA SOBREPOSTA`.
      * `src/services/settings_registry.py`, `src/ui/js/api.js`, `src/ui/js/library.js`: expor ou alinhar `asr.forced_aligner` / `usar_neural` e acionamento de `/transcript/realign` na UI.
      * Testes humanos **M5** (gabarito) e **M9** (audição de 30 palavras) em `docs/MEDICAO_PARAKEET.md`.
+     * **Melhoria futura (31/12/2026) — alinhamento neural em blocos automáticos:** hoje `alinhar_ctc_ptbr` recusa trechos acima de `120 s` e o vídeo inteiro cai no modo energia. Quebrar sozinho nas pausas entre falas (blocos de `30–60 s`, usando os tempos já existentes), alinhar cada bloco e juntar os tempos, com um clique só; rodar em segundo plano, com progresso e cancelamento (medido neste PC: ~26 s para 25 s de áudio, incluindo carregar o modelo). **Depende de** corrigir antes o vocabulário em maiúsculas do modelo em `src/transcription/alinhamento.py` (`w.lower()` não acha nenhuma letra e os tempos saem só pelo tamanho das palavras).
 4. **Estágio 4D — Verificação Pós-Render & Smart Cut (~4–5 d):**
    * Implementar checador **`proofcut`** pós-export (frames `nb_read_frames`, duração, LUFS/TP, conferência opcional por ASR).
    * Modo opcional de **smart cut** (`ffmpeg-skill`, re-encode só nas bordas do GOP) quando o trecho não tiver efeitos/velocidade/cor.
