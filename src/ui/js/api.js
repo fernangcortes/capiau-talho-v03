@@ -294,6 +294,11 @@ export class CapIAuAPI {
         return this.request(`/api/videos?project_id=${projectId}`);
     }
 
+    /** {avisos: {video_id: {estado, copia_s, original_s, mensagem}}}: cópias cortadas ou ilegíveis. */
+    static fetchProxiesCortados(projectId) {
+        return this.request(`/api/project/${projectId}/proxies-cortados`);
+    }
+
     static fetchPhotos(projectId) {
         return this.request(`/api/photos?project_id=${projectId}`);
     }

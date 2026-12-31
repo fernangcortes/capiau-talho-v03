@@ -751,6 +751,10 @@
                     <div class="sidebar-content scrollable" id="inspector-tab-content-container" style="flex: 1; overflow-y: auto; padding: var(--sp-12); display: flex; flex-direction: column; gap: var(--sp-12); min-height: 0;">
                         <!-- Aba: Índice -->
                         <div class="inspector-tab-page active" id="inspector-tab-index" style="display: flex; flex-direction: column; gap: var(--sp-12);">
+                            <div id="inspector-aviso-copia" role="status" style="display:none; align-items:flex-start; gap:var(--sp-6); padding:var(--sp-6) var(--sp-8); border-radius:6px; background:var(--t-tint-2, rgba(234,179,8,0.12)); border:1px solid var(--color-amber, #f59e0b); color:var(--text-primary); font-size:var(--fs-10); line-height:1.4;">
+                                <i class="fa-solid fa-scissors" style="flex-shrink:0; margin-top:2px; color:var(--color-amber, #f59e0b);"></i>
+                                <span><strong id="inspector-aviso-copia-titulo"></strong> <span id="inspector-aviso-copia-texto"></span></span>
+                            </div>
                             <div id="inspector-warning-box" style="display: none; padding: var(--sp-10) var(--sp-12); border-radius: 6px; background: var(--t-tint-2, rgba(234, 179, 8, 0.12)); border: 1px solid var(--t-line-strong, rgba(234, 179, 8, 0.4)); color: #fde047; font-size: var(--fs-11); align-items: center; gap: var(--sp-8); line-height: 1.4;">
                                 <i class="fa-solid fa-triangle-exclamation" style="font-size: var(--fs-14); flex-shrink: 0;"></i>
                                 <span id="inspector-warning-text"></span>

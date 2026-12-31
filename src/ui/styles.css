@@ -13830,6 +13830,33 @@ input[type="number"] {
     text-transform: uppercase;
 }
 
+/* Cópia de trabalho cortada: sempre visível, porque é defeito do arquivo */
+.badge.badge-copia-cortada {
+    color: var(--color-amber, #f59e0b);
+    border-color: var(--t-line-strong, rgba(245, 158, 11, 0.45));
+    white-space: nowrap;
+}
+
+.gallery-copia-badge {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.75);
+    color: var(--color-amber, #f59e0b);
+    font-size: var(--fs-8);
+    font-weight: 700;
+    z-index: 6;
+}
+
+.gallery-copia-badge ~ .gallery-keyword-pill {
+    bottom: 20px;
+}
+
 .video-card:hover .vision-error-badge {
     opacity: 1;
     pointer-events: auto;

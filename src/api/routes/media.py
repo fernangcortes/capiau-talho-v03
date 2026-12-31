@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, F
 from fastapi.responses import JSONResponse, FileResponse
 
 from src.config import CONFIG
+from src.media import proxy_cortado
 from src.db.connection import get_db
 from src.api.dependencies import get_db_conn
 from src.api.security import (
@@ -156,6 +157,16 @@ def list_videos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(g
         v['hover_loop_duration'] = v.get('hover_loop_duration')
         v['thumbnail_time'] = v.get('thumbnail_time')
     return videos
+
+@router.get("/api/project/{project_id}/proxies-cortados")
+def list_proxies_cortados(project_id: int, conn: sqlite3.Connection = Depends(get_db_conn)):
+    """Vídeos cuja cópia de trabalho é mais curta que o original ou não abre. Só leitura.
+
+    Fora de /api/videos de propósito: a primeira medida do acervo roda o ffprobe em cada cópia
+    e não pode segurar a biblioteca.
+    """
+    videos = MediaRepository.list_videos(conn, project_id)
+    return {"avisos": proxy_cortado.conferir_varios(videos)}
 
 @router.get("/api/photos")
 def list_photos(project_id: int = Query(1), conn: sqlite3.Connection = Depends(get_db_conn)):

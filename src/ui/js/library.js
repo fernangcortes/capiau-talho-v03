@@ -9,6 +9,7 @@ import { acaoDaTeclaNaFala, normalizarFala, palavrasDaFala, tempoDoCursorNaFala,
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
+import { avisoDaCopia, marcarCopiasCortadas, seloDaCopiaHtml } from "./avisoCopia.js";
 import { showConfirmPopover, showConfirmModal, showPromptDialog, pedirDivisaoDeFala } from "./dialogs.js";
 import { abrirPreparoDeNomes, conferirNomesAntes, textoDosNomes } from "./elencoPainel.js";
 
@@ -4626,6 +4627,7 @@ function renderTreeNode(node, container, depth = 0) {
                 </h4>
                 <div class="media-meta-row">
                     <span class="media-duration">${v.duration ? formatTimecode(v.duration).substring(3, 11) : "00:00:00"}</span>
+                    ${seloDaCopiaHtml(v)}
                     ${statusGlow}
                     ${renderCtx.showStatusBadge !== false ? statusBadge : ""}
                     ${(v.is_subclip ? renderCtx.showStatusBadge : renderCtx.showTagBadge) !== false ? subclipBadgeHtml : ""}
@@ -8759,7 +8761,9 @@ export class LibraryManager {
             STATE.allVideos = videos.concat(subclips);
             const photos = await CapIAuAPI.fetchPhotos(projectId);
             STATE.allPhotos = photos;
+            marcarCopiasCortadas(STATE.allVideos, this._copiasCortadas?.projeto === projectId ? this._copiasCortadas.avisos : {});
             this.scheduleRenderMedia();
+            this.conferirCopias(projectId);
             if (window.libraryScrollIndex) {
                 window.libraryScrollIndex.colorExtractor?.initForProject(projectId);
                 window.libraryScrollIndex.requestRibbonRedraw();
@@ -8768,6 +8772,28 @@ export class LibraryManager {
             this.checkFailedMediaCount();
         } catch (e) {
             console.error("[LibraryManager] Falha ao recarregar mídias:", e);
+        }
+    }
+
+    /** Cópias de trabalho cortadas: chega depois da lista, para a biblioteca não esperar a medida. */
+    async conferirCopias(projectId) {
+        if (this._conferindoCopias === projectId) return;
+        this._conferindoCopias = projectId;
+        try {
+            const { avisos } = await CapIAuAPI.fetchProxiesCortados(projectId);
+            if ((STATE.currentProjectId || 1) !== projectId) return;
+            this._copiasCortadas = { projeto: projectId, avisos: avisos || {} };
+            if (!marcarCopiasCortadas(STATE.allVideos, avisos || {})) return;
+            this.scheduleRenderMedia({ preserveScroll: true });
+            const aberto = STATE.activeVideo && STATE.allVideos.find(v => v.id === STATE.activeVideo.id);
+            if (aberto) {
+                STATE.activeVideo.aviso_copia = aberto.aviso_copia;
+                this.mostrarAvisoCopia(aberto);
+            }
+        } catch (e) {
+            console.warn("[LibraryManager] Falha ao conferir as cópias de trabalho:", e);
+        } finally {
+            this._conferindoCopias = null;
         }
     }
 
@@ -9893,6 +9919,7 @@ export class LibraryManager {
                     itemEl.innerHTML = `
                         <img class="gallery-thumb-img" src="${defaultThumbSrc}" loading="lazy" decoding="async" alt="Thumb" onerror="this.onerror=null; if(this.src.includes('thumbnail-at')){ this.src='/api/video/${thumbVidId}/thumbnail${qs}'; } else { this.style.opacity='0.4'; }">
                         ${subclipBadgeHtml}
+                        ${seloDaCopiaHtml(item, "gallery-copia-badge")}
                         ${keywordPillHtml}
                         ${badgeHtml}
                         ${crucialBadgeHtml}
@@ -11722,6 +11749,16 @@ export class LibraryManager {
         aviso.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="flex-shrink:0; margin-top:2px; color:var(--color-amber, #f59e0b);"></i><span><strong>Resumo desatualizado.</strong> A fala foi corrigida depois da análise: o resumo e as etiquetas vieram do texto antigo. Nada foi refeito. Reanalisar o vídeo atualiza (pode usar a IA paga).</span>`;
     }
 
+    /** Cópia de trabalho cortada: o player congela a imagem depois do fim dela. */
+    mostrarAvisoCopia(video) {
+        const caixa = document.getElementById("inspector-aviso-copia");
+        if (!caixa) return;
+        const aviso = avisoDaCopia(video);
+        caixa.style.display = aviso ? "flex" : "none";
+        document.getElementById("inspector-aviso-copia-titulo").textContent = aviso?.titulo || "";
+        document.getElementById("inspector-aviso-copia-texto").textContent = aviso?.texto || "";
+    }
+
     async loadMediaInspector(video) {
         const titleIconEl = document.getElementById("inspector-media-title-icon");
         const titleTextEl = document.getElementById("inspector-media-title-text");
@@ -11817,6 +11854,7 @@ export class LibraryManager {
             summaryEl.textContent = video.summary || video.description || "Nenhum resumo ou metadado gerado para esta mídia.";
         }
         this.mostrarAvisoResumoDesatualizado(video);
+        this.mostrarAvisoCopia(video);
 
         const warnBox = document.getElementById("inspector-warning-box");
         const warnText = document.getElementById("inspector-warning-text");

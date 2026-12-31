@@ -11,6 +11,7 @@ from src.db.connection import get_db
 from src.db.repositories.media import MediaRepository
 from src.core.tasks import TASK_MANAGER
 from src.core.exceptions import IngestError
+from src.media import proxy_cortado
 from src.media.ffmpeg import get_media_metadata, generate_video_proxy, extract_thumbnail_frame, extract_frame
 from src.media.image_processing import generate_photo_proxy, generate_photo_proxy_com_parametros
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
@@ -397,6 +398,16 @@ class IngestService:
         )
         if not ok or not tmp.exists() or tmp.stat().st_size == 0:
             return False
+        # O ffmpeg sai com código 0 mesmo quando a leitura do original para no meio
+        aviso = proxy_cortado.avaliar(duration, proxy_cortado.medir(tmp), linha.get("natureza"))
+        if aviso:
+            print(f"[Proxy] video {video_id} ({original_path.name}): {aviso['mensagem']}")
+            antiga = proxy_cortado.medir(proxy_path)
+            if aviso["estado"] == "ilegivel" or (
+                    antiga and not proxy_cortado.avaliar(duration, antiga, linha.get("natureza"))):
+                # Nunca trocar uma cópia inteira por uma cortada, nem publicar o que não abre
+                tmp.unlink(missing_ok=True)
+                return False
         for tentativa in range(10):
             try:
                 os.replace(tmp, proxy_path)

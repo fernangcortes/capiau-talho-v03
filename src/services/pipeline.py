@@ -40,7 +40,8 @@ GENERIC_TAG_BLOCKLIST = {
 }
 from src.db.repositories.entities import EntityRepository, is_identifying_name
 from src.nlp.json_parser import extract_json_from_markdown
-from src.media.ffmpeg import extract_audio_mono, extract_frame, get_media_metadata, has_audio_stream, midia_legivel, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
+from src.media import proxy_cortado
+from src.media.ffmpeg import extract_audio_mono, extract_frame, has_audio_stream, midia_legivel, quadro_preto, FILTRO_AUDIO_NO_RELOGIO_DO_ARQUIVO
 from src.media.natureza import NATUREZA_AUDIO, detectar_natureza
 from src.search.semantic import SemanticSearch
 from src.vision.face_engine import process_video_frame_faces, process_photo_faces
@@ -587,17 +588,19 @@ class PipelineService:
         """O original; com o HD desligado, a cópia local, desde que esteja inteira.
 
         Cópia cortada daria uma transcrição pela metade, ou um "sem fala" falso, sem ninguém notar."""
-        if video_path.exists():
+        proxy = proxy_cortado.caminho(video_id)
+        # A visão com o HD desligado já chega aqui com a própria cópia: ela também é conferida
+        if video_path.exists() and video_path != proxy:
             return video_path
-        proxy = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
         if not proxy.exists():
             raise PipelineError(f"Arquivo não encontrado: {video_path.name}")
         with get_db() as conn:
             video = MediaRepository.get_video(conn, video_id) or {}
-        original, copia = float(video.get("duration") or 0), float(get_media_metadata(proxy).get("duration") or 0)
-        if copia < original - max(1.0, original * 0.02):
+        # Para a fala vale a duração do arquivo, não a da imagem
+        aviso = proxy_cortado.avaliar(video.get("duration") or 0, proxy_cortado.medir(proxy), NATUREZA_AUDIO)
+        if aviso:
             raise PipelineError(f"Original não encontrado e a cópia local está cortada "
-                                f"({copia:.0f} s de {original:.0f} s): {video_path.name}")
+                                f"({aviso['copia_s']:.0f} s de {aviso['original_s']:.0f} s): {video_path.name}")
         return proxy
 
     @staticmethod
@@ -857,6 +860,24 @@ class PipelineService:
             print(f"[Vision] Original ilegível/ausente ({filepath.name}); usando proxy 720p do vídeo {video_id}.")
             return proxy_path
         return filepath
+
+    @staticmethod
+    def _limites_da_copia(video: Dict[str, Any], fonte: Path) -> tuple:
+        """(fonte dos planos, até onde há imagem na fonte dos quadros, aviso da cópia ou None).
+
+        Cópia cortada não serve para achar planos quando o original está à mão: a análise
+        pararia no meio sem avisar. Se a própria cópia é a fonte, nenhum quadro é pedido
+        depois do fim dela.
+        """
+        duracao = float(video.get("duration") or 0.0)
+        proxy = proxy_cortado.caminho(video["id"])
+        medida = proxy_cortado.medir(proxy)
+        aviso = proxy_cortado.avaliar(duracao, medida, video.get("natureza"))
+        if fonte != proxy:
+            return (proxy if medida and not aviso else fonte), duracao, None
+        if medida and medida.imagem > 0:
+            duracao = min(duracao, medida.imagem) if duracao > 0 else medida.imagem
+        return fonte, duracao, aviso
 
     @staticmethod
     def _subsample_uniform(jobs: List[Dict[str, Any]], max_frames: int) -> List[Dict[str, Any]]:
@@ -1166,16 +1187,19 @@ class PipelineService:
                 saida.update(resultado="audio",
                              categoria=PipelineService._categoria_do_audio(video_id, fonte, project_id, duration))
                 return saida
+            fonte_planos, fim_imagem, aviso_copia = PipelineService._limites_da_copia(video, fonte)
+            if aviso_copia and aviso_copia["estado"] == "ilegivel":
+                saida.update(resultado="falhou", motivo=aviso_copia["mensagem"])
+                return saida
             PipelineService._transcrever_antes_da_triagem(video_id, fonte)
             saida["transcreveu"] = not tinha_fala and PipelineService._tem_transcricao(video_id)
-            proxy = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
-            shots = PipelineService._detectar_planos(project_id, proxy if proxy.exists() else fonte)
+            shots = PipelineService._detectar_planos(project_id, fonte_planos)
             saida["laya"] = PipelineService.triage_system1(video_id, filepath, duration, project_id)
             if saida["laya"]:
                 # Laya no modo 'decide' já gravou a categoria: a visão não é chamada
                 saida.update(resultado="laya", categoria=saida["laya"])
                 return saida
-            triagem = PipelineService.triage_video(video_id, fonte, duration, project_id, shots=shots)
+            triagem = PipelineService.triage_video(video_id, fonte, fim_imagem, project_id, shots=shots)
             saida.update(resultado="triado" if triagem else "falhou", **triagem)
             saida["laya"] = PipelineService._categoria_laya(video_id)
             return saida
@@ -1211,6 +1235,18 @@ class PipelineService:
         if PipelineService._conferir_natureza(video_id, frame_source, video.get('natureza')) == NATUREZA_AUDIO:
             return PipelineService._analisar_material_audio(video_id, frame_source, project_id, finalizar, duration)
 
+        fonte_planos, fim_imagem, aviso_copia = PipelineService._limites_da_copia(video, frame_source)
+        if aviso_copia:
+            TASK_MANAGER.add_log(str(video_id), f"[WARN] {aviso_copia['mensagem']} Original não encontrado.", "WARN")
+            if aviso_copia["estado"] == "ilegivel":
+                # Antes de limpar o índice: a análise que já existe continua valendo
+                with get_db() as conn:
+                    MediaRepository.update_video_status(
+                        conn, video_id, 'error',
+                        error_message=f"Análise não feita: o original não foi encontrado. {aviso_copia['mensagem']}")
+                TASK_MANAGER.update_progress(str(video_id), 0.0, "failed", task_type="vision")
+                return False
+
         # Fala primeiro: a Laya (sombra) e a triagem por visão leem a transcrição
         PipelineService._transcrever_antes_da_triagem(video_id, frame_source)
 
@@ -1218,13 +1254,13 @@ class PipelineService:
         proxy_path = CONFIG.PROXIES_DIR / f"proxy_vid_{video_id}.mp4"
         shots = None
         if not category:
-            shots = PipelineService._detectar_planos(project_id, proxy_path if proxy_path.exists() else frame_source)
+            shots = PipelineService._detectar_planos(project_id, fonte_planos)
 
         # Triagem antes da varredura: categoria (Eixo A) + título curto + video_type por conteúdo
         if not category:
             category = PipelineService.triage_system1(video_id, filepath, duration, project_id)
         if not category:
-            triage = PipelineService.triage_video(video_id, frame_source, duration, project_id, shots=shots)
+            triage = PipelineService.triage_video(video_id, frame_source, fim_imagem, project_id, shots=shots)
             category = triage.get("categoria") or None
 
         # Reanálise limpa: remove vetores antigos deste vídeo (texto + imagem) para
@@ -1245,7 +1281,7 @@ class PipelineService:
         interval = S.get("vision.frame_interval")
         # Teto de custo (segurança): a cadência de cobertura é ~1 frame/interval; a folga
         # absorve os frames extras alinhados às fronteiras dos shots sem cortar a cobertura.
-        max_frames = max(4, int(np.ceil(duration / interval)) + 8) if interval > 0 else 8
+        max_frames = max(4, int(np.ceil(fim_imagem / interval)) + 8) if interval > 0 else 8
 
         # Perfil de esforço (E2.C1): a categoria da triagem decide quanta análise cara
         # este material merece. Sem categoria, o perfil é o completo (comportamento antigo).
@@ -1279,8 +1315,8 @@ class PipelineService:
             try:
                 from src.vision.segmentation import segment_video
                 # Segmentação é decode pesado e independe de resolução: roda no proxy
-                # 720p (rápido) quando existir, senão na fonte dos keyframes.
-                seg_source = proxy_path if proxy_path.exists() else frame_source
+                # 720p (rápido) quando existir inteiro, senão na fonte dos keyframes.
+                seg_source = fonte_planos
                 # Método de deriva dos beats: HSV (rápido, default) ou CLIP (preciso, lento).
                 # O override tem prioridade sobre o setting (usado na reanálise sob demanda).
                 chosen_embedder = beat_embedder or S.get("segment.beat_embedder")
@@ -1292,7 +1328,7 @@ class PipelineService:
                     except Exception as clip_err:
                         print(f"[Vision] CLIP indisponível para beats (usando HSV): {clip_err}")
                 segments = segment_video(
-                    seg_source, duration,
+                    seg_source, fim_imagem,
                     detect_threshold=S.get("segment.detect_threshold"),
                     min_beat_shot_s=S.get("segment.min_beat_shot_s"),
                     sample_interval_s=S.get("segment.beat_sample_interval_s"),
@@ -1310,13 +1346,13 @@ class PipelineService:
                         conn.commit()
                     min_gap = S.get("segment.min_keyframe_gap_s")
                     frame_jobs = PipelineService._plan_keyframes(
-                        segments, duration, interval, min_gap, max_frames,
+                        segments, fim_imagem, interval, min_gap, max_frames,
                         coverage_floor=profile.coverage_floor,
                     )
                     cobertura = f"cobertura <={interval}s, " if profile.coverage_floor else "1 keyframe/segmento, "
                     seg_log = (f"[Vision] Vídeo {video_id}: {len(segments)} segmentos -> {len(frame_jobs)} keyframes "
                                f"({cobertura}min {min_gap}s, esforco '{profile.effort}', "
-                               f"baseline {max(1, int(duration / interval) + 1)})")
+                               f"baseline {max(1, int(fim_imagem / interval) + 1)})")
             except Exception as seg_err:
                 print(f"[Vision] Falha na segmentação do vídeo {video_id}, usando relógio fixo: {seg_err}")
                 frame_jobs = []
@@ -1329,8 +1365,8 @@ class PipelineService:
         if not frame_jobs:
             # Fallback: relógio fixo legado (frame a cada N segundos)
             t = 0.0
-            while t < duration:
-                frame_jobs.append({"timestamp": t, "start": t, "end": min(t + interval, duration)})
+            while t < fim_imagem:
+                frame_jobs.append({"timestamp": t, "start": t, "end": min(t + interval, fim_imagem)})
                 t += interval
             # O teto do perfil vale também aqui: sem isto, uma falha de segmentação
             # devolveria um vídeo 'cotidiano' ao custo cheio sem ninguém perceber
@@ -1526,7 +1562,12 @@ class PipelineService:
                         print(f"[Vision] Falha na atribuição incremental de temas: {theme_err}")
 
             with get_db() as conn:
-                warn_msg = f"Aviso: {failed_frames} de {total_jobs} quadros falharam na análise visual." if failed_frames > 0 else None
+                avisos = [f"Aviso: {failed_frames} de {total_jobs} quadros falharam na análise visual."] if failed_frames > 0 else []
+                if aviso_copia:
+                    avisos.append(f"Análise parcial: só os primeiros {proxy_cortado.relogio(aviso_copia['copia_s'])} de "
+                                  f"{proxy_cortado.relogio(aviso_copia['original_s'])} foram vistos. "
+                                  "A cópia de trabalho está cortada e o original não foi encontrado.")
+                warn_msg = " ".join(avisos) or None
                 MediaRepository.update_video_status(conn, video_id, 'analyzed', error_message=warn_msg)
             TASK_MANAGER.update_progress(str(video_id), 100.0, "finished", task_type="vision")
             return True
