@@ -120,7 +120,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Ingestão | Biblioteca em árvore, modo galeria, scroll peeker e smart bins | Estável |
 | Transcrição | Transcrição na nuvem (AssemblyAI; Deepgram Nova-3 como alternativa) com diarização | Estável |
 | Transcrição | Edição por texto e assistente de diarização com waveform e desambiguação facial | Beta |
-| Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR e selo `FALA SOBREPOSTA` no Índice | Beta |
+| Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR com botão **Realinhar** (por fala ou vídeo inteiro, também pelo proxy) e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
 | Transcrição | **Inserir fala na agulha ou no fim** (`4F` mini-item, `06c2873`): modos `ripple` (empurrar), `overwrite` (sobrescrever) e `end` (no fim) no HUD, bolha e menu de contexto, com Sync Lock e `link_id` | Beta *(rev. `T4` pendente)* |
 | Transcrição | **Vocabulário do Projeto (`4G`, `06c2873`)**: créditos (`doc_type='credits'`), `Referência (fora do projeto)`, revisão/desfazer em `transcript_correcao`, Whisper `initial_prompt`, Parakeet hotwords opt-in (`asr.parakeet_hotwords`), `vocabularioUI.js` e 7 rotas `/api/vocabulario/*` | Beta *(rev. `T4` pendente)* |

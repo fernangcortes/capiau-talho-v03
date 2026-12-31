@@ -43,7 +43,7 @@ Todas as frentes do Trem 2 abaixo foram concluídas e todos os hotspots **`H1–
 | `wt-2b-audio` / `feat/2b-audio-completo` | **2B** ✅ Integrado na `main` (`4d0f65e`; revisão `T4` backend `a6b92eb`; pendências `H1`/`H2` liberadas pós-`4B`) | `D4` | `H1`, `H2` liberados | *(concluído e worktree removida)* |
 | `wt-2d-abas` / `feat/2d-multi-timelines` | **2D** ✅ Integrado na `main` (`8afde06`; rev. `T4` `ba7ad7d`/`cd6e9a2`/`e19ff33`/`c9c2eed`) | `D3` | `H2`, `renderCache.js` liberados | *(concluído pós-merge na `main`)* |
 | `wt-4b-legendas` / `feat/4b-legendas` | **4B** ✅ Integrado na `main` (`9785ae5`; rev. `T4` lotes 1–4 OK: `cbf3e56`, `c69bf58`, `e57c55f`, `8d71629`) | `D2/D3` | `H1`, `H2`, `H4`, `H5`, `H6` liberados | *(concluído; worktree preservada para remoção opcional)* |
-| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`; revisão `T4` lote sem conflito `8f76089`; M5/M9 `6df44f0`; pendências `H4`/`H5` liberadas pós-`4B`) | `D3` | `H4`, `H5` liberados | *(concluído pós-merge na `main`)* |
+| `wt-4c-parakeet` / `feat/4c-parakeet` | **4C** ✅ Integrado na `main` (`ea752a2`; revisão `T4` lote sem conflito `8f76089`; M5/M9 `6df44f0`; pendências `H4` em `0808d66` e `H5` em `c2a861e`) | `D3` | `H4`, `H5` liberados | *(concluído pós-merge na `main`)* |
 | `wt-4a-cor-g2` / `feat/4a-cor-g2` | **4A** ✅ Integrado na `main` (`56115a8`, revisão `T4` `fd93a24`, docs `45d5e53`) | `D3/D4` | `H5`, `H6` liberados | *(concluído pós-merge na `main`)* |
 
 > **Notas operacionais:**

@@ -26,6 +26,14 @@
 - **Ganho medido na edição manual de fala (`clipe #23`, correção `"essa sala"` → `"aquela salinha,"`):**
   - Distribuição linear antiga (`edit_dialogue_segment`): erro médio **`0,2964 s`** (máx **`0,560 s`**).
   - Realinhamento **`lcs_energia`**: erro médio **`0,0116 s`** (máx **`0,162 s`**) — **redução de 96,1% no erro de timestamp**.
+- **Correção do Nível 2 em 31/12/2026 (`2eeb532`):** até essa data, o `ctc_ptbr` não ouvia o áudio. O vocabulário do modelo só tem maiúsculas e o código procurava minúsculas; sem achar letras, dividia o tempo pelo tamanho das palavras. O símbolo de silêncio do CTC também estava errado (`1` do tokenizador, em vez de `0` da configuração do modelo).
+
+  Diferença do início das palavras para os tempos da transcrição (mediana, em segundos; 16 palavras por vídeo, lidas do proxy). A referência é a transcrição atual, não um gabarito humano:
+
+  | Vídeo | `57` | `150` | `216` | `262` | `384` | `454` |
+  |---|---|---|---|---|---|---|
+  | Antes | `0,45` | `0,22` | `0,26` | `0,62` | `0,16` | `0,75` |
+  | Depois | `0,03` | `0,03` | `0,09` | `0,23` | `0,06` | `0,13` |
 
 ---
 
