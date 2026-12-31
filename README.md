@@ -123,6 +123,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Transcrição | ASR local: **NVIDIA Parakeet TDT 0.6B v3** (`sherpa-onnx`, 670 MB, ~13–15× tempo real em entrevistas limpas), alinhamento forçado PT-BR com botão **Realinhar** (por fala ou vídeo inteiro, também pelo proxy) e selo `FALA SOBREPOSTA` no Índice | Beta |
 | Transcrição | Outros ASR locais (Whisper, NVIDIA Canary, SenseVoice): lentos em máquinas fracas | Experimental |
 | Transcrição | **Inserir fala na agulha ou no fim** (`4F` mini-item, `06c2873`): modos `ripple` (empurrar), `overwrite` (sobrescrever) e `end` (no fim) no HUD, bolha e menu de contexto, com Sync Lock e `link_id` | Beta *(rev. `T4` pendente)* |
+| Transcrição | Falas em uma linha (aba **Falas**, aba **Legenda** com edição por teclado e Vocabulário), falas simultâneas empilhadas ou lado a lado | Beta |
 | Transcrição | **Vocabulário do Projeto (`4G`, `06c2873`)**: créditos (`doc_type='credits'`), `Referência (fora do projeto)`, revisão/desfazer em `transcript_correcao`, Whisper `initial_prompt`, Parakeet hotwords opt-in (`asr.parakeet_hotwords`), `vocabularioUI.js` e 7 rotas `/api/vocabulario/*` | Beta *(rev. `T4` pendente)* |
 | Visão e rostos | Segmentação por shots e beats, títulos executivos e descrição por IA (OpenRouter) | Estável |
 | Visão e rostos | Gemini direto no Google (chave do AI Studio, com volta à OpenRouter se falhar) e fotos em lote pela metade do preço | Beta |
@@ -138,6 +139,7 @@ recurso estão na [Wiki](https://github.com/fernangcortes/capiau-talho-v03/wiki)
 | Timeline e NLE | Timeline multipista: gaps, ripple/lift/extract, snapping, Sync Lock, J/L-cuts, marcadores, color labels | Estável |
 | Timeline e NLE | Ferramentas: lâmina, slip, slide, rolling, rate stretch, mão, zoom, seleção por caixa | Estável |
 | Timeline e NLE | Montagem de 3 pontos (Insert e Overwrite), Match Frame bidirecional, subclipes, replace edit, freeze frame | Estável |
+| Timeline e NLE | **Arrastar para a timeline**: clipes, falas, palavras selecionadas e resultados da Busca, com entrada conforme o lugar (empurrar, sobrescrever, por cima, encaixar ou só o som) e prévia na pista | Beta |
 | Timeline e NLE | Trava de pista com cadeado (`Shift+L`), margens de segurança e máscaras de aspecto no Program Player | Estável |
 | Timeline e NLE | Player que compõe todas as pistas de vídeo, reverso e render cache preservado no desfazer/refazer | Estável |
 | Timeline e NLE | Diálogos próprios no estilo NLE, workspaces, dock de painéis, janelas destacáveis e keymap com 6 perfis | Estável |

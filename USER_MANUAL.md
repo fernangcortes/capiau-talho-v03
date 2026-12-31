@@ -33,6 +33,10 @@ Bem-vindo ao **CapIAu-Talho Making Of Editor**. Este guia mostra, passo a passo,
 
 | Novidade | O que muda para você | Onde ler |
 |---|---|---|
+| **Arrastar para a timeline ficou mais esperto** | O lugar em que você solta decide como o trecho entra: empurra na emenda, sobrescreve no meio do clipe, vai por cima ou leva só o som. A prévia mostra antes, e um `Ctrl+Z` desfaz tudo. | [5.3](#53-soltar-mídia-e-falas-na-timeline) |
+| **Falas e resultados da Busca também se arrastam** | Segure uma fala, as palavras selecionadas ou um resultado da Busca e leve direto para a pista. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
+| **Mais falas na tela** | Cada fala ocupa uma linha, na aba **Falas**, na aba **Legenda**, no Vocabulário, nos capítulos e na Busca. As falas simultâneas podem ficar lado a lado, e a Busca pode esconder porcentagem, falante e título. | [2.2](#22-transcrição-e-diarização-de-entrevistas), [2.5](#25-busca-semântica-híbrida-e-controles-de-playlist) |
+| **Corrigir falas sem tirar a mão do teclado** | Na aba **Legenda**, `Enter` salva e vai para a próxima fala, e `Ctrl+Enter` divide no cursor. | [9.1](#91-inspetor-de-mídia-integrado) |
 | **Botão Realinhar** | Quando as palavras não batem com o som, **Realinhar** acerta os tempos de uma fala ou do vídeo inteiro, mesmo com o HD dos originais desligado. O texto que você digitou e ainda não salvou continua na tela. | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
 | **Vocabulário do Projeto (`4G`, `06c2873`)** | Revisão e desfazer (`transcript_correcao`), aviso `NOME_SUSPEITO` nas legendas e no Índice, painel `vocabularioUI.js`, 6 regras de estilo em fonte única (`src/legendas/regras_estilo.json`), Whisper `initial_prompt`, Parakeet hotwords opt-in (`asr.parakeet_hotwords`), opção `Referência (fora do projeto)`, 7 rotas `/api/vocabulario/*` e MCP `revisar_nomes`/`aplicar_correcao_nome` (`lite = 12`, `full = 34`). **Validado com evidências; falta revisão cruzada `T4` no Claude Code.** | [2.2](#22-transcrição-e-diarização-de-entrevistas), [4.3](#43-nomes-e-apelidos-do-elenco), [17](#17-gerador-e-editor-de-títulos-legendas-e-cartelas), [20](#20-agentes-externos-mcp-e-webmcp) |
 | **Inserir fala na agulha ou no fim (`4F`, `06c2873`)** | Ao selecionar palavras na transcrição, o HUD oferece **Na agulha** (`ripple`), **Sobrescrever** (`overwrite`) e **No fim** (`end`), lembrando sua escolha (`localStorage["capiau.speechInsertMode"]`). O botão da bolha, o duplo clique e o menu de contexto respeitam o modo salvo, com Sync Lock e `link_id`. **Validado com evidências; falta revisão cruzada `T4` no Claude Code.** | [2.2](#22-transcrição-e-diarização-de-entrevistas) |
@@ -175,6 +179,9 @@ Para a IA classificar seus clipes logo na ingestão:
    - **Dividir falas:** clique duas vezes em qualquer ponto da onda para dividir a fala naquele instante. O player navega direto para o trecho.
    - **Atribuição rápida de rosto:** o inspetor detecta quem aparece no vídeo naquele trecho e sugere o nome em um menu suspenso, para você corrigir o falante com um clique.
 7. **Nomes certos na fala (`4G`, `06c2873` — revisão `T4` pendente).** Os nomes, apelidos e personagens do projeto vão junto com o áudio para a AssemblyAI, o Deepgram e o Whisper local (`initial_prompt`, ligado por padrão); no Parakeet local, os hotwords são opt-in (`asr.parakeet_hotwords = False`, com `bpe.vocab` e `modified_beam_search`). Na AssemblyAI, isso custa mais US$ 0,05 por hora de áudio; para desligar, use *Configurações > Ensinar os nomes do projeto ao transcritor*. Depois, com qualquer motor, o Talho confere a grafia sem custo e mantém o histórico em `transcript_correcao` (`regra`/`nivel`), com **desfazer** (1→1 e N→1) e revisão no painel **Falas** (`vocabularioUI.js`) ou via MCP (`revisar_nomes` e `aplicar_correcao_nome`). **Inserir fala na timeline (`4F`, `06c2873`):** ao selecionar palavras na transcrição, o HUD (`#transcript-selection-hud`) oferece **Na agulha** (empurrar/`ripple`), **Sobrescrever** (`overwrite`) e **No fim** (`end`), persistidos em `localStorage["capiau.speechInsertMode"]` (padrão `ripple`) e disponíveis também na bolha, no duplo clique e no menu de contexto (`#ctx-insert-ripple`/`overwrite`/`end`), com Sync Lock e `link_id`.
+   - **Vocabulário:** a faixa no alto da aba **Falas** começa recolhida e mostra quantos nomes há para conferir. Aberta, cada nome ocupa uma linha, com **Aqui**, **Todas**, **Manter** e **Não é nome**. A fala muda na lista assim que o Talho grava a decisão.
+   - **Arrastar uma fala para a timeline:** segure pelo tempo, pelo nome do falante ou pelo ícone de inserir, e arraste. Pelo texto, segure um instante antes de mover, porque arrastar direto seleciona palavras. Com palavras já selecionadas, o arraste leva só elas. O lugar onde você solta decide como a fala entra (veja [5.3](#53-soltar-mídia-e-falas-na-timeline)).
+   - **Falas simultâneas:** ficam uma embaixo da outra, com a pista de áudio indicada (A1 ou A2). Quando o vídeo tem alguma, aparece no topo da aba o botão de duas colunas, que as põe lado a lado. A escolha fica guardada.
 8. **Painel vazio, com o motivo.** Quando não há texto, o painel diz por quê:
    - **Sem fala** ou **sem áudio:** o vídeo já foi conferido e não volta para a fila do lote. Se o detector de voz se enganou, clique em **Transcrever mesmo assim**.
    - **A transcrição falhou:** o painel mostra o erro e o botão **Tentar de novo**. O vídeo continua na fila.
@@ -255,6 +262,8 @@ O que vale para todas:
 
 - **Agrupamento por arquivo.** Os resultados são deduplicados por mídia. Ocorrências adicionais do mesmo vídeo ficam numa seção expansível sob o cartão principal (**Ver mais ocorrências**).
 - **Roteiro e outros documentos (`5J`, `06c2873` — revisão `T4` pendente).** Na busca por significado, use o filtro **Documentos** para listar trechos de roteiro (`script`), créditos (`credits`), pauta (`outline`), ficha técnica ou notas. O cartão mostra o tipo, o nome do arquivo e **Ver mais ocorrências** (`other_occurrences`) para outros trechos do mesmo documento. Clicar no cartão (ou nos cards da aba **Docs** e em links `doc_id:` no Chat) abre a nova aba acoplável **Leitor** (`8` abas laterais / `12` totais) já posicionada e com o trecho destacado, índice lateral de cenas (que recolhe sozinho em painéis `< 480px`), busca interna (`Ctrl+F`) e botão de copiar trecho.
+- **O que cada resultado mostra.** O botão de ajustes, ao lado de **Abrir fotos**, liga e desliga **Porcentagem**, **Falante** e **Título**. Sem falante e título, a fala começa na mesma linha do tempo e cabem mais resultados. A escolha fica guardada.
+- **Arrastar para a timeline.** Falas, cenas e fotos da lista podem ser arrastadas direto para uma pista (veja [5.3](#53-soltar-mídia-e-falas-na-timeline)).
 - **Pré-visualização ao passar o mouse.** Após 400 ms sobre um resultado, aparece um popover com um loop mudo de 5 segundos do trecho (ou a foto).
 - **Playlist e autoplay.** No topo dos resultados há os botões Retroceder, Autoplay e Avançar. Clicar em um cartão o destaca e ativa a playlist. No Autoplay, os vídeos tocam nos pontos certos e passam sozinhos ao próximo; as fotos ficam 4 segundos dentro da área do player.
 - **Abrir fotos no player.** Marque **Abrir fotos no player de vídeo** (na aba de fotos da biblioteca ou na barra de opções da busca; as duas caixas ficam sincronizadas) para que o clique em uma foto abra no player, e não no visualizador.
@@ -358,7 +367,7 @@ O CapIAu-Talho usa a organização clássica por pistas dos editores profissiona
 
 ### 5.1 Posicionamento livre
 
-- Cada clipe tem posição temporal absoluta. Arrastar um vídeo ou foto para a timeline o coloca exatamente onde você soltou, o que permite criar pausas e respiros naturais.
+- Cada clipe tem posição temporal absoluta. Solto num espaço vazio, um vídeo ou foto fica onde você o deixou, o que permite criar pausas e respiros naturais. Perto do fim de um clipe, ele cola nesse clipe.
 - Vídeos e fotos em V2 sobrepõem visualmente o material de V1 nos trechos correspondentes.
 
 ### 5.2 Gaps como objetos selecionáveis
@@ -366,10 +375,26 @@ O CapIAu-Talho usa a organização clássica por pistas dos editores profissiona
 - Clique em qualquer espaço vazio entre clipes para selecionar o **gap**; ele fica com um retângulo tracejado ciano.
 - Com o gap selecionado, `Delete` ou `Backspace` elimina o espaço: os clipes seguintes, nas pistas com Sync Lock ativo, avançam para fechar o buraco.
 
-### 5.3 Overwrite e ripple insert
+### 5.3 Soltar mídia e falas na timeline
 
-- **Arraste padrão (overwrite / livre):** mover um clipe ou soltar uma mídia da biblioteca o posiciona onde está o cursor, respeitando o snapping, sem empurrar os clipes à direita.
-- **Modo inserção (`Ctrl` + arrastar ou soltar):** com `Ctrl` (`Cmd` no Mac) pressionado, aparece uma linha guia vertical roxa com setas. Ao soltar, o **ripple insert** abre espaço e empurra os clipes posteriores na pista de destino e nas pistas com Sync Lock ativo. Um clipe que atravessa o ponto é dividido.
+Vale para clipes e fotos da biblioteca, falas, palavras selecionadas e resultados da Busca. O trecho segue o mouse num cartão pequeno e, sobre a timeline, a prévia aparece na própria pista, com uma etiqueta dizendo o que vai acontecer. O lugar decide:
+
+| Onde você solta | Etiqueta | O que acontece |
+|---|---|---|
+| Perto de uma emenda ou do começo de um clipe | **Empurrar** | Abre espaço ali e empurra os clipes seguintes, também nas pistas com Sync Lock ativo |
+| No meio de um clipe | **Sobrescrever** | Cobre aquele trecho, a imagem e o som |
+| Na parte de cima de um clipe | **Por cima** | Vai para a pista de vídeo livre mais próxima acima; se não houver, cria uma |
+| Num espaço vazio | **Encaixar** ou **Na sequência** | Fica ali; logo depois de um clipe, cola nele |
+| Num espaço vazio menor que o trecho | **Empurrar** | Não cabe: entra na ponta mais próxima do espaço e empurra os clipes seguintes |
+| Numa pista de áudio | **só o som** | Entra o som, sem a imagem |
+
+- **Teclas:** `Ctrl` (`Cmd` no Mac) sempre empurra e divide o clipe que atravessa o ponto; `Shift` sempre sobrescreve; `Alt` sobre um clipe troca a mídia dele (veja [5.23](#523-substituição-de-clipe-replace-edit)).
+- **Modo da barra:** se você escolheu **Sobrescrita** ou **Inserção Ripple** no botão da ferramenta de seleção, esse modo vale em qualquer lugar.
+- **O som nunca cai sobre outro som.** Se a pista de áudio está ocupada, ele vai para outra livre, ou para uma nova.
+- **Foto sobre uma fala** cobre só a imagem; o som continua.
+- **Um `Ctrl+Z`** desfaz tudo, inclusive a pista criada e o que foi coberto.
+
+**Mover um clipe que já está na timeline** é outra coisa: sem tecla, ele para no vizinho; com `Shift`, sobrescreve; com `Ctrl`, empurra.
 
 ### 5.4 Snapping magnético
 
@@ -835,7 +860,16 @@ O Inspetor de Mídia, no menu lateral esquerdo, serve para decupagens e análise
 - **Abrir.** Com uma mídia selecionada na biblioteca (ou com o Source Player em foco), pressione `A` ou clique no cartão ou item da lista. A barra direita se oculta, a esquerda se expande e o **Source Player** é maximizado para a inspeção.
 - **Abas:**
   - **Índice:** resumos da IA e capítulos navegáveis.
-  - **Legenda:** transcrição por falante, com menu para trocar falantes ou criar novos, função para dividir diálogos na agulha e botão **Realinhar** (veja a seção [2.2](#22-transcrição-e-diarização-de-entrevistas)).
+  - **Legenda:** transcrição por falante, uma fala por linha, com menu para trocar falantes ou criar novos, função para dividir diálogos na agulha e botão **Realinhar** (veja a seção [2.2](#22-transcrição-e-diarização-de-entrevistas)). As teclas, dentro do texto de uma fala:
+
+    | Tecla | O que faz |
+    |---|---|
+    | `Enter` | Salva e vai para a próxima fala |
+    | `Ctrl+Enter` | Divide a fala no cursor |
+    | `Esc` | Desfaz o que não foi salvo |
+    | `↑` e `↓` | No começo ou no fim do texto, trocam de fala |
+
+    Uma fala alterada e ainda não salva fica marcada em âmbar.
   - **Temas:** adicione e remova temas diretamente e filtre trechos com In/Out capturados em tempo real.
   - **Rostos:** galeria de rostos detectados com marcações de tempo e campos para rotular e desambiguar as pessoas.
   - **IA:** gatilhos rápidos para transcrição, visão e rostos de uma mídia individual.
@@ -914,7 +948,7 @@ No modo galeria da biblioteca, passar o mouse sobre um cartão já toca uma pré
    | `Ctrl+Alt` + duplo clique | Sobreposição na pista superior livre (ex.: V2 / B-roll), na agulha |
 
 2. **Botão direito › Adicionar à Timeline.** Mostra as mesmas opções com seus atalhos. Se há um clipe selecionado na timeline, aparece também **Substituir Clipe Selecionado**. Clicar no item principal faz a inserção padrão no final.
-3. **Arrastar e soltar.** Arraste qualquer vídeo ou foto para a pista desejada (com `Ctrl` no soltar, vira ripple insert).
+3. **Arrastar e soltar.** Arraste qualquer vídeo ou foto para a pista. O lugar onde você solta decide como ele entra (veja [5.3](#53-soltar-mídia-e-falas-na-timeline)).
 4. **Fotos.** Passe o mouse sobre uma miniatura de foto e clique no botão `+` para inserir como still (5 s por padrão) na agulha.
 
 ### 9.6 Janelas destacadas em vários monitores
