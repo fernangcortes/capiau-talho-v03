@@ -33,7 +33,7 @@ export function formatRealignFeedback(resp) {
     const mode = resp?.mode;
     const aviso = typeof resp?.aviso === "string" && resp.aviso.trim() ? resp.aviso.trim() : "";
     if (mode === "inalterado") {
-        const base = "Áudio original inacessível no disco — tempos mantidos sem alteração.";
+        const base = "Áudio não encontrado (nem o original nem o proxy local). Tempos mantidos sem alteração.";
         return {
             ok: false,
             toastType: "warning",

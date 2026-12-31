@@ -976,12 +976,21 @@ def _tem_analise_pronta(video: Dict[str, Any]) -> bool:
     return any((video.get(c) or "").strip() for c in ("summary", "description", "tags")) or bool(video.get("esforco_analisado"))
 
 
+def _audio_do_video(video: Optional[Dict[str, Any]]) -> Optional[Path]:
+    """Arquivo de onde ouvir a fala: o original ou, com o HD desligado, o proxy local."""
+    if not video:
+        return None
+    from src.media.audio_waveform import resolve_media_path
+
+    return resolve_media_path(int(video["id"]), video.get("filepath") or "", video.get("filename") or "")
+
+
 @router.post("/api/video/{video_id}/edit-dialogue", dependencies=[Depends(require_local_auth)])
 def edit_dialogue(video_id: int, payload: EditDialoguePayload, conn: sqlite3.Connection = Depends(get_db_conn)):
     """Atualiza o diálogo em um trecho específico com realinhamento e re-indexa no Qdrant."""
     try:
         video = MediaRepository.get_video(conn, video_id)
-        audio_path = Path(video["filepath"]) if video and video.get("filepath") else None
+        audio_path = _audio_do_video(video)
         texto_antes = marca_desatualizada.assinatura_do_texto(NarrativeRepository.get_transcript_words(conn, video_id))
         modo = NarrativeRepository.edit_dialogue_segment(
             conn,
@@ -1042,7 +1051,7 @@ def realign_transcript(
     if not trecho:
         return {"status": "success", "mode": "sem_palavras_no_trecho", "updated_words": 0}
 
-    audio_path = Path(video["filepath"]) if video.get("filepath") else None
+    audio_path = _audio_do_video(video)
     from src.transcription.alinhamento import _carregar_trecho_16k, alinhar_ctc_ptbr, refinar_bordas_por_energia
     from src.services.modelos_locais import CATALOGO, ModeloNaoBaixado, _pacotes_ok, baixado
 
@@ -1079,7 +1088,7 @@ def realign_transcript(
                 for orig, novo in zip(atualizadas, alinhadas_ctc):
                     orig["start_time"] = novo["start_time"]
                     orig["end_time"] = novo["end_time"]
-                    orig["confidence"] = novo["confidence"]
+                    # `confidence` fica como está: é da transcrição, e o texto não mudou.
                 modo = "ctc_ptbr"
             elif alinhadas_ctc is not None:
                 aviso = (

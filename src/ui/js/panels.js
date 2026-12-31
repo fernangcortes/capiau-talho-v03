@@ -2534,6 +2534,9 @@ export class PanelsManager {
                         this.closeBubbleInspector();
                     }
                 }
+                // O Inspetor de Mídia pode estar aberto no mesmo vídeo: com os tempos antigos,
+                // salvar uma fala lá deixaria palavra repetida.
+                await window.libraryInstance?.refreshInspectorDialogue?.(videoId);
                 await this._syncVideoOverlapMetadata(videoId);
                 if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
                     window.SEQUENCE_INDEX.render({ force: true });

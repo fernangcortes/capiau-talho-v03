@@ -10,6 +10,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
 
+const { coletarRascunhosDeFala, casarRascunhosDeFala, aplicarRascunhoDeFala } = await import("../src/ui/js/rascunhosFala.js");
+
 console.log("=== INICIANDO AUTOTESTE: REVISÃO T4 4C (H5 / REALIGN / FORCED ALIGNER) ===");
 
 const origRequest = CapIAuAPI.request;
@@ -148,7 +150,7 @@ try {
     );
     assert.deepEqual(
         formatRealignFeedback({ mode: "inalterado", updated_words: 4 }),
-        { ok: false, toastType: "warning", message: "Áudio original inacessível no disco — tempos mantidos sem alteração." }
+        { ok: false, toastType: "warning", message: "Áudio não encontrado (nem o original nem o proxy local). Tempos mantidos sem alteração." }
     );
     assert.deepEqual(
         formatRealignFeedback({ mode: "vazio", updated_words: 0 }),
@@ -159,6 +161,56 @@ try {
         { ok: false, toastType: "warning", message: "Nenhuma palavra encontrada nesse trecho para realinhar." }
     );
     console.log("✔ 3 passou: extractApiErrorDetail, formatDialogueAlignmentMode e formatRealignFeedback.");
+}
+
+// 6. Texto não salvo sobrevive à recarga do editor (rascunhosFala.js)
+{
+    const bloco = (fala, { texto = fala.text, falante = fala.speaker_id, salvo = false } = {}) => {
+        const el = {
+            ".txt-dialogue-text": { value: texto, defaultValue: fala.text },
+            ".sel-dialogue-speaker": { value: falante, style: {}, options: ["A", "B", "_new_"].map(value => ({ value })) },
+            ".input-new-speaker": { value: "", style: {} }
+        };
+        return { _fala: fala, dataset: salvo ? { salvo: "1" } : {}, querySelector: sel => el[sel], el };
+    };
+    const editor = blocos => ({ querySelectorAll: () => blocos });
+    const f = (text, start_time, speaker_id = "A") => ({ text, start_time, speaker_id });
+
+    // Só o que mudou e não foi salvo vira rascunho.
+    const antes = [f("Sim.", 1), f("Ola pessoal", 4), f("Sim.", 9), f("Ja salva", 12), f("Troca", 15)];
+    const rasc = coletarRascunhosDeFala(editor([
+        bloco(antes[0]),
+        bloco(antes[1], { texto: "Olá, pessoal" }),
+        bloco(antes[2], { texto: "Sim!" }),
+        bloco(antes[3], { texto: "Já salva", salvo: true }),
+        bloco(antes[4], { falante: "B" })
+    ]));
+    assert.deepEqual(rasc.map(r => [r.texto, r.falante]), [["Olá, pessoal", null], ["Sim!", null], [null, "B"]]);
+
+    // Depois do realinhamento os tempos andam; o texto repetido volta para a fala certa.
+    const depois = [f("Sim.", 1.06), f("Ola pessoal", 3.95), f("Sim.", 9.07), f("Já salva", 12), f("Troca", 15)];
+    const casados = casarRascunhosDeFala(rasc, depois);
+    assert.deepEqual([...casados.porIndice.keys()], [1, 2, 4]);
+    assert.equal(casados.orfaos.length, 0);
+
+    const novo = bloco(depois[1]);
+    aplicarRascunhoDeFala(novo, casados.porIndice.get(1));
+    assert.equal(novo.el[".txt-dialogue-text"].value, "Olá, pessoal");
+    assert.equal(novo.el[".txt-dialogue-text"].defaultValue, "Ola pessoal", "continua marcado como não salvo");
+
+    // Falante novo, que não está na lista, volta para o campo de texto.
+    const comNovo = bloco(depois[4]);
+    aplicarRascunhoDeFala(comNovo, { texto: null, falante: "Wambier" });
+    assert.equal(comNovo.el[".input-new-speaker"].value, "Wambier");
+    assert.equal(comNovo.el[".sel-dialogue-speaker"].style.display, "none");
+
+    // Fala dividida: não casa com nenhuma e vira aviso, em vez de sumir ou cair na fala errada.
+    const dividida = casarRascunhosDeFala(rasc.slice(0, 1), [f("Ola", 4), f("pessoal", 4.4, "B")]);
+    assert.equal(dividida.porIndice.size, 0);
+    assert.equal(dividida.orfaos.length, 1);
+    // Texto igual, mas longe no tempo, é outra fala.
+    assert.equal(casarRascunhosDeFala(rasc.slice(1, 2), [f("Sim.", 60)]).orfaos.length, 1);
+    console.log("✔ 4 passou: rascunho de fala volta à fala certa; fala dividida vira aviso.");
 }
 
 console.log("\n=== AUTOTESTE REVISÃO T4 4C (H5) CONCLUÍDO COM SUCESSO ===");

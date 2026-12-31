@@ -308,3 +308,38 @@ def test_realign_ctc_ok_mantem_modo_ctc(banco, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json() == {"status": "success", "mode": "ctc_ptbr", "speaker_id": "Falante A", "updated_words": 4}
     assert [round(s, 2) for _, s, _, _ in _tempos(banco)] == [1.05, 1.50, 2.05, 2.40]
+    # A nota do alinhador (0.97) não substitui a confiança da transcrição.
+    assert [c for *_, c in _tempos(banco)] == [0.9] * 4
+
+
+# -- Original no HD externo desligado: usa o proxy local -------------------------------------
+
+@pytest.mark.parametrize("tem_proxy", [True, False])
+def test_realign_e_edicao_usam_proxy_sem_o_original(banco, monkeypatch, tmp_path, tem_proxy):
+    from src.api.server import app
+
+    proxies = tmp_path / "proxies"
+    proxies.mkdir()
+    monkeypatch.setattr(CONFIG, "PROXIES_DIR", proxies)
+    monkeypatch.setattr(CONFIG, "ORIGINALS_DIR", tmp_path / "originals")
+    (tmp_path / "fala.wav").unlink()
+    proxy = proxies / "proxy_vid_1.mp4"
+    if tem_proxy:
+        proxy.write_bytes(b"x")
+    ouvidos = []
+    monkeypatch.setattr(AL, "_carregar_trecho_16k",
+                        lambda p, **k: ouvidos.append(p) or np.zeros(16000, dtype=np.float32))
+
+    class _BuscaFalsa:
+        def index_transcript_chunks(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(rota_narrativa.SemanticSearch, "get_instance", staticmethod(lambda: _BuscaFalsa()))
+    cli = TestClient(app, headers=auth_headers())
+    r = cli.post("/api/video/1/transcript/realign", json={})
+    e = cli.post("/api/video/1/edit-dialogue", json={
+        "start_time": 1.0, "end_time": 1.9, "new_text": "Ola gente", "speaker_id": "Falante A"})
+    assert (r.status_code, e.status_code) == (200, 200), (r.text, e.text)
+    assert r.json()["mode"] == ("energia" if tem_proxy else "inalterado")
+    assert e.json()["alignment_mode"] == ("lcs_energia" if tem_proxy else "lcs")
+    assert ouvidos == ([proxy, proxy] if tem_proxy else [])

@@ -1,6 +1,7 @@
 // Gerenciador visual da Biblioteca de Mídias, árvore de pastas e lightbox de fotos.
 import { STATE } from "./state.js";
 import { CapIAuAPI, extractApiErrorDetail, formatRealignFeedback, formatDialogueAlignmentMode } from "./api.js";
+import { aplicarRascunhoDeFala, casarRascunhosDeFala, coletarRascunhosDeFala } from "./rascunhosFala.js";
 import { FaceManager } from "./faces.js";
 import { parseQuery, evaluateAST, getAvailableSuggestions } from "./searchParser.js";
 import { KEYMAP_SERVICE } from "./keymapService.js";
@@ -11538,6 +11539,7 @@ export class LibraryManager {
 
     closeMediaInspector() {
         this.mediaInspectorActive = false;
+        this.inspectorDialogueVideo = null; // fechar o Inspetor descarta os rascunhos de fala
 
         const sidebarLeft = document.getElementById("sidebar-left");
         const sidebarRight = document.getElementById("sidebar-right");
@@ -12062,15 +12064,59 @@ export class LibraryManager {
         if (modal) modal.classList.remove("active");
     }
 
+    /** Recarrega as falas do Inspetor de Mídia, só se ele ainda mostra este vídeo. */
+    async refreshInspectorDialogue(videoId) {
+        const video = this.inspectorDialogueVideo;
+        if (!video || Number(video.id) !== Number(videoId)) return;
+        const editor = document.getElementById("inspector-transcript-editor");
+        await this.loadInspectorDialogue(video, { preserveScrollTop: editor ? editor.scrollTop : 0 });
+    }
+
+    /** Texto digitado cuja fala mudou ou sumiu na recarga: fica à vista para copiar, nunca some calado. */
+    _mostrarRascunhosOrfaos(editorContainer) {
+        this.inspectorDialogueOrphans.forEach(rascunho => {
+            if (rascunho.texto === null) return;
+            const aviso = document.createElement("div");
+            aviso.className = "inspector-dialogue-rascunho-orfao";
+            aviso.style.cssText = "border: 1px solid var(--color-amber, #f59e0b); border-radius: 6px; padding: var(--sp-6) var(--sp-8); font-size: var(--fs-11); color: var(--text-muted);";
+            aviso.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:var(--sp-6);">
+                    <span>Texto não salvo: a fala original mudou. Copie o que precisar.</span>
+                    <button type="button" class="btn-flat-action" style="font-size: var(--fs-9);">Descartar</button>
+                </div>
+                <textarea class="inspector-dialogue-text-area" readonly></textarea>
+            `;
+            aviso.querySelector("textarea").value = rascunho.texto;
+            aviso.querySelector("button").addEventListener("click", () => {
+                this.inspectorDialogueOrphans = this.inspectorDialogueOrphans.filter(r => r !== rascunho);
+                aviso.remove();
+            });
+            editorContainer.prepend(aviso);
+        });
+    }
+
     async loadInspectorDialogue(video, { preserveScrollTop = null } = {}) {
         const chaptersList = document.getElementById("inspector-chapters-list");
         const editorContainer = document.getElementById("inspector-transcript-editor");
+
+        // Recolhe o que foi digitado e não salvo antes de refazer o editor. Se outra recarga
+        // começar no meio desta, os rascunhos seguem pendentes e a última recarga os devolve.
+        const mesmoVideo = Number(this.inspectorDialogueVideo?.id) === Number(video.id);
+        if (!mesmoVideo) {
+            this.inspectorDialogueDrafts = [];
+            this.inspectorDialogueOrphans = [];
+        } else {
+            this.inspectorDialogueDrafts.push(...coletarRascunhosDeFala(editorContainer));
+        }
+        this.inspectorDialogueVideo = video;
+        const pedido = this.inspectorDialogueSeq = (this.inspectorDialogueSeq || 0) + 1;
         
         if (chaptersList) chaptersList.innerHTML = `<div style="font-size:var(--fs-11); color:var(--text-muted);">Carregando índice...</div>`;
         if (editorContainer) editorContainer.innerHTML = `<div style="font-size:var(--fs-11); color:var(--text-muted);">Carregando diálogos...</div>`;
 
         try {
             const data = await CapIAuAPI.fetchTranscript(video.id);
+            if (pedido !== this.inspectorDialogueSeq) return; // já há recarga mais nova
             const dialogues = data.dialogues || [];
             this.inspectorDialogueList = dialogues;
 
@@ -12131,7 +12177,6 @@ export class LibraryManager {
                         if (window.showToast) window.showToast(fb.message, fb.toastType, btnRealignAll);
                         else alert(fb.message);
                         if (ok) {
-                            const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
                             if (STATE.activeVideo?.id === video.id && window.panelsManager?.onVideoChanged) {
                                 await window.panelsManager.onVideoChanged(video);
                             }
@@ -12141,7 +12186,7 @@ export class LibraryManager {
                             if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
                                 window.SEQUENCE_INDEX.render({ force: true });
                             }
-                            await this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
+                            await this.refreshInspectorDialogue(video.id);
                         }
                     } catch (err) {
                         const errMsg = `Falha ao realinhar tempos: ${extractApiErrorDetail(err)}`;
@@ -12175,10 +12220,15 @@ export class LibraryManager {
                 } else {
                     // Carrega todos os falantes conhecidos do projeto para o dropdown
                     const speakersList = await CapIAuAPI.fetchProjectSpeakers(STATE.currentProjectId).catch(() => []);
+                    if (pedido !== this.inspectorDialogueSeq) return;
+                    const rascunhos = casarRascunhosDeFala(this.inspectorDialogueDrafts, dialogues);
+                    this.inspectorDialogueDrafts = [];
+                    this.inspectorDialogueOrphans.push(...rascunhos.orfaos);
                     
                     dialogues.forEach((d, index) => {
                         const block = document.createElement("div");
                         block.className = "inspector-dialogue-block";
+                        block._fala = d;
                         
                         const timecode = formatTimecode(d.start_time).substring(3, 11);
                         
@@ -12257,7 +12307,6 @@ export class LibraryManager {
                                     if (window.showToast) window.showToast(fb.message, fb.toastType, btnRealignBlock);
                                     else alert(fb.message);
                                     if (ok) {
-                                        const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
                                         if (STATE.activeVideo?.id === video.id && window.panelsManager?.onVideoChanged) {
                                             await window.panelsManager.onVideoChanged(video);
                                         }
@@ -12267,7 +12316,7 @@ export class LibraryManager {
                                         if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
                                             window.SEQUENCE_INDEX.render({ force: true });
                                         }
-                                        await this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
+                                        await this.refreshInspectorDialogue(video.id);
                                     }
                                 } catch (err) {
                                     const errMsg = `Falha ao realinhar tempos: ${extractApiErrorDetail(err)}`;
@@ -12311,7 +12360,7 @@ export class LibraryManager {
                                 try {
                                     await CapIAuAPI.splitTranscript(video.id, currentTime, newSpk.trim());
                                     alert("Fala dividida com sucesso!");
-                                    this.loadInspectorDialogue(video);
+                                    await this.refreshInspectorDialogue(video.id);
                                 } catch(e) {
                                     alert("Erro ao dividir fala: " + e.message);
                                 }
@@ -12326,15 +12375,17 @@ export class LibraryManager {
                                 alert("O falante não pode ser vazio.");
                                 return;
                             }
-                            const txtVal = block.querySelector(".txt-dialogue-text").value.trim();
+                            const areaTexto = block.querySelector(".txt-dialogue-text");
+                            const txtVal = areaTexto.value.trim();
                             try {
-                                const prevScroll = editorContainer ? editorContainer.scrollTop : 0;
                                 // 1. Primeiro renomeia o falante se necessário
                                 if (selectedSpeaker !== d.speaker_id) {
                                     await CapIAuAPI.renameSpeaker(video.id, d.speaker_id, selectedSpeaker, false, d.start_time, d.end_time);
                                 }
                                 // 2. Edita o texto do diálogo
                                 const resp = await CapIAuAPI.editDialogueSegment(video.id, d.start_time, d.end_time, txtVal, selectedSpeaker, { projectId: STATE.currentProjectId });
+                                // Já está no banco: deixa de ser rascunho (salvo se continuaram digitando)
+                                if (areaTexto.value.trim() === txtVal) block.dataset.salvo = "1";
                                 if (resp && resp.analise_desatualizada) {
                                     // O texto mudou e já havia resumo: só avisa (a análise não é refeita sozinha)
                                     video.analise_desatualizada = resp.analise_desatualizada;
@@ -12359,7 +12410,7 @@ export class LibraryManager {
                                 if (typeof window !== "undefined" && typeof window.SEQUENCE_INDEX?.render === "function") {
                                     window.SEQUENCE_INDEX.render({ force: true });
                                 }
-                                this.loadInspectorDialogue(video, { preserveScrollTop: prevScroll });
+                                await this.refreshInspectorDialogue(video.id);
                             } catch(e) {
                                 const errMsg = `Erro ao salvar fala: ${extractApiErrorDetail(e)}`;
                                 if (window.showToast) window.showToast(errMsg, "error", btnSaveBlock);
@@ -12367,8 +12418,10 @@ export class LibraryManager {
                             }
                         });
 
+                        aplicarRascunhoDeFala(block, rascunhos.porIndice.get(index));
                         editorContainer.appendChild(block);
                     });
+                    this._mostrarRascunhosOrfaos(editorContainer);
 
                     // Input de filtro de falas
                     const searchInput = document.getElementById("inspector-transcript-search");
@@ -12408,6 +12461,7 @@ export class LibraryManager {
             }
 
         } catch(e) {
+            if (pedido !== this.inspectorDialogueSeq) return;
             console.warn("Sem transcrição disponível:", e);
             if (chaptersList) chaptersList.innerHTML = `<div style="font-size:var(--fs-11); color:var(--text-muted);">Mídia de B-roll sem índice. Carregando frames de visão...</div>`;
             if (editorContainer) editorContainer.innerHTML = `<div style="font-size:var(--fs-11); color:var(--text-muted);">Falas não disponíveis.</div>`;
